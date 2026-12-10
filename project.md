@@ -14794,6 +14794,16 @@ suite; `make check-login` runs it against OpenSSH and PAM in a container,
 a wrong code and then the right one; `tool/sabotage/login-questions.toml`.
 **Not for a jump host yet**, which is still keys only (sec 10.5).
 
+**The prompt's height counts the safe area [FIXED 2026-12-10].** With
+Android's keyboard the prompt sits at the top of the screen, under the
+camera's band, and OK and Cancel were cut off there: the height came from
+`QLayout::totalHeightForWidth()`, which adds the margins a program sets and
+not the safe area Qt reports through `contentsMargins()`. At the bottom,
+with BeerSSH's own keyboard, the same shortfall squeezed the last row of
+keys. Seen and seen fixed in both places on an API 36 emulator; offscreen
+has no safe area, so no test here can hold it. **A prompt is looked at on
+a device with both keyboards.**
+
 **The prompt types with softkeys too** (sec 6.2's step 4): it is a window of
 its own, so the forms' keyboard cannot reach it, and it could only be typed
 with Android's -- the second half of the same report. It carries its own

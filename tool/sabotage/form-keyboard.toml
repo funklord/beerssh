@@ -101,7 +101,7 @@ expect = "the_password_prompt_types_with_softkeys"
 [[sabotage]]
 name = "the prompt's height is not measured at its width"
 file = "src/ui/password_prompt.cpp"
-find = "\tif (layout() && layout()->hasHeightForWidth()) tall = layout()->totalHeightForWidth(wide);\n"
+find = "\tif (layout() && layout()->hasHeightForWidth())\n\t\ttall = layout()->heightForWidth(wide - margins.left() - margins.right())\n\t\t       + margins.top() + margins.bottom();\n"
 replace = ""
 expect = "the_password_prompt_types_with_softkeys"
 

@@ -310,12 +310,20 @@ void bssh_password_prompt::fit_to_screen() {
 	 * sizeHint() and minimumSizeHint() measure it at a default width
 	 * narrower than a phone's, so they ask for lines it does not use; the
 	 * spare height went to the stretch, an empty band between the checkbox
-	 * and the buttons (seen on the Fold, 2026-10-23). totalHeightForWidth
-	 * counts the widget's own margins too, which the margin fix above had
-	 * to add by hand. The layout's own minimum is lifted on touch, below,
-	 * or it would hold the window at the wrong height anyway.
+	 * and the buttons (seen on the Fold, 2026-10-23). The layout's own
+	 * minimum is lifted on touch, above, or it would hold the window at
+	 * the wrong height anyway.
+	 *
+	 * The margins are added by hand here too. totalHeightForWidth() adds
+	 * only those a program set, not the safe area Qt puts on top of them
+	 * in contentsMargins(), so the prompt at the top of the screen, where
+	 * Android's keyboard puts it, was short by the camera's band and OK
+	 * and Cancel were cut off again (API 36 emulator, 2026-12-10). No test
+	 * here sees it: offscreen has no safe area to give.
 	 */
-	if (layout() && layout()->hasHeightForWidth()) tall = layout()->totalHeightForWidth(wide);
+	if (layout() && layout()->hasHeightForWidth())
+		tall = layout()->heightForWidth(wide - margins.left() - margins.right())
+		       + margins.top() + margins.bottom();
 	resize(wide, qMin(tall, room.height()));
 
 	/*
