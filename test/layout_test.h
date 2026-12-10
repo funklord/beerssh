@@ -316,6 +316,9 @@ private slots:
 
 	/* Android's Back, one press undoing one thing (sec 6.4). */
 	void back_over_a_menu_closes_the_menu_and_no_more();
+
+	/* The first quick tap on a drop-down opens it (sec 8.5). */
+	void a_drop_down_outlives_the_tap_that_opened_it();
 	void a_column_shows_the_count_and_scrolls_to_the_rest();
 
 	/* The tab bar on the side it is set to, and a drop aimed at it there. */

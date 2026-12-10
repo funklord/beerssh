@@ -9,6 +9,7 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QEvent>
 #include <QSlider>
 #include <QKeySequenceEdit>
 #include <QLineEdit>
@@ -39,6 +40,36 @@ public:
 
 		return size;
 	}
+};
+
+/*
+ * The list a combo box drops down, kept from closing under the tap that
+ * opened it.
+ *
+ * The box opens on the press and ignores the release for a moment, but it
+ * starts counting only once the list is up. Android puts a window up by
+ * letting queued events through, and the first time takes long enough that
+ * a quick tap's release is among them: the list opened and closed at once,
+ * so the first tap on every box did nothing (API 36 emulator, 2026-12-10;
+ * 60 ms of touch failed, 120 did not).
+ *
+ * A finger's release goes to what it pressed. So one that comes to a list
+ * which saw no press is that one, and is dropped.
+ */
+class opening_tap : public QObject {
+public:
+	using QObject::QObject;
+
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		if (event->type() == QEvent::Show) m_pressed = false;
+		if (event->type() == QEvent::MouseButtonPress) m_pressed = true;
+		if (event->type() == QEvent::MouseButtonRelease && !m_pressed) return true;
+		return QObject::eventFilter(watched, event);
+	}
+
+private:
+	bool m_pressed = false;
 };
 
 } /* namespace */
@@ -115,7 +146,13 @@ void bssh_apply_touch_heights(QWidget *root, bool touch) {
 	 * nothing and the rows keep the style's default. view() creates it.
 	 */
 	for (QComboBox *combo : root->findChildren<QComboBox *>()) {
-		if (combo->view()) views.append(combo->view());
+		if (!combo->view()) continue;
+		views.append(combo->view());
+
+		/* The list, and the frame around it, which closes on one too. */
+		opening_tap *tap = new opening_tap(combo->view());
+		combo->view()->viewport()->installEventFilter(tap);
+		combo->view()->parentWidget()->installEventFilter(tap);
 	}
 
 	for (QAbstractItemView *view : views) {

@@ -4642,8 +4642,19 @@ leave the app. So one press closed the menu, the terminal's own included,
 and went to the home screen. `bssh_back_key`, on the application and on
 Android alone, takes the press that closes something whole. Pages, prompts
 and the terminal's way up to the host list were measured on the same API 36
-emulator and were right: one press, one step. A drop-down list goes the same
-way through the filter and is held by the test, not yet tried on a device.
+emulator and were right: one press, one step. So is a drop-down list.
+
+**The first quick tap on a drop-down opens it [FIXED 2026-12-10].** It did
+nothing, once for every box in the app, and the second tap worked. Qt opens
+the list on the press and then ignores releases for a moment, but starts
+that moment after the list is up; Android lets queued events through while
+it puts a window up, and the first time is slow enough for the tap's own
+release to be among them. Measured on the emulator: 60 ms of touch failed on
+a box's first use, 120 did not, and a faster phone may never show it. A
+release that reaches a list which saw no press is dropped, where the touch
+heights are given out (`bssh_apply_touch_heights`), so every touch form has
+it. Found because `adb shell input tap` has no length at all and so never
+opened one.
 The two platforms want genuinely different gestures for the same operations, and
 this is the one place where duplicating the interaction rather than sharing it is
 correct — a long-press-to-select model on a mouse is as bad as a drag-to-select

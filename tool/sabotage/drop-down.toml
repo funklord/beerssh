@@ -1,0 +1,23 @@
+# Sabotages for sec 8.5's drop-down lists, which the tap that opened one
+# closed again the first time each was used.
+
+[[sabotage]]
+name = "the opening tap's release closes the list"
+file = "src/ui/touch_metrics.cpp"
+find = "\t\tcombo->view()->viewport()->installEventFilter(tap);\n"
+replace = ""
+expect = "a_drop_down_outlives_the_tap_that_opened_it"
+
+[[sabotage]]
+name = "and at the list's edge"
+file = "src/ui/touch_metrics.cpp"
+find = "\t\tcombo->view()->parentWidget()->installEventFilter(tap);\n"
+replace = ""
+expect = "a_drop_down_outlives_the_tap_that_opened_it"
+
+[[sabotage]]
+name = "only the first opening is guarded"
+file = "src/ui/touch_metrics.cpp"
+find = "\t\tif (event->type() == QEvent::Show) m_pressed = false;\n"
+replace = ""
+expect = "a_drop_down_outlives_the_tap_that_opened_it"

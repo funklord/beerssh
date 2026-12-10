@@ -13915,6 +13915,49 @@ void layout_test::back_over_a_menu_closes_the_menu_and_no_more() {
 	QCOMPARE(heard.releases, 1);
 }
 
+void layout_test::a_drop_down_outlives_the_tap_that_opened_it() {
+	QWidget window;
+	QComboBox box(&window);
+	box.addItems({ QStringLiteral("Automatic"), QStringLiteral("Always"), QStringLiteral("Never") });
+	bssh_apply_touch_heights(&window, true);
+	window.resize(400, 600);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+	QWidget *list = box.view()->viewport();
+
+	/* What Android does: the release comes while the list is being put up,
+	 * before the box has begun to ignore it. */
+	class release_while_opening : public QObject {
+	public:
+		QWidget *list = nullptr;
+		int sent = 0;
+		bool eventFilter(QObject *, QEvent *event) override {
+			if (event->type() != QEvent::Show) return false;
+			++sent;
+			QTest::mouseRelease(list, Qt::LeftButton, Qt::NoModifier, QPoint(20, 20));
+			return false;
+		}
+	} android;
+	android.list = list;
+	box.view()->parentWidget()->installEventFilter(&android);
+
+	for (int round = 0; round < 2; ++round) {
+		box.showPopup();
+		QCOMPARE(android.sent, round + 1);
+		QVERIFY2(list->isVisible(), "the tap that opened the list closed it");
+		QTest::mouseRelease(box.view()->parentWidget(), Qt::LeftButton, Qt::NoModifier, QPoint(0, 0));
+		QVERIFY2(list->isVisible(), "the tap that opened the list closed it, at its edge");
+
+		/* And a tap in it chooses. */
+		const int row = round + 1;
+		QTest::mouseClick(list, Qt::LeftButton, Qt::NoModifier,
+		                  box.view()->visualRect(box.model()->index(row, 0)).center());
+		QTRY_VERIFY(!list->isVisible());
+		QCOMPARE(box.currentIndex(), row);
+	}
+}
+
 void layout_test::a_moved_session_asks_the_window_it_is_in() {
 	const bssh_factory_reset_t factory_reset;
 	/*
