@@ -1,0 +1,16 @@
+# Sabotages for sec 6.4's Back over a menu: the press that closes one is
+# taken whole, or its release sends the app to the background.
+
+[[sabotage]]
+name = "the release of a Back that closed a menu is let through"
+file = "src/ui/back_key.cpp"
+find = "\tif (m_spent) event->accept();\n\treturn m_spent;\n"
+replace = "\treturn false;\n"
+expect = "back_over_a_menu_closes_the_menu_and_no_more"
+
+[[sabotage]]
+name = "every Back after a menu's is swallowed"
+file = "src/ui/back_key.cpp"
+find = "\t\t\tif (!key->isAutoRepeat()) m_spent = false;   /* a new press */\n"
+replace = ""
+expect = "back_over_a_menu_closes_the_menu_and_no_more"

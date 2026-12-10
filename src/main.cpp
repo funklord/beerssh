@@ -25,6 +25,7 @@
 #include "term/picture_spill.h"
 #include "crash_trace.h"
 #include "hang_watchdog.h"
+#include "ui/back_key.h"
 #include "ui/main_window.h"
 #include "ui/store_view.h"
 #include "ui/theme.h"
@@ -186,6 +187,9 @@ int main(int argc, char *argv[]) {
 	char *qt_argv[] = { argv[0], nullptr };
 	bssh_drop_theme_when_offscreen();
 	QApplication app(qt_argc, qt_argv);
+#ifdef Q_OS_ANDROID
+	app.installEventFilter(new bssh_back_key(&app));
+#endif
 
 	QCoreApplication::setOrganizationDomain(QStringLiteral("vibes.se"));
 	QCoreApplication::setApplicationName(QStringLiteral("beerssh"));

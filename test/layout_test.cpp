@@ -77,6 +77,7 @@
 #include "ui/app_settings_view.h"
 #include "ui/licences_view.h"
 #include "ui/font_picker.h"
+#include "ui/back_key.h"
 #include "ui/key_page.h"
 #include "ui/password_prompt.h"
 #include "ui/session_dialog.h"
@@ -13853,6 +13854,65 @@ void layout_test::a_servers_question_is_asked_in_its_own_words() {
 	}
 
 	while (shared->count() > 0) shared->close(shared->at(0));
+}
+
+void layout_test::back_over_a_menu_closes_the_menu_and_no_more() {
+	/* What the window behind is left to hear, which is what Qt goes by. */
+	class back_count : public QObject {
+	public:
+		int presses = 0;
+		int releases = 0;
+		bool eventFilter(QObject *, QEvent *event) override {
+			if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) return false;
+			if (static_cast<QKeyEvent *>(event)->key() != Qt::Key_Back) return false;
+			++(event->type() == QEvent::KeyPress ? presses : releases);
+			return false;
+		}
+	};
+	bssh_back_key back;
+	qApp->installEventFilter(&back);
+
+	QWidget window;
+	window.resize(400, 600);
+	window.show();
+	window.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&window));
+	back_count heard;
+	window.installEventFilter(&heard);
+
+	QMenu menu(&window);
+	menu.addAction(QStringLiteral("Settings"));
+	menu.popup(window.mapToGlobal(QPoint(10, 10)));
+	QTRY_COMPARE(QApplication::activePopupWidget(), &menu);
+
+	/* Pressed at the menu, held long enough to repeat, let go behind it. */
+	QTest::keyPress(menu.windowHandle(), Qt::Key_Back);
+	QVERIFY(!menu.isVisible());
+	QKeyEvent again(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier, QString(), true);
+	QApplication::sendEvent(window.windowHandle(), &again);
+	QTest::keyRelease(window.windowHandle(), Qt::Key_Back);
+	QCOMPARE(heard.presses, 0);
+	QCOMPARE(heard.releases, 0);
+
+	/* And the next one is the window's, whole. */
+	QTest::keyPress(window.windowHandle(), Qt::Key_Back);
+	QTest::keyRelease(window.windowHandle(), Qt::Key_Back);
+	QCOMPARE(heard.presses, 1);
+	QCOMPARE(heard.releases, 1);
+
+	/* A list that drops down is the same to a thumb. */
+	QComboBox list(&window);
+	list.addItems({ QStringLiteral("Automatic"), QStringLiteral("Always") });
+	list.setCurrentIndex(1);
+	list.show();
+	list.showPopup();
+	QTRY_VERIFY(QApplication::activePopupWidget());
+	QTest::keyPress(QApplication::activePopupWidget()->windowHandle(), Qt::Key_Back);
+	QTest::keyRelease(window.windowHandle(), Qt::Key_Back);
+	QVERIFY(!QApplication::activePopupWidget());
+	QCOMPARE(list.currentIndex(), 1);
+	QCOMPARE(heard.presses, 1);
+	QCOMPARE(heard.releases, 1);
 }
 
 void layout_test::a_moved_session_asks_the_window_it_is_in() {

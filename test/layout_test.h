@@ -313,6 +313,9 @@ private slots:
 
 	/* The server's own question, in the same prompt (sec 11). */
 	void a_servers_question_is_asked_in_its_own_words();
+
+	/* Android's Back, one press undoing one thing (sec 6.4). */
+	void back_over_a_menu_closes_the_menu_and_no_more();
 	void a_column_shows_the_count_and_scrolls_to_the_rest();
 
 	/* The tab bar on the side it is set to, and a drop aimed at it there. */

@@ -167,6 +167,7 @@ SOURCES += \
     ../src/model/key_install.cpp \
     ../src/ssh/key_material.cpp \
     ../src/ui/key_page.cpp \
+    ../src/ui/back_key.cpp \
     ../src/model/settings_resolver.cpp \
     ../src/model/window_title.cpp \
     ../src/model/session.cpp \
@@ -316,6 +317,7 @@ HEADERS += \
     ../src/model/key_install.h \
     ../src/ssh/key_material.h \
     ../src/ui/key_page.h \
+    ../src/ui/back_key.h \
     ../src/model/settings_resolver.h \
     ../src/model/window_title.h \
     ../src/model/session.h \

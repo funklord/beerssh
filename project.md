@@ -4634,6 +4634,16 @@ two identical-looking shells side by side is a genuine footgun if the user can't
 tell which one is about to receive `rm -rf`.
 
 ### 6.4 Pointer, selection and clipboard
+
+**Back over an open menu closes the menu and no more [FIXED 2026-12-10].**
+A menu closes on the press, and the release then reached the window behind
+it, which had heard no press: a Back nobody accepted is how Qt decides to
+leave the app. So one press closed the menu, the terminal's own included,
+and went to the home screen. `bssh_back_key`, on the application and on
+Android alone, takes the press that closes something whole. Pages, prompts
+and the terminal's way up to the host list were measured on the same API 36
+emulator and were right: one press, one step. A drop-down list goes the same
+way through the filter and is held by the test, not yet tried on a device.
 The two platforms want genuinely different gestures for the same operations, and
 this is the one place where duplicating the interaction rather than sharing it is
 correct — a long-press-to-select model on a mouse is as bad as a drag-to-select
