@@ -1,6 +1,7 @@
 #ifndef BSSH_STORE_VIEW_H
 #define BSSH_STORE_VIEW_H
 
+#include <QByteArray>
 #include <QString>
 #include <QStringList>
 
@@ -35,5 +36,9 @@ bool bssh_store_view_isolate();
 
 /* Builds `name` in `window` and logs the ready line once it is drawn. */
 void bssh_store_view_show(bssh_main_window *window, const QString &name);
+
+/* A plausible stretch of a shell, in colour, as a server would send it;
+ * for the README's pictures too. */
+QByteArray bssh_demo_shell(const char *user, const char *host);
 
 #endif /* BSSH_STORE_VIEW_H */

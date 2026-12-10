@@ -41,6 +41,8 @@
 #include "ui/session_dialog.h"
 #include "ui/terminal_view.h"
 #include "ui/ssh_config_import.h"
+#include "ui/store_view.h"
+#include "model/app_settings.h"
 #include "ui_shots.h"
 #include "phone_metrics.h"
 
@@ -1061,5 +1063,94 @@ void bssh_ui_shots::render_terminal() {
 		                                                  : QStringLiteral("off"))
 		                               .arg(sample.brightness);
 		view.hide();
+	}
+}
+
+namespace {
+
+/* Made-up hosts, under the names kept for documentation (RFC 2606). */
+bssh_session *demo_session(bssh_main_window *window, const char *name, const char *user) {
+	bssh_profile_t profile;
+	profile.name = QString::fromLatin1(name);
+	profile.host = QString::fromLatin1(name) + QStringLiteral(".example.com");
+	profile.user = QString::fromLatin1(user);
+	bssh_session *session = window->registry()->create(profile);
+	window->adopt_session(session);
+	return session;
+}
+
+/* A monitor's screen: box drawing, bars in colour, a reversed row. */
+QByteArray demo_monitor() {
+	const struct { int pid; const char *user; int cpu; const char *command; } rows[] = {
+		{ 2211, "ci", 93, "cc1plus -O2 session.cpp" },
+		{ 2214, "ci", 88, "cc1plus -O2 emulator.cpp" },
+		{ 1180, "www", 12, "nginx: worker process" },
+		{ 902, "pg", 7, "postgres: checkpointer" },
+		{ 1, "root", 0, "/sbin/init" },
+	};
+	QByteArray out = "\033[2J\033[H";
+	const int loads[] = { 91, 64, 37, 12 };
+	for (int cpu = 0; cpu < 4; ++cpu) {
+		const int bars = loads[cpu] * 24 / 100;
+		out += "  \033[36m" + QByteArray::number(cpu) + "\033[0m [\033[32m" + QByteArray(qMin(bars, 12), '|')
+		       + "\033[33m" + QByteArray(qMax(0, qMin(bars, 19) - 12), '|') + "\033[31m"
+		       + QByteArray(qMax(0, bars - 19), '|') + "\033[0m" + QByteArray(24 - bars, ' ')
+		       + QByteArray::number(loads[cpu]).rightJustified(4) + "%]\r\n";
+	}
+	out += "\r\n\033[30;42m  PID USER   CPU%  COMMAND                  \033[0m\r\n";
+	for (const auto &row : rows) {
+		out += (&row == rows ? "\033[7m" : "") + QByteArray::number(row.pid).rightJustified(5) + ' '
+		       + QByteArray(row.user).leftJustified(6) + QByteArray::number(row.cpu).rightJustified(4)
+		       + "   " + QByteArray(row.command).leftJustified(25) + "\033[0m\r\n";
+	}
+	return out + "\r\n\033[30;46mF1\033[0m Help  \033[30;46mF5\033[0m Tree  \033[30;46mF10\033[0m Quit";
+}
+
+void save_picture(QWidget *window, const QString &path) {
+	QCoreApplication::processEvents();
+	QTest::qWait(100);
+	QVERIFY2(window->grab().save(path, "PNG", 0), qPrintable(path));
+	QTextStream(stdout) << QStringLiteral("  %1  %2 KB\n").arg(path).arg(QFileInfo(path).size() / 1024);
+}
+
+} /* namespace */
+
+void bssh_ui_shots::render_readme_pictures() {
+	const QString directory = qEnvironmentVariable("BSSH_README_SHOTS");
+	if (directory.isEmpty()) QSKIP("make screenshots asks for these");
+	QVERIFY(QDir().mkpath(directory));
+
+	/* No status line: these sessions never connect, so it could only say so. */
+	bssh_app_settings().set_status_line(bssh_app_settings::STATUS_LINE_OFF);
+
+	{
+		const forced_touch_t arrangement(0);
+		bssh_main_window window;
+		window.show();
+		window.resize(1080, 400);
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		bssh_session *build = demo_session(&window, "build", "ci");
+		bssh_session *web = demo_session(&window, "web", "deploy");
+		bssh_session *monitor = demo_session(&window, "monitor", "ci");
+		QCoreApplication::processEvents();
+		window.drop_session_on(web, monitor, bssh_layout_manager::EDGE_RIGHT);
+		QTest::qWait(100);
+		web->emulator()->feed(bssh_demo_shell("deploy", "web"));
+		build->emulator()->feed(bssh_demo_shell("ci", "build"));
+		monitor->emulator()->feed(demo_monitor());
+		save_picture(&window, directory + QStringLiteral("/desktop.png"));
+		while (window.registry()->count() > 0) window.registry()->close(window.registry()->at(0));
+	}
+	{
+		const forced_touch_t arrangement(1);
+		bssh_main_window window;
+		window.show();
+		window.resize(BSSH_PHONE_DP, 600);
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		bssh_session *web = demo_session(&window, "web", "deploy");
+		QTest::qWait(100);
+		web->emulator()->feed(bssh_demo_shell("deploy", "web"));
+		save_picture(&window, directory + QStringLiteral("/phone.png"));
+		while (window.registry()->count() > 0) window.registry()->close(window.registry()->at(0));
 	}
 }

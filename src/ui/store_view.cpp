@@ -45,28 +45,6 @@ bssh_profile_t demo_profile(const demo_host_t &host) {
 	return profile;
 }
 
-/* A plausible stretch of a shell, in colour, as a server would send it. */
-QByteArray demo_shell(const char *user, const char *host) {
-	const QByteArray prompt = QByteArray("\033[1;32m") + user + '@' + host
-	        + "\033[0m:\033[1;34m~\033[0m$ ";
-	QByteArray out;
-	out += prompt + "uptime\r\n";
-	out += " 12:00:01 up 41 days,  3:12,  2 users,  load average: 0.42, 0.37, 0.31\r\n";
-	out += prompt + "ls\r\n";
-	out += "\033[1;34mprojects\033[0m  \033[1;34mnotes\033[0m  "
-	       "\033[1;32mdeploy.sh\033[0m  README.md  \033[1;31mbackup.tar.gz\033[0m\r\n";
-	out += prompt + "git -C projects/site log --oneline -4\r\n";
-	out += "\033[33m4f2c1a9\033[0m Fix the login redirect\r\n";
-	out += "\033[33m9b07e3d\033[0m Cache the image thumbnails\r\n";
-	out += "\033[33m1d5a6f0\033[0m Add a dark theme\r\n";
-	out += "\033[33m77c2b18\033[0m First version of the site\r\n";
-	out += prompt + "df -h /\r\n";
-	out += "Filesystem      Size  Used Avail Use% Mounted on\r\n";
-	out += "/dev/sda2        62G   21G   38G  36% /\r\n";
-	out += prompt;
-	return out;
-}
-
 /*
  * A session that never connects, its screen filled in directly. Opened
  * through the window like any other, so it is a real pane with a real
@@ -86,7 +64,7 @@ bssh_session *open_demo(bssh_main_window *window, const demo_host_t &host) {
  */
 void fill_demo(bssh_session *session, const demo_host_t &host) {
 	QCoreApplication::processEvents();
-	session->emulator()->feed(demo_shell(host.user, host.name));
+	session->emulator()->feed(bssh_demo_shell(host.user, host.name));
 }
 
 /*
@@ -110,6 +88,27 @@ void report_when_drawn(bssh_main_window *window, const QString &name) {
 }
 
 } /* namespace */
+
+QByteArray bssh_demo_shell(const char *user, const char *host) {
+	const QByteArray prompt = QByteArray("\033[1;32m") + user + '@' + host
+	        + "\033[0m:\033[1;34m~\033[0m$ ";
+	QByteArray out;
+	out += prompt + "uptime\r\n";
+	out += " 12:00:01 up 41 days,  3:12,  2 users,  load average: 0.42, 0.37, 0.31\r\n";
+	out += prompt + "ls\r\n";
+	out += "\033[1;34mprojects\033[0m  \033[1;34mnotes\033[0m  "
+	       "\033[1;32mdeploy.sh\033[0m  README.md  \033[1;31mbackup.tar.gz\033[0m\r\n";
+	out += prompt + "git -C projects/site log --oneline -4\r\n";
+	out += "\033[33m4f2c1a9\033[0m Fix the login redirect\r\n";
+	out += "\033[33m9b07e3d\033[0m Cache the image thumbnails\r\n";
+	out += "\033[33m1d5a6f0\033[0m Add a dark theme\r\n";
+	out += "\033[33m77c2b18\033[0m First version of the site\r\n";
+	out += prompt + "df -h /\r\n";
+	out += "Filesystem      Size  Used Avail Use% Mounted on\r\n";
+	out += "/dev/sda2        62G   21G   38G  36% /\r\n";
+	out += prompt;
+	return out;
+}
 
 QStringList bssh_store_view_names() {
 	return { QStringLiteral("hosts"), QStringLiteral("terminal"),

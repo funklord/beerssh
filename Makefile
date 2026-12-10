@@ -32,6 +32,7 @@
 #                        `test` but not run by it, and not a CI gate.
 #                        Refuses a machine too loaded to measure;
 #                        BSSH_BENCH_ANYWAY=1 to insist
+#   make screenshots  -- the README's pictures, into doc/screenshot/
 #   make shots        -- render every screen to build-shots/ for review;
 #                        not a test, and it cannot fail a build (sec 12.3)
 #   make check-deb    -- build the .debs, then install and run them in a
@@ -1350,6 +1351,15 @@ shots: $(TEST_BIN)
 		echo "shots: rendering failed" >&2; \
 		exit 1; \
 	fi
+
+# The README's pictures, drawn from this build and committed: run again
+# when what they show has changed, not per build. At twice the size, so
+# they stay sharp where a README is shown scaled down.
+.PHONY: screenshots
+screenshots: $(TEST_BIN)
+	@mkdir -p doc/screenshot
+	BSSH_README_SHOTS=doc/screenshot BSSH_SHOT_DIR=$(SHOT_DIR) BSSH_FONT_DIR=$(CURDIR)/fonts \
+	  QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 ./$(TEST_BIN) --shots render_readme_pictures
 
 # sec 12.2's other half: a package that BUILDS is not a package that
 # works. Installs both .debs into a clean container, lets apt resolve the

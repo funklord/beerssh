@@ -50,6 +50,12 @@ private slots:
 	 * is a question somebody can answer by looking.
 	 */
 	void render_terminal();
+
+	/*
+	 * The README's two pictures (`make screenshots`), which are committed
+	 * and so are drawn only when BSSH_README_SHOTS names where to.
+	 */
+	void render_readme_pictures();
 };
 
 #endif /* BSSH_UI_SHOTS_H */

@@ -19,10 +19,10 @@ emulator, keyboard handling and connection logic on an Android phone and a
 Linux desktop. On the phone it keeps sessions running in the background, in
 the foreground service Android requires for it, and a session that logged in
 with a key reconnects by itself when the network comes back, since it holds
-no password it would have to ask for. A dropped connection still starts a new
-remote shell, as plain SSH must; a session that outlives its connection is
-the aim of the next version. It rewraps text when the screen changes size rather than
-cutting it, and its keyboard carries the keys a shell needs, with Ctrl and Alt
+no password it would have to ask for. Plain SSH starts a new shell after a
+drop; a host with the small helper `beerssh-session` keeps the one you had,
+with everything it printed meanwhile. It rewraps text when the screen changes
+size rather than cutting it, and its keyboard carries the keys a shell needs, with Ctrl and Alt
 held by one finger while another types. On the desktop it is an ordinary
 terminal that also opens SSH sessions directly and takes xterm's and
 Konsole's command-line arguments. Both have tabs, and splits that become a
@@ -60,6 +60,14 @@ OpenSSH. Against them, what BeerSSH brings:
   the Wi-Fi when it drops and returns, and can start again by itself after
   the phone restarts. The usual way is a full SSH server under Termux, which
   gives whoever logs in a shell, and has to be started by hand.
+
+![BeerSSH on a desktop: two panes side by side, a process monitor in one and
+a shell on a web server in the other, with tabs above the
+first](doc/screenshot/desktop.png)
+
+<img src="doc/screenshot/phone.png" width="320" alt="BeerSSH on a phone: a
+shell on a web server above BeerSSH's own keyboard, which has Ctrl, Alt, Esc,
+Tab and AltGr">
 
 Qt Widgets, C++. A Debian package for the desktop, and an APK for Android.
 
@@ -123,9 +131,9 @@ arguments gives you a terminal rather than a connection dialog. That was a
 documented non-goal until it was deliberately reversed: the PTY is a
 `bssh_ssh_session` implementation like any other transport, so the emulator,
 the renderer, the input router and the scrollback still know nothing about
-one. Android gets no local shell — an unprivileged app sandbox has no useful
-userland, which is what Termux exists to supply — and opens its configuration
-instead.
+one. A phone opens on its list of hosts instead: a local shell is a row of that
+list, and an app's sandbox holds little for one to do — that userland is what
+Termux exists to supply.
 
 Typing works: keys, modifiers, function keys, arrows in both normal and
 application-cursor mode, Meta/Alt, bracketed paste (`Ctrl+Shift+V`), and
@@ -195,10 +203,11 @@ showing it.
 A tab can be **torn out into a window of its own**. The session registry is
 process-wide, so a second window is another view onto the same sessions
 rather than a second copy of them, and a session showing in neither keeps
-running. Focus-follows-mouse is available and off by default.
+running. Focus follows the mouse from pane to pane, and a setting turns that
+off.
 
-Split panes follow the window, not the platform: under 600dp it is tabs
-only, up to 840dp two panes, above that four. Narrowing the window
+Split panes follow the window, not the platform: a wide window tiles as many
+as fit, and a phone stacks them in a column that scrolls. Narrowing the window
 collapses the extra panes back to tabs **without closing or disconnecting
 anything**, and widening restores the arrangement. The focused pane carries
 a border whenever there is more than one — two identical shells side by
@@ -233,13 +242,17 @@ remembered across restarts. The connections are not — plain SSH cannot
 resume a shell — so the front door reopens with the last host selected
 rather than pretending to have restored anything.
 
-SFTP browsing and port forwarding are deliberate v1 non-goals rather than
-omissions — `project.md` §1 says why.
+A **file panel** beside the terminal lists the host's files over the same
+connection: copy either way, rename, delete, drag to and from the desktop's
+file manager, and open a file or play it while it is still arriving. Port
+forwarding is a deliberate v1 non-goal rather than an omission —
+`project.md` §1 says why.
 
 A password can be remembered per host — off by default, and only for a
-saved host, since the secret is keyed to it. Remembered passwords are
-replayed on reconnect, so a password-authenticated session survives a
-network drop without holding the credential in memory the whole time.
+saved host, since the secret is keyed to it. A password the server has
+accepted is kept in memory, and nowhere else, for as long as its tab is open,
+so that a dropped connection can come back without asking; one the server
+refused is never offered again.
 
 Credentials go to the **system keyring** (GNOME Keyring, KWallet, anything
 speaking Secret Service) when one is actually running — no extra
