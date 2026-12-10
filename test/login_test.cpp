@@ -55,8 +55,16 @@ class scripted_server {
 public:
 	explicit scripted_server(const script_t &script) : m_script(script) {
 		m_bind = ssh_bind_new();
+		/*
+		 * One host key for every server of the run. Each had its own, and
+		 * a port given out twice was then a host whose key had changed,
+		 * which the client holds for a person to answer: one login in five
+		 * hundred waited for ever (3 of 96 runs, eight at a time).
+		 */
+		static const QByteArray host_key = bssh_make_private_key();
 		ssh_key key = nullptr;
-		if (ssh_pki_generate(SSH_KEYTYPE_ED25519, 0, &key) != SSH_OK) return;
+		if (ssh_pki_import_privkey_base64(host_key.constData(), nullptr, nullptr, nullptr, &key) != SSH_OK)
+			return;
 		int port = 0;
 		ssh_bind_options_set(m_bind, SSH_BIND_OPTIONS_IMPORT_KEY, key);
 		ssh_bind_options_set(m_bind, SSH_BIND_OPTIONS_BINDADDR, "127.0.0.1");
@@ -260,6 +268,19 @@ struct client_t {
 	QSignalSpy login_refused{ session.get(), &bssh_ssh_session::login_refused };
 	QSignalSpy failed{ session.get(), &bssh_ssh_session::failed };
 	QSignalSpy banner{ session.get(), &bssh_ssh_session::banner_received };
+	QSignalSpy changed{ session.get(), &bssh_ssh_session::host_key_changed };
+	QElapsedTimer age;
+
+	/* A wait that ran out says where the login stood, since a slow runner
+	 * is the only place some of them do. */
+	~client_t() {
+		if (!QTest::currentTestFailed() || !session) return;
+		qInfo("login_test: after %lld ms: state %d, host key changed %d, failed %d (%s), passwords %d, "
+		      "questions %d", (long long)age.elapsed(), int(session->state()), int(changed.count()),
+		      int(failed.count()),
+		      failed.isEmpty() ? "" : qPrintable(failed.last().first().toString()),
+		      int(password.count()), int(questions.count()));
+	}
 
 	QSignalSpy passphrase{ session.get(), &bssh_ssh_session::key_passphrase_required };
 	QSignalSpy wrong_passphrase{ session.get(), &bssh_ssh_session::key_passphrase_rejected };
@@ -267,6 +288,7 @@ struct client_t {
 	explicit client_t(const scripted_server &server, const QList<QByteArray> &keys = {},
 	                  const QString &key_file = QString()) {
 		session->set_identity_file(key_file);
+		age.start();
 		session->set_offered_keys(keys);
 		QObject::connect(session.get(), &bssh_ssh_session::host_key_unknown, session.get(),
 		                 [this] { session->accept_host_key(); });
