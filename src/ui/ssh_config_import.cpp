@@ -245,3 +245,43 @@ int bssh_ssh_config_import::run(bssh_profile_store *store, QWidget *parent) {
 
 	return importer.import_selected();
 }
+
+void bssh_ssh_config_import::run_export(bssh_profile_store *store, QWidget *parent) {
+	if (!store) return;
+
+	QMessageBox said(parent);
+	said.setTextFormat(Qt::PlainText);
+	said.setWindowTitle(QStringLiteral("Export hosts"));
+
+	QStringList refused;
+	const QList<bssh_profile_t> hosts = store->profiles();
+	const QString text = bssh_ssh_config::write(hosts, &refused);
+	const int written = int(hosts.size() - refused.size());
+	if (written <= 0) {
+		said.setIcon(QMessageBox::Information);
+		said.setText(QStringLiteral("There are no saved hosts to export."));
+		said.exec();
+		return;
+	}
+
+	const QString path = QFileDialog::getSaveFileName(parent, QStringLiteral("Export hosts"),
+	                                                  QStringLiteral("beerssh-hosts.conf"));
+	if (path.isEmpty()) return;
+
+	if (!bssh_ssh_config::save(path, text)) {
+		said.setIcon(QMessageBox::Warning);
+		said.setText(QStringLiteral("The file could not be written."));
+		said.exec();
+		return;
+	}
+	said.setIcon(QMessageBox::Information);
+	said.setText(written == 1 ? QStringLiteral("1 host was exported as an OpenSSH config.")
+	                          : QStringLiteral("%1 hosts were exported as an OpenSSH config.").arg(written));
+	QString more = QStringLiteral("On another device, Import from SSH config reads it. Passwords, keys, "
+	                              "folders and terminal settings are not in it.");
+	if (!refused.isEmpty())
+		more += QStringLiteral("\n\nLeft out, having a value such a file cannot hold: %1")
+		                .arg(refused.join(QStringLiteral(", ")));
+	said.setInformativeText(more);
+	said.exec();
+}

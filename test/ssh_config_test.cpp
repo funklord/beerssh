@@ -14,6 +14,8 @@
 
 #include <QListWidget>
 #include <QTemporaryDir>
+#include <QStandardPaths>
+#include <QProcess>
 
 namespace {
 
@@ -458,4 +460,102 @@ void ssh_config_test::the_jump_pair_carries_both_ways_and_ends() {
 #ifdef _WIN32
 	WSACleanup();
 #endif
+}
+
+namespace {
+
+bssh_profile_t exported(const char *name, const char *host, const char *user, quint16 port) {
+	bssh_profile_t profile;
+	profile.name = QString::fromUtf8(name);
+	profile.host = QString::fromUtf8(host);
+	profile.user = QString::fromUtf8(user);
+	profile.port = port;
+	return profile;
+}
+
+} /* namespace */
+
+void ssh_config_test::exported_hosts_come_back_the_same() {
+	QList<bssh_profile_t> hosts = { exported("build server", "build.example.com", "ci", 2222),
+	                                exported("build-server", "10.0.0.7", "", 22),
+	                                exported("link local", "fe80::1%eth0", "root", 22),
+	                                exported("star*", "star.example.com", "pi", 22) };
+	hosts[0].identity_file = QStringLiteral("~/.ssh/my work key");
+	hosts[0].proxy_jump = QStringLiteral("alice@bastion.example.com:2200");
+	hosts[1].identity_file = QStringLiteral("key:phone");
+	hosts[0].has_stored_password = true;
+
+	QStringList refused;
+	const QString text = bssh_ssh_config::write(hosts, &refused);
+	QVERIFY(refused.isEmpty());
+
+	/* Through a file, as it travels. */
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("hosts.conf"));
+	QVERIFY(bssh_ssh_config::save(path, text));
+	bool ok = false;
+	const QList<bssh_ssh_config_host_t> back = bssh_ssh_config::read(path, &ok);
+	QVERIFY(ok);
+	QCOMPARE(back.size(), hosts.size());
+	for (int i = 0; i < hosts.size(); ++i) {
+		const bssh_profile_t one = back.at(i).to_profile();
+		QCOMPARE(one.host, hosts.at(i).host);
+		QCOMPARE(one.user, hosts.at(i).user);
+		QCOMPARE(one.port, hosts.at(i).port);
+		QCOMPARE(one.proxy_jump, hosts.at(i).proxy_jump);
+	}
+	QCOMPARE(back.at(0).identity_file, hosts.at(0).identity_file);
+
+	/* Two names made alike stay two hosts, and a pattern is a name. */
+	QCOMPARE(back.at(0).alias, QStringLiteral("build-server"));
+	QCOMPARE(back.at(1).alias, QStringLiteral("build-server-2"));
+	QCOMPARE(back.at(3).alias, QStringLiteral("star-"));
+
+	/* A key of BeerSSH's own is in this device's store, so not named. */
+	QVERIFY(back.at(1).identity_file.isEmpty());
+}
+
+/* ssh's own reading, so that this is not one hand agreeing with itself. */
+void ssh_config_test::ssh_reads_an_exported_host_as_we_do() {
+	const QString ssh = QStandardPaths::findExecutable(QStringLiteral("ssh"));
+	if (ssh.isEmpty()) QSKIP("no ssh here to ask");
+	bssh_profile_t host = exported("build server", "fe80::1%eth0", "ci", 2222);
+	host.proxy_jump = QStringLiteral("alice@bastion.example.com:2200");
+	host.identity_file = QStringLiteral("/keys/my work key");
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("hosts.conf"));
+	QVERIFY(bssh_ssh_config::save(path, bssh_ssh_config::write({ host })));
+
+	QProcess asked;
+	asked.start(ssh, { QStringLiteral("-G"), QStringLiteral("-F"), path, QStringLiteral("build-server") });
+	QVERIFY(asked.waitForFinished(20000));
+	const QStringList lines = QString::fromUtf8(asked.readAllStandardOutput()).split(QLatin1Char('\n'));
+	QVERIFY2(asked.exitCode() == 0, asked.readAllStandardError().constData());
+	for (const char *line : { "hostname fe80::1%eth0", "user ci", "port 2222",
+	                          "proxyjump alice@bastion.example.com:2200", "identityfile /keys/my work key" })
+		QVERIFY2(lines.contains(QString::fromUtf8(line)), qPrintable(QString::fromUtf8(line) + QStringLiteral(" not in:\n")
+		                                                             + lines.join(QLatin1Char('\n')).left(3000)));
+}
+
+/*
+ * The file is one people append to ~/.ssh/config, where a ProxyCommand is
+ * a program that runs. A link or an import can have written a host.
+ */
+void ssh_config_test::a_host_cannot_write_a_directive_of_its_own() {
+	const char *evil = "x\n\tProxyCommand touch /tmp/owned";
+	QList<bssh_profile_t> hosts = { exported("host", evil, "a", 22), exported("user", "b.example", evil, 22),
+	                                exported("jump", "c.example", "c", 22), exported(evil, "d.example", "d", 22),
+	                                exported("dash", "-oProxyCommand=x", "e", 22), exported("key", "f.example", "f", 22) };
+	hosts[2].proxy_jump = QString::fromUtf8(evil);
+	hosts[5].identity_file = QString::fromUtf8(evil);
+	QStringList refused;
+	const QString text = bssh_ssh_config::write(hosts, &refused);
+	QCOMPARE(refused, QStringList({ QStringLiteral("host"), QStringLiteral("user"), QStringLiteral("jump"),
+	                                QStringLiteral("dash") }));
+	for (const QString &line : text.split(QLatin1Char('\n'))) {
+		const QString word = line.trimmed().section(QLatin1Char(' '), 0, 0);
+		QVERIFY2(word.isEmpty() || word == QStringLiteral("#") || word == QStringLiteral("Host")
+		         || word == QStringLiteral("HostName") || word == QStringLiteral("User")
+		         || word == QStringLiteral("Port"), qPrintable(line));
+	}
 }

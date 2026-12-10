@@ -1,0 +1,23 @@
+# Sabotages for sec 10.5's hosts written as an OpenSSH config: read back the
+# same, by ssh(1) too, and no host able to write a directive.
+
+[[sabotage]]
+name = "a line break in a host is written out"
+file = "src/model/ssh_config.cpp"
+find = "\t\tif (c.isSpace() || !c.isPrint() || c == QLatin1Char('\"') || c == QLatin1Char('#')) return false;\n"
+replace = "\t\tif (c == QLatin1Char('#')) return false;\n"
+expect = "a_host_cannot_write_a_directive_of_its_own"
+
+[[sabotage]]
+name = "two hosts share a name"
+file = "src/model/ssh_config.cpp"
+find = "\ttaken.insert(alias.toLower());\n"
+replace = ""
+expect = "exported_hosts_come_back_the_same"
+
+[[sabotage]]
+name = "an IPv6 zone is a token to ssh"
+file = "src/model/ssh_config.cpp"
+find = "                .arg(QString(profile.host).replace(QLatin1Char('%'), QLatin1String(\"%%\")));"
+replace = "                .arg(profile.host);"
+expect = "ssh_reads_an_exported_host_as_we_do"

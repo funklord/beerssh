@@ -276,7 +276,8 @@ defaults to cancelling.
 A host can be reached **through a jump host** (OpenSSH's `ProxyJump`), with
 the protocol to the target running end-to-end inside the tunnel rather than
 the bastion seeing it. Hosts can be **imported from an OpenSSH config**,
-the key file each one names included.
+the key file each one names included, and **exported as one**, which is how
+they move to another phone.
 
 A curated set of terminal fonts ships with the app, vetted for monospace
 metrics and glyph coverage, with a fallback chain ending at Unifont so that

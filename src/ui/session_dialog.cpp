@@ -474,6 +474,11 @@ QWidget *bssh_session_dialog::build_session_page() {
 	buttons->addWidget(save);
 	buttons->addWidget(remove);
 	buttons->addWidget(import_config);
+	QPushButton *export_config = new QPushButton(QStringLiteral("To SSH config..."), saved);
+	export_config->setToolTip(QStringLiteral("Write every saved host to a file, as an OpenSSH config."));
+	buttons->addWidget(export_config);
+	connect(export_config, &QPushButton::clicked, this,
+	        [this] { bssh_ssh_config_import::run_export(m_store, this); });
 	buttons->addStretch(1);
 	list_row->addLayout(buttons);
 	saved_layout->addLayout(list_row);

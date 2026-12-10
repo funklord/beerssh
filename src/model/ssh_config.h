@@ -3,6 +3,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include "model/profile.h"
 
@@ -91,6 +92,21 @@ public:
 	 * (sec 10.5).
 	 */
 	static QList<bssh_ssh_config_host_t> read(const QString &raw_path, bool *ok = nullptr);
+
+	/*
+	 * The other way: hosts as an OpenSSH config, for another device's
+	 * BeerSSH or for ssh(1) itself. The format has nowhere to put a
+	 * password, and one of BeerSSH's own keys is left out, being in this
+	 * device's store and nowhere else.
+	 *
+	 * A host with a value the format cannot carry whole -- a line break,
+	 * above all, which would be a directive of its own in a file people
+	 * append to ~/.ssh/config -- is left out and named in `refused`.
+	 */
+	static QString write(const QList<bssh_profile_t> &profiles, QStringList *refused = nullptr);
+
+	/* write() into a file, or a document Android handed over. */
+	static bool save(const QString &raw_path, const QString &text);
 
 	/* Where OpenSSH keeps it, for the desktop file picker's start point. */
 	static QString default_path();

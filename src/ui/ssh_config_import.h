@@ -39,6 +39,13 @@ public:
 	 */
 	static int run(bssh_profile_store *store, QWidget *parent);
 
+	/*
+	 * The other way: every saved host into a file the user names, as an
+	 * OpenSSH config, and said what went and what did not. How hosts get
+	 * to another phone, whose backup of this app is off on purpose.
+	 */
+	static void run_export(bssh_profile_store *store, QWidget *parent);
+
 	void set_hosts(const QList<bssh_ssh_config_host_t> &hosts);
 	int import_selected();
 

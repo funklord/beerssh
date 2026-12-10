@@ -1,4 +1,5 @@
 #include "model/ssh_config.h"
+#include "model/key_ring.h"
 
 #include <QDir>
 #include <QFile>
@@ -78,6 +79,11 @@ bool split_line(const QString &raw, QString &key, QString &value) {
 
 	value = unquote(rest.mid(start).trimmed());
 	return !key.isEmpty() && !value.isEmpty();
+}
+
+/* ssh's %% for a percent sign; its other tokens stay as written. */
+QString unescaped(QString value) {
+	return value.replace(QLatin1String("%%"), QLatin1String("%"));
 }
 
 bool is_pattern(const QString &text) {
@@ -190,10 +196,10 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text) {
 				if (taken.contains(directive.key)) continue;
 				taken.insert(directive.key);
 
-				if (directive.key == QStringLiteral("hostname")) host.hostname = directive.value;
+				if (directive.key == QStringLiteral("hostname")) host.hostname = unescaped(directive.value);
 				else if (directive.key == QStringLiteral("user")) host.user = directive.value;
 				else if (directive.key == QStringLiteral("port")) host.port = to_port(directive.value, 22);
-				else if (directive.key == QStringLiteral("identityfile")) host.identity_file = directive.value;
+				else if (directive.key == QStringLiteral("identityfile")) host.identity_file = unescaped(directive.value);
 				else if (directive.key == QStringLiteral("proxyjump")) host.proxy_jump = directive.value;
 			}
 		}
@@ -223,6 +229,68 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::read(const QString &raw_path, boo
 
 	if (ok) *ok = true;
 	return parse(text);
+}
+
+namespace {
+
+/* Fit to stand alone as a word of a line: nothing that ends it, splits it
+ * or quotes it. */
+bool is_one_word(const QString &value) {
+	for (const QChar c : value)
+		if (c.isSpace() || !c.isPrint() || c == QLatin1Char('"') || c == QLatin1Char('#')) return false;
+	return !value.isEmpty() && !value.startsWith(QLatin1Char('-'));
+}
+
+/* A name ssh can be given: spaces and the pattern characters made dashes,
+ * and no two alike, since the first block of a name is the only one read. */
+QString alias_for(const bssh_profile_t &profile, QSet<QString> &taken) {
+	QString base = profile.name.trimmed().isEmpty() ? profile.host : profile.name.trimmed();
+	for (QChar &c : base)
+		if (c.isSpace() || !c.isPrint() || QStringLiteral("*?!,\"#\\").contains(c)) c = QLatin1Char('-');
+	while (base.startsWith(QLatin1Char('-'))) base.remove(0, 1);
+	if (base.isEmpty()) base = QStringLiteral("host");
+	QString alias = base;
+	for (int n = 2; taken.contains(alias.toLower()); ++n) alias = QStringLiteral("%1-%2").arg(base).arg(n);
+	taken.insert(alias.toLower());
+	return alias;
+}
+
+} /* namespace */
+
+QString bssh_ssh_config::write(const QList<bssh_profile_t> &profiles, QStringList *refused) {
+	QString text = QStringLiteral("# Hosts from BeerSSH. No passwords or keys are in this file.\n");
+	QSet<QString> taken;
+	for (const bssh_profile_t &profile : profiles) {
+		if (profile.local) continue;
+		const QString name = profile.name.isEmpty() ? profile.target() : profile.name;
+		if (!is_one_word(profile.host) || (!profile.user.isEmpty() && !is_one_word(profile.user))
+		    || (!profile.proxy_jump.isEmpty() && !is_one_word(profile.proxy_jump))) {
+			if (refused) refused->append(name);
+			continue;
+		}
+
+		text += QStringLiteral("\nHost %1\n").arg(alias_for(profile, taken));
+		/* ssh expands %-tokens here, and an IPv6 zone has a percent sign. */
+		text += QStringLiteral("\tHostName %1\n")
+		                .arg(QString(profile.host).replace(QLatin1Char('%'), QLatin1String("%%")));
+		if (!profile.user.isEmpty()) text += QStringLiteral("\tUser %1\n").arg(profile.user);
+		text += QStringLiteral("\tPort %1\n").arg(profile.port);
+		if (!profile.proxy_jump.isEmpty()) text += QStringLiteral("\tProxyJump %1\n").arg(profile.proxy_jump);
+
+		const QString &key = profile.identity_file;
+		bool plain = !key.isEmpty() && bssh_ring_name_in(key).isEmpty() && !key.contains(QLatin1Char('"'));
+		for (const QChar c : key) plain = plain && c.isPrint();
+		if (plain) text += QStringLiteral("\tIdentityFile \"%1\"\n")
+		                           .arg(QString(key).replace(QLatin1Char('%'), QLatin1String("%%")));
+	}
+	return text;
+}
+
+bool bssh_ssh_config::save(const QString &raw_path, const QString &text) {
+	QFile file(bssh_normalise_document_path(raw_path));
+	const QByteArray bytes = text.toUtf8();
+	return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size()
+	       && file.flush();
 }
 
 QString bssh_ssh_config::default_path() {

@@ -14505,6 +14505,16 @@ followed a retired one follows none.
   shareable were the reasons the format had to be one of those; being *the same*
   format as the store is what stops export from being a second serialiser that
   drifts from the first.
+- **Hosts go out as an OpenSSH config — built 2026-12-10** (*Export hosts*
+  in the phone's menu, *To SSH config* in the desktop dialog). Android's
+  backup of this app is off on purpose and only presets could be exported, so
+  a new phone meant typing every host again. This format because the import
+  below reads it and so does ssh(1), and because it has nowhere to put a
+  password. What it cannot carry is said: passwords, keys, folders, presets
+  and terminal settings. **A host whose value would break a line is left out
+  and named**: people append such a file to `~/.ssh/config`, where a
+  `ProxyCommand` is a program that runs, and a link can have written a host.
+  Read back by our parser and by `ssh -G`; `tool/sabotage/ssh-config-export.toml`.
 - **OpenSSH `~/.ssh/config` import — built** (`bssh_ssh_config`). An explicit
   import and never a live read: following the file at connect time would mean
   BeerSSH's behaviour changed when a different tool's configuration did, with
@@ -14846,7 +14856,8 @@ public half and deletes it.
   font. By name and not by id, so the desktop's field can be read and
   typed, and there is no rename: it would break the hosts silently. A host
   that names nothing is offered all of them, then the agent and the
-  default files, as ssh(1) offers every key it has. A server that counts
+  default files, as ssh(1) offers every key it has; so is one naming a file
+  that is not here, which is what a config brought to a phone does. A server that counts
   each as a failure (MaxAuthTries, six by default) is the reason to name
   one.
 - **An imported key's own passphrase is asked for once**, at the import,
@@ -19725,7 +19736,7 @@ Android-only. Desktop has no equivalent gate — which makes it tempting to let 
 desktop build ship things the Android one can't. Don't: the store rules that also
 happen to be good practice (licence attribution, no unnecessary permissions,
 honest data handling) apply to both packages.
-- Target **API 35** (2026 requirement for new apps); 64-bit ABI present.
+- Target **API 36** (§2, Play's floor since 2026-08-31); 64-bit ABI present.
 - **Foreground-service type declared** in manifest **and** justified in Play
   Console (see §5.1). Prepare the written use-case description.
 - **`POST_NOTIFICATIONS`** runtime permission flow (Android 13+).

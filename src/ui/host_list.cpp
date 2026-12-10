@@ -114,6 +114,8 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
 		        added == 1 ? QStringLiteral("1 host was added.")
 		                   : QStringLiteral("%1 hosts were added.").arg(added));
 	});
+	connect(menu->addAction(QStringLiteral("Export hosts")), &QAction::triggered,
+	         this, [this] { bssh_ssh_config_import::run_export(m_store, this); });
 	/*
 	 * ONE ROAD INTO CONFIG, and it is this one (sec 8.7).
 	 *

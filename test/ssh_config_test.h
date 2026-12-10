@@ -27,6 +27,11 @@ private slots:
 	void only_the_ticked_hosts_are_imported();
 	void an_import_never_overwrites_an_existing_host();
 
+	/* Hosts out again, as a file another device or ssh(1) reads. */
+	void exported_hosts_come_back_the_same();
+	void ssh_reads_an_exported_host_as_we_do();
+	void a_host_cannot_write_a_directive_of_its_own();
+
 	/*
 	 * The jump-host spec, which is a string OpenSSH defines and this app
 	 * has to take apart before it can dial anything (sec 10.5). Getting
