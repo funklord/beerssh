@@ -50,8 +50,18 @@
       <li>Host presets that many hosts share, with per-host overrides</li>
       <li>A curated set of terminal fonts and colour schemes</li>
       <li>Reconnection with backoff, and keepalive for hostile networks</li>
+      <li>SSH keys made or imported in the app, one-time codes, jump hosts</li>
+      <li>A file panel over the same connection</li>
     </ul>
   </description>
+
+  <!-- The README's picture, from the public repository: make screenshots. -->
+  <screenshots>
+    <screenshot type="default">
+      <caption>Two panes side by side, with tabs</caption>
+      <image>https://raw.githubusercontent.com/funklord/beerssh/master/doc/screenshot/desktop.png</image>
+    </screenshot>
+  </screenshots>
 
   <launchable type="desktop-id">se.vibes.beerssh.desktop</launchable>
 
