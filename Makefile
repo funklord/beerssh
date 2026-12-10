@@ -801,7 +801,7 @@ FORCE:
 # bssh_qmake below then cleans the tree, since the compile lines changed.
 # The text is spelled out rather than taken from QMAKE_CONFIG, which the
 # app tree extends per target.
-bssh_qmake_args = DEBUG=$(DEBUG) SANITIZE=$(SANITIZE) CXX=$(CXX) \
+bssh_qmake_args = DEBUG=$(DEBUG) SANITIZE=$(SANITIZE) CXX=$(CXX) version=$(VERSION) \
                   handed=$(BSSH_HANDED_CFLAGS)|$(BSSH_HANDED_CXXFLAGS)|$(BSSH_HANDED_LDFLAGS) \
                   vterm=$(abspath $(VTERM_LIB)) libssh=$(abspath $(LIBSSH_PREFIX))
 define bssh_qmake_record
@@ -1758,7 +1758,7 @@ ANDROID_CLIENT_DEPS = $(if $(ANDROID_FUZZNET_CLIENT),$(ANDROID_CLIENT_LINK_LIB))
 ANDROID_CONFIG_SOURCE = $(ANDROID_BUILD_DIR)/config.source
 $(ANDROID_CONFIG_SOURCE): FORCE
 	@mkdir -p $(ANDROID_BUILD_DIR); \
-	printf '%s\n' 'media=$(ANDROID_MEDIA) fuzznet=$(ANDROID_FUZZNET_CLIENT) helper=$(ANDROID_SESSION_HELPER)' > $@.new; \
+	printf '%s\n' 'version=$(VERSION) media=$(ANDROID_MEDIA) fuzznet=$(ANDROID_FUZZNET_CLIENT) helper=$(ANDROID_SESSION_HELPER)' > $@.new; \
 	if cmp -s $@.new $@; then rm -f $@.new; else mv $@.new $@; fi
 ANDROID_CLIENT_QMAKE = $(if $(ANDROID_FUZZNET_CLIENT),BSSH_FUZZNET_LIB=$(abspath $(ANDROID_CLIENT_FUZZNET_LIB)) \
                                                       BSSH_FUZZNET_CLIENT_LIB=$(abspath $(ANDROID_CLIENT_LINK_LIB)))
@@ -2232,8 +2232,10 @@ deb: version-check fonts
 	@# there and only the skipped clean emptied it, so -dbgsym would carry
 	@# the debug files of binaries built before. Not dh_clean, which also
 	@# deletes every *.orig, *.rej and *~ in the tree. `make clean deb` is
-	@# the package from clean.
-	rm -f debian/debhelper-build-stamp
+	@# the package from clean. And debian/files, which goes on naming the
+	@# last version's .buildinfo: the first package after VERSION moves
+	@# stopped at "dpkg-genchanges: cannot fstat file".
+	rm -f debian/debhelper-build-stamp debian/files
 	$(call bssh_remove_tree,debian/.debhelper)
 	DEB_BUILD_DIR=$(DEB_BUILD_DIR) dpkg-buildpackage -b -us -uc -nc
 	@mkdir -p $(DEB_DIR)
@@ -2265,9 +2267,8 @@ deb: version-check fonts
 # message actually described -- and everything else stops the build.
 #
 # The fallback is NOT raidcfgd's line. That one strips a Debian revision
-# with `\(.*\)-[^-]*` and so requires a hyphen; this package is native
-# (`beerssh (1.0)`, no revision), and copying it across would have turned a
-# false skip into a false failure on every machine without dpkg-dev.
+# with `\(.*\)-[^-]*`; this package is native, and what follows a hyphen
+# here is the version's own build number (1.00-001), to be compared whole.
 version-check:
 	@file=$$(cat VERSION 2>/dev/null); \
 	if [ -z "$$file" ]; then \

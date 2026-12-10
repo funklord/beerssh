@@ -1,3 +1,15 @@
+beerssh (1.00-001) unstable; urgency=medium
+
+  * Versions are MAJOR.NN, with -BBB for a later build of one.
+  * Logging in: one-time codes and a server's own questions, its notice
+    shown, a jump host that asks, SSH keys kept by BeerSSH and their
+    certificates, and Add to Server.
+  * The saved hosts can be exported as an OpenSSH config.
+  * Android: Back closes a menu or a prompt and no more, the first tap on a
+    drop-down opens it, and names are typed on BeerSSH's keyboard.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 11 Dec 2026 00:13:28 +0100
+
 beerssh (1.0) unstable; urgency=medium
 
   * Initial packaging through debhelper. The version is not stated here:
