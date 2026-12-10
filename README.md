@@ -436,45 +436,13 @@ Python standard library:
 make && python3 ~/src/fmake/fmake   # ./beerssh, same sources
 ```
 
-`make` first, for the patched libvterm and libssh it builds and fmake links.
-
-**Not `/usr/bin/fmake`.** The packaged one predates `$file()` and leaves the
-reference in the value as text, so the build succeeds and the binary
-carries the literal string. Measured: `--version` printing
-`$file(VERSION)`. Run the one in fmake's own tree until a newer package is
-installed.
-
-**Run `make` first, or at least its vterm step.** fmake compiles the
-submodule from source and the patches in `vterm-patch/` are not committed
-into it, so a tree where they have not been applied fails on
-`VTERM_PROP_RESET` — which is §7.1 working as designed rather than a
-problem with either build.
-
-**It works in a tree where `tool/build-deps-android.sh` has run, since
-fmake's §305.** It did not: `fmake.toml` excludes `build-deps-android`,
-which kept its sources out of the build while the exclusion did not reach
-the include path, so libssh's headers shadowed the C library's
-`<string.h>` and every file including a Qt header failed. Signalled as
-fmake's §293 and settled there on 2026-09-21 in `06d2c26`, which filters
-the include set the graph infers as well as the sources.
-
-**Measured here rather than taken on report**, in this tree with the
-dependency build present, by the method §293 itself used — a dry run,
-`python3 /home/funk/src/fmake/fmake -n -v`, counting `-I` directories
-under `build-deps-android`. **No compile line carries one.** §293 counted
-109; the compiler's include path is clean.
-
-`fmake.toml` says what fmake cannot read off the tree: the version, from
-`VERSION` rather than written a third time; `BSSH_TEST_FONT_DIR`, which
-`test/tests.pro` passes and the font catalogue test reads;
-`QT_QPA_PLATFORM=offscreen`, which the test program needs and the `test`
-target already sets; `vterm/include`, which qmake carries as
-`INCLUDEPATH` and without which every `bssh_emulator` method is missing at
-the link; and that the Android translation units, the Android dependency
-trees and `build-*` are not part of a desktop build. `make` remains the
-interface — fmake builds the program and none of the gates, the APK or the
-packaging.
-
+`make` first, for the libvterm and libssh it patches and builds, which fmake
+links. Run the fmake in its own tree: the packaged `/usr/bin/fmake` predates
+`$file()`, and a build by it says its version is `$file(VERSION)`. What fmake
+builds leaves out fuzznet and the built-in media player, each of which `make`
+builds its own way; `fmake.toml` says what else it cannot read off the tree.
+`make` remains the interface: the gates, the tests as they are run, the APK
+and the packaging are its alone.
 
 `make` wraps qmake, which does the actual Qt build in `build/`; everything
 else in the tree is a plain Makefile. `make help` lists the targets.

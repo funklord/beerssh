@@ -59,6 +59,25 @@ exclude = [
   # asked for.
   "deps",
   "build-deps-android",
+  # fuzznet, and what speaks to it. `make` builds it with fuzznet's own
+  # Makefile and links the archives; read as this tree's sources it brings
+  # a second copy of situ's runtime beside src/session/generated/, which no
+  # one program may have. So fmake's BeerSSH reaches hosts over SSH alone,
+  # as the Windows one does (BSSH_FUZZNET is not defined), and flog and
+  # monocypher are fuzznet's, vendored at the root for it.
+  "fuzznet",
+  "flog",
+  "monocypher",
+  "src/ssh/fuzznet_session.cpp",
+  "src/session/fuzznet_link.c",
+  "src/sshd/fuzznet_node.c",
+  "src/sshd/fuzznet_main.c",
+  "tool/fuzznet_probe.c",
+  # snurra, the media player: compiled in by snurra.pri with defines of its
+  # own, and off here as in any build without BSSH_MEDIA.
+  "snurra",
+  # Windows' local shell.
+  "src/ssh/conpty_session.cpp",
   # qmake's own output, which holds a moc_*.cpp for every class fmake also
   # mocs. `build-*` rather than naming each: qmake writes one directory per
   # configuration and a list of them goes stale the next time somebody

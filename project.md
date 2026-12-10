@@ -21753,15 +21753,14 @@ and `session_main`. Same with fmake `3caeffc`, so not an fmake regression.
 The cause: `make` builds fuzznet with fuzznet's own Makefile into
 `libfuzznetd.a` and links that (the Makefile's note at `FUZZNET_LIB`
 already handles the two situ runtimes at the link), while fmake reads
-`fuzznet/` as this tree's sources. **Open:** either `fmake.toml` excludes
-`fuzznet` and the files that need it (`src/ssh/fuzznet_session.cpp`,
-`src/session/fuzznet_link.c`, `src/sshd/fuzznet_node.c`,
-`src/sshd/fuzznet_main.c`, `tool/fuzznet_probe.c`, and the tests), giving
-an fmake build without fuzznet -- but `BSSH_FUZZNET` code in
-`src/model/session.cpp`, `src/ui/main_window.cpp`, `src/ui/host_editor.cpp`
-and `src/sshd/main.cpp` must then compile with it undefined -- or fmake is
-told how fuzznet's library is built. Unmeasured; until then the README's
-fmake line does not hold.
+`fuzznet/` as this tree's sources. **Settled
+2026-12-10: `fmake.toml` excludes fuzznet and what speaks to it**, with flog
+and monocypher, which are here for it, and snurra, which `snurra.pri` builds
+with defines of its own. The code behind `BSSH_FUZZNET` already compiled
+without it, as it does for Windows. Built so in a copy of the tree, `beerssh`
+and `beersshd`, and the first passes its `--self-test`. Not chosen: telling
+fmake how fuzznet's library is built, which is a second description of
+fuzznet's own Makefile to keep in step.
 
 ## Inbox of 2026-11-24, recorded at a fold: four asks, none done yet
 
@@ -22007,7 +22006,9 @@ its own, so a layout that recursed into an overflow is written down too.
 Addresses and file names only, never memory, so nothing typed or shown
 reaches it (sec 11's no secrets in logs); mode 0600. `addr2line -f -C
 -e <library> <offset>` names each frame, with beerssh-dbgsym installed
-for the program's own. Rejected: turning cores on for the holder
+for the program's own. **None has been written by 2026-12-10**, with the
+holder's windows in daily use since 2026-11-21, two of them 3x3 grids as it
+was looked at: the crash has not come back, and is not being looked for. Rejected: turning cores on for the holder
 (`ulimit` is a shell's, and a desktop launcher's is not), and a
 backtrace by gdb (what QtTest's handler did, sec 12.3's incident).
 Android writes a tombstone of its own and keeps it.
