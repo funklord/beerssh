@@ -1,4 +1,5 @@
 #include "ui/file_panel.h"
+#include "ui/password_prompt.h"
 #include "media/player_choice.h"
 
 #include <QApplication>
@@ -11,7 +12,6 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -700,13 +700,8 @@ void bssh_file_panel::show_menu(const QPoint &at) {
 	if (play && chosen == play) play_selected();
 	else if (downloads && chosen == downloads) copy_selected_to(m_download_directory);
 	else if (chosen == elsewhere) copy_selected_elsewhere();
-	else if (chosen == rename) {
-		const bssh_remote_entry_t &entry = m_entries.at(selected.first()->data(NAME, Qt::UserRole).toInt());
-		bool ok = false;
-		const QString name = QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal,
-		                                           entry.name, &ok);
-		if (ok) rename_entry(entry.name, name);
-	}
+	else if (chosen == rename)
+		ask_to_rename(m_entries.at(selected.first()->data(NAME, Qt::UserRole).toInt()).name);
 	else if (chosen == remove) {
 		QStringList names;
 		for (QTreeWidgetItem *item : selected) names << m_entries.at(item->data(NAME, Qt::UserRole).toInt()).name;
@@ -724,12 +719,7 @@ void bssh_file_panel::show_menu(const QPoint &at) {
 		box.setTextFormat(Qt::PlainText);
 		if (box.exec() == QMessageBox::Yes) remove_entries(names);
 	}
-	else if (chosen == folder) {
-		bool ok = false;
-		const QString name = QInputDialog::getText(this, tr("New Folder"), tr("Name:"), QLineEdit::Normal,
-		                                           QString(), &ok);
-		if (ok) make_folder(name);
-	}
+	else if (chosen == folder) ask_for_folder();
 }
 
 /*
@@ -957,6 +947,19 @@ static bool plain_name(const QString &name) {
 
 QString bssh_file_panel::path_here(const QString &name) const {
 	return m_path.endsWith(QLatin1Char('/')) ? m_path + name : m_path + QLatin1Char('/') + name;
+}
+
+void bssh_file_panel::ask_to_rename(const QString &name) {
+	const QPointer<bssh_file_panel> alive(this);
+	const QString to = bssh_ask_for_text(this, m_run_prompt, tr("A new name for %1").arg(name), tr("New name"), name);
+	/* The tab, and the panel in it, can close while this is up. */
+	if (alive && !to.isNull()) rename_entry(name, to);
+}
+
+void bssh_file_panel::ask_for_folder() {
+	const QPointer<bssh_file_panel> alive(this);
+	const QString name = bssh_ask_for_text(this, m_run_prompt, tr("A name for the new folder"), tr("Folder name"));
+	if (alive && !name.isNull()) make_folder(name);
 }
 
 bool bssh_file_panel::rename_entry(const QString &name, const QString &to) {

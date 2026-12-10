@@ -13915,6 +13915,158 @@ void layout_test::back_over_a_menu_closes_the_menu_and_no_more() {
 	QCOMPARE(heard.releases, 1);
 }
 
+void layout_test::back_over_a_dialog_declines_it_and_no_more() {
+	bssh_back_key back;
+	qApp->installEventFilter(&back);
+
+	QWidget window;
+	window.resize(400, 600);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+	QDialog dialog(&window);
+	QSignalSpy declined(&dialog, &QDialog::rejected);
+	bool accepted = true;
+	QTimer::singleShot(0, &dialog, [&] {
+		QKeyEvent press(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+		press.ignore();
+		QApplication::sendEvent(dialog.windowHandle(), &press);
+		/* Unaccepted is what sends the app away. */
+		accepted = press.isAccepted();
+		QKeyEvent release(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+		release.ignore();
+		QApplication::sendEvent(window.windowHandle(), &release);
+		accepted = accepted && release.isAccepted();
+		if (dialog.isVisible()) dialog.accept();
+	});
+	QCOMPARE(dialog.exec(), int(QDialog::Rejected));
+	QCOMPARE(declined.count(), 1);
+	QVERIFY2(accepted, "the Back that closed a dialog was left for the window behind it");
+}
+
+void layout_test::a_tap_beside_a_dialog_leaves_the_focus_in_it() {
+	bssh_back_key back;
+
+	QWidget window;
+	window.resize(400, 600);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowActive(&window));
+
+	QDialog dialog(&window);
+	QLineEdit *field = new QLineEdit(&dialog);
+	field->setFocus();
+	dialog.open();
+	QVERIFY(QTest::qWaitForWindowActive(&dialog));
+
+	/* What Android does with the tap. */
+	QSignalSpy moved(qApp, &QGuiApplication::focusWindowChanged);
+	window.windowHandle()->requestActivate();
+	QTRY_VERIFY(moved.count() > 0);
+	QTRY_COMPARE(QGuiApplication::focusWindow(), dialog.windowHandle());
+	QVERIFY(field->hasFocus());
+
+	/* With nothing open the window keeps it. */
+	dialog.close();
+	window.windowHandle()->requestActivate();
+	QTRY_COMPARE(QGuiApplication::focusWindow(), window.windowHandle());
+}
+
+void layout_test::a_folder_a_rename_and_a_key_ask_in_the_apps_own_prompt() {
+	const bssh_factory_reset_t factory_reset;
+	bssh_session_registry *shared = bssh_session_registry::shared();
+	while (shared->count() > 0) shared->close(shared->at(0));
+
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+
+	{
+		bssh_main_window window(named(QStringLiteral("named")));
+		window.resize(900, 600);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		QCoreApplication::processEvents();
+		QVERIFY(fake);
+
+		QString words, started_with;
+		bool hidden = false;
+		QTimer typist;
+		typist.setInterval(0);
+		QObject::connect(&typist, &QTimer::timeout, [&] {
+			QWidget *up = QApplication::activeModalWidget();
+			if (!up) return;
+			typist.stop();
+			auto *prompt = qobject_cast<bssh_password_prompt *>(up);
+			if (!prompt) {
+				up->close();
+				return;
+			}
+			words = prompt->findChild<QLabel *>(QStringLiteral("password-prompt"))->text();
+			QLineEdit *field = prompt->findChild<QLineEdit *>();
+			started_with = field->text();
+			hidden = field->echoMode() == QLineEdit::Password;
+			field->setText(QStringLiteral("typed"));
+			prompt->accept();
+		});
+
+		typist.start();
+		fake->simulate_key_passphrase_required();
+		QVERIFY(hidden);
+		QVERIFY2(words.contains(QStringLiteral("named")), qPrintable(words));
+		QCOMPARE(fake->key_passphrase(), QStringLiteral("typed"));
+		fake->simulate_key_auth_success();
+
+		window.panes()->set_file_panel_open(shared->at(0), true);
+		QTRY_VERIFY(window.findChild<bssh_file_panel *>());
+		bssh_file_panel *panel = window.findChild<bssh_file_panel *>();
+		panel->open_directory(QStringLiteral("/srv"));
+		bssh_remote_entry_t entry;
+		entry.name = QStringLiteral("<i>notes");
+		emit shared->at(0)->directory_listed(QStringLiteral("/srv"), { entry }, QString());
+
+		typist.start();
+		panel->ask_for_folder();
+		QVERIFY2(!typist.isActive(), "nothing asked for the folder's name");
+		QVERIFY(!hidden);
+		QCOMPARE(fake->changes().last(), QStringLiteral("mkdir /srv/typed"));
+
+		typist.start();
+		panel->ask_to_rename(entry.name);
+		QCOMPARE(started_with, entry.name);
+		QVERIFY2(words.contains(entry.name), qPrintable(words));
+		QCOMPARE(fake->changes().last(), QStringLiteral("rename /srv/<i>notes /srv/typed"));
+
+		/* Run by the window, which is what gives it a phone's keyboard:
+		 * the panes hand a panel what the window handed them. */
+		window.panes()->set_file_panel_open(shared->at(0), false);
+		QTRY_VERIFY(!window.findChild<bssh_file_panel *>());
+		bool ran = false, outlives_the_panel = false;
+		window.panes()->set_prompt_runner([&](bssh_password_prompt &prompt) {
+			ran = true;
+			/* The panel goes while it asks, as when a connection ends,
+			 * and the prompt does not go with it. */
+			outlives_the_panel = prompt.parentWidget() == &window;
+			if (outlives_the_panel) delete window.findChild<bssh_file_panel *>();
+			return true;
+		});
+		window.panes()->set_file_panel_open(shared->at(0), true);
+		QTRY_VERIFY(window.findChild<bssh_file_panel *>());
+		panel = window.findChild<bssh_file_panel *>();
+		panel->open_directory(QStringLiteral("/srv"));
+		emit shared->at(0)->directory_listed(QStringLiteral("/srv"), { entry }, QString());
+		const int before = fake->changes().size();
+		typist.start();   /* a prompt of the panel's own would wait for ever */
+		panel->ask_for_folder();
+		typist.stop();
+		QVERIFY(ran);
+		QVERIFY(outlives_the_panel);
+		QCOMPARE(fake->changes().size(), before);
+	}
+	while (shared->count() > 0) shared->close(shared->at(0));
+}
+
 void layout_test::a_drop_down_outlives_the_tap_that_opened_it() {
 	QWidget window;
 	QComboBox box(&window);

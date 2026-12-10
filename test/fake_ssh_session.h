@@ -198,6 +198,14 @@ public:
 	void supply_key_passphrase(const QString &passphrase) override { m_passphrase = passphrase; }
 
 	QString key_passphrase() const { return m_passphrase; }
+
+	/* What was asked of the files there, in words. */
+	void change_remote(change_t change, const QString &path, const QString &to = QString()) override {
+		m_changes << (change == RENAME ? QStringLiteral("rename %1 %2").arg(path, to)
+		              : change == MAKE_DIRECTORY ? QStringLiteral("mkdir %1").arg(path)
+		                                         : QStringLiteral("remove %1").arg(path));
+	}
+	QStringList changes() const { return m_changes; }
 	void simulate_key_passphrase_required() { emit key_passphrase_required(); }
 
 	bool host_key_accepted() const { return m_host_key_accepted; }
@@ -234,6 +242,7 @@ private:
 	QStringList m_command;
 	bool m_compression = false;
 	QString m_passphrase;
+	QStringList m_changes;
 	QString m_accepted_password;
 	QStringList m_passwords_offered;
 	bool m_answers_held = false;

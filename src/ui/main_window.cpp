@@ -27,7 +27,6 @@
 #include <QPushButton>
 #include <QGuiApplication>
 #include <QInputMethod>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -695,6 +694,7 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	         this, [this](int direction) { step_find(direction); });
 	connect(m_find_bar, &bssh_find_bar::dismissed, this, [this] { close_find(); });
 
+	m_panes->set_prompt_runner([this](bssh_password_prompt &prompt) { return run_login_prompt(prompt); });
 	connect(m_panes, &bssh_pane_container::focus_changed,
 	         this, &bssh_main_window::on_pane_focus_changed);
 
@@ -3484,21 +3484,24 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	connect(session, &bssh_session::needs_key_passphrase, this, [this, session] {
 		/* Only the window showing it may ask; see wire_session. */
 		if (!m_shown.contains(session)) return;
-		bool ok = false;
-		const QString passphrase = QInputDialog::getText(
-		        this, QStringLiteral("BeerSSH"),
+		const QPointer<bssh_session> alive(session);
+		const QString passphrase = bssh_ask_for_text(
+		        this, [this](bssh_password_prompt &prompt) { return run_login_prompt(prompt); },
+		        QStringLiteral("Passphrase for the SSH key that logs in to %1")
+		                .arg(session->profile().target()),
+		        QStringLiteral("Passphrase"), QString(), false,
 		        session->key_passphrase_refused()
-		                ? QStringLiteral("That passphrase did not open the key.\n"
-		                                 "Passphrase for your SSH key:")
-		                : QStringLiteral("Passphrase for your SSH key:"),
-		        QLineEdit::Password, QString(), &ok);
+		                ? QStringLiteral("That passphrase did not open the key.") : QString());
+
+		/* The tab can be closed while this is up. */
+		if (!alive) return;
 
 		/*
 		 * Declining is not a cancel: the server may well take a
 		 * password, so an empty answer falls through to that path rather
 		 * than dropping the connection.
 		 */
-		session->supply_key_passphrase(ok ? passphrase : QString());
+		session->supply_key_passphrase(passphrase);
 	});
 
 	/* Over the pane while it signs in: the screen is the kept shell's. */
@@ -8362,7 +8365,7 @@ QString bssh_main_window::stored_password_for(const bssh_profile_t &profile) {
 }
 
 bool bssh_main_window::unlock_secret_store() {
-	return bssh_unlock_secret_store(this);
+	return bssh_unlock_secret_store(this, [this](bssh_password_prompt &prompt) { return run_login_prompt(prompt); });
 }
 
 void bssh_main_window::offer_to_remember(bssh_session *session, const QString &password) {

@@ -22,6 +22,7 @@ class QSplitterHandle;
 class QTimer;
 class QVBoxLayout;
 class bssh_layout_manager;
+class bssh_password_prompt;
 struct bssh_pane_node;
 class bssh_session;
 class bssh_terminal_view;
@@ -56,6 +57,9 @@ public:
 	 * by rebuilding: the panel is part of the pane, as its bar is.
 	 */
 	void set_file_panel_open(bssh_session *session, bool open);
+
+	/* How a file panel asks for a name: the window's own prompt. */
+	void set_prompt_runner(std::function<bool(bssh_password_prompt &)> run) { m_run_prompt = std::move(run); }
 
 	/*
 	 * A file panel is showing in some pane. Kept as a list rather than
@@ -413,6 +417,7 @@ private:
 	QList<QWidget *> m_frames;
 	QList<QWidget *> m_bars;
 	QList<QPointer<QWidget>> m_file_panels;
+	std::function<bool(bssh_password_prompt &)> m_run_prompt;
 	std::function<QWidget *(bssh_session *, QWidget *)> m_bar_factory;
 	Qt::Edge m_bar_edge = Qt::TopEdge;
 	bool m_rebuilding = false;

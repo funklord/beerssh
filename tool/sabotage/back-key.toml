@@ -1,5 +1,6 @@
 # Sabotages for sec 6.4's Back over a menu: the press that closes one is
-# taken whole, or its release sends the app to the background.
+# taken whole, or its release sends the app to the background; and the same
+# for a dialog, with the prompt that names and passphrases are typed in.
 
 [[sabotage]]
 name = "the release of a Back that closed a menu is let through"
@@ -14,3 +15,38 @@ file = "src/ui/back_key.cpp"
 find = "\t\t\tif (!key->isAutoRepeat()) m_spent = false;   /* a new press */\n"
 replace = ""
 expect = "back_over_a_menu_closes_the_menu_and_no_more"
+
+[[sabotage]]
+name = "Back over a dialog is left to Qt, which leaves the app"
+file = "src/ui/back_key.cpp"
+find = "\t\tif (!open) open = QApplication::activeModalWidget();\n"
+replace = ""
+expect = "back_over_a_dialog_declines_it_and_no_more"
+
+[[sabotage]]
+name = "a file panel asks outside the window's prompt"
+file = "src/ui/pane_container.cpp"
+find = "\t\tpanel->set_prompt_runner(m_run_prompt);\n"
+replace = ""
+expect = "a_folder_a_rename_and_a_key_ask_in_the_apps_own_prompt"
+
+[[sabotage]]
+name = "a key's passphrase is shown as it is typed"
+file = "src/ui/main_window.cpp"
+find = "\t\t        QStringLiteral(\"Passphrase\"), QString(), false,\n"
+replace = "\t\t        QStringLiteral(\"Passphrase\"), QString(), true,\n"
+expect = "a_folder_a_rename_and_a_key_ask_in_the_apps_own_prompt"
+
+[[sabotage]]
+name = "a prompt belongs to a panel that can go while it asks"
+file = "src/ui/password_prompt.cpp"
+find = "prompt(QString(), false, parent ? parent->window() : nullptr);"
+replace = "prompt(QString(), false, parent);"
+expect = "a_folder_a_rename_and_a_key_ask_in_the_apps_own_prompt"
+
+[[sabotage]]
+name = "a tap beside a dialog takes the focus from it"
+file = "src/ui/back_key.cpp"
+find = "&& dialog == QApplication::activeModalWidget()) dialog->activateWindow();"
+replace = "&& dialog == QApplication::activeModalWidget()) return;"
+expect = "a_tap_beside_a_dialog_leaves_the_focus_in_it"

@@ -12,6 +12,8 @@
 #include "model/session.h"
 #include "ssh/ssh_session.h"
 
+class bssh_password_prompt;
+
 class QLabel;
 class QFrame;
 class QLineEdit;
@@ -67,6 +69,11 @@ public:
 	 */
 	bool rename_entry(const QString &name, const QString &to);
 	bool make_folder(const QString &name);
+
+	/* The same two, asking for the name first. */
+	void ask_to_rename(const QString &name);
+	void ask_for_folder();
+	void set_prompt_runner(std::function<bool(bssh_password_prompt &)> run) { m_run_prompt = std::move(run); }
 	bool remove_entries(const QStringList &names);
 
 	/*
@@ -192,6 +199,7 @@ private:
 	bool m_play_open_when_whole = false;
 	std::shared_ptr<bssh_media_bytes> m_play_bytes;
 	std::function<bool(const QUrl &)> m_opener;
+	std::function<bool(bssh_password_prompt &)> m_run_prompt;
 	QWidget *m_media_area = nullptr;
 	bool m_play_in_app = false;   /* handed to BeerSSH's own player */
 	/* Subtitles beside the played file, fetched before its copy starts. */

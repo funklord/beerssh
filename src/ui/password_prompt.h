@@ -1,6 +1,8 @@
 #ifndef BSSH_PASSWORD_PROMPT_H
 #define BSSH_PASSWORD_PROMPT_H
 
+#include <functional>
+
 #include <QDialog>
 
 #include "softkeys/focus_target.h"
@@ -97,9 +99,25 @@ private:
 };
 
 /*
+ * How a window shows one: over its own keyboard, with its choice of
+ * keyboard in it. Without one the prompt is simply run.
+ */
+using bssh_prompt_runner = std::function<bool(bssh_password_prompt &)>;
+
+/*
+ * Any other line of text, asked for in the same prompt. QInputDialog was
+ * what a new folder's name came from, and on a phone it had no keyboard
+ * that could reach it and buttons half a finger high. Null when declined,
+ * and empty when nothing was typed.
+ */
+QString bssh_ask_for_text(QWidget *parent, const bssh_prompt_runner &run, const QString &question,
+                          const QString &field, const QString &answer = QString(),
+                          bool shown = true, const QString &note = QString());
+
+/*
  * Opens the credential store, asking for its passphrase where it has one
  * and is locked (sec 11). Whether it is open.
  */
-bool bssh_unlock_secret_store(QWidget *parent);
+bool bssh_unlock_secret_store(QWidget *parent, const bssh_prompt_runner &run = {});
 
 #endif /* BSSH_PASSWORD_PROMPT_H */

@@ -276,6 +276,7 @@ bssh_terminal_view *bssh_pane_container::add_pane_view(bssh_session *session,
 		 * nothing; beside it elsewhere. */
 		const bool touch = bssh_platform::instance() && bssh_platform::instance()->is_touch_primary();
 		bssh_file_panel *panel = new bssh_file_panel(session, touch ? static_cast<QWidget *>(view) : frame);
+		panel->set_prompt_runner(m_run_prompt);
 		if (touch) panel->set_overlay(true);
 		else row->addWidget(panel, 0);
 		m_file_panels.removeAll(QPointer<QWidget>());

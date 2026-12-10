@@ -316,6 +316,12 @@ private slots:
 
 	/* Android's Back, one press undoing one thing (sec 6.4). */
 	void back_over_a_menu_closes_the_menu_and_no_more();
+	void back_over_a_dialog_declines_it_and_no_more();
+	void a_tap_beside_a_dialog_leaves_the_focus_in_it();
+
+	/* A name or a passphrase is typed in the app's own prompt, which has
+	 * a keyboard on a phone (sec 6.4). */
+	void a_folder_a_rename_and_a_key_ask_in_the_apps_own_prompt();
 
 	/* The first quick tap on a drop-down opens it (sec 8.5). */
 	void a_drop_down_outlives_the_tap_that_opened_it();

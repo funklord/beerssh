@@ -4,7 +4,6 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QGuiApplication>
-#include <QInputDialog>
 #include <QInputMethod>
 #include <QKeyEvent>
 #include <QCheckBox>
@@ -420,7 +419,21 @@ bool bssh_password_prompt::remember() const {
 	return m_remember->isEnabled() && m_remember->isChecked();
 }
 
-bool bssh_unlock_secret_store(QWidget *parent) {
+QString bssh_ask_for_text(QWidget *parent, const bssh_prompt_runner &run, const QString &question,
+                          const QString &field, const QString &answer, bool shown,
+                          const QString &note) {
+	/* The window's, not the asker's: a file panel is rebuilt when its
+	 * connection ends, and would take a prompt it owned with it. */
+	bssh_password_prompt prompt(QString(), false, parent ? parent->window() : nullptr);
+	prompt.ask_instead(question, field, shown);
+	prompt.set_answer(answer);
+	prompt.set_note(note);
+	if (!(run ? run(prompt) : prompt.exec() == QDialog::Accepted)) return QString();
+	const QString text = prompt.password();
+	return text.isNull() ? QStringLiteral("") : text;
+}
+
+bool bssh_unlock_secret_store(QWidget *parent, const bssh_prompt_runner &run) {
 	bssh_secret_store *store = bssh_secret_store::instance();
 	if (store->is_unlocked()) {
 		bssh_sweep_orphaned_secrets();
@@ -428,13 +441,10 @@ bool bssh_unlock_secret_store(QWidget *parent) {
 	}
 	if (!store->needs_passphrase()) return false;
 
-	bool ok = false;
-	const QString passphrase = QInputDialog::getText(
-	        parent, QStringLiteral("Unlock saved passwords"),
-	        QStringLiteral("Passphrase for the credential store\n(%1):")
-	                .arg(store->backend_name()),
-	        QLineEdit::Password, QString(), &ok);
-	if (!ok) return false;
+	const QString passphrase = bssh_ask_for_text(
+	        parent, run, QStringLiteral("Passphrase for the credential store (%1)").arg(store->backend_name()),
+	        QStringLiteral("Passphrase"), QString(), false);
+	if (passphrase.isNull()) return false;
 
 	if (store->unlock(passphrase)) {
 		/*

@@ -4644,6 +4644,25 @@ Android alone, takes the press that closes something whole. Pages, prompts
 and the terminal's way up to the host list were measured on the same API 36
 emulator and were right: one press, one step. So is a drop-down list.
 
+**A name or a passphrase is typed in the app's own prompt, everywhere
+[FIXED 2026-12-10].** *New Folder*, *Rename*, a locked key's passphrase and
+the passphrase store's came from `QInputDialog`. On a phone that had buttons
+half a finger high and no keyboard: BeerSSH's own belongs to the main window,
+which a dialog blocks, and no Android one came up on the emulator. They use
+`bssh_ask_for_text()` now, which is the login prompt with other words and
+brings its own keyboard. The prompt belongs to the window and not to what
+asked, because a file panel is rebuilt when its connection ends and would
+take the prompt with it.
+
+**And Back over a dialog declines it [FIXED 2026-12-10].** A plain Qt dialog
+ignores the key and Qt answers by leaving the app, so `bssh_back_key` closes
+the dialog in front. A tap on the page beside a dialog was the other way to
+it: Android gives that page the focus although it is blocked, the dialog's
+keyboard went, and Qt then leaves the app on Back without asking anybody.
+The focus goes back to the dialog; the password prompt had this too. A
+message box is Android's own there, and Qt makes Back do nothing to one that
+has buttons. That is left as it is.
+
 **The first quick tap on a drop-down opens it [FIXED 2026-12-10].** It did
 nothing, once for every box in the app, and the second tap worked. Qt opens
 the list on the press and then ignores releases for a moment, but starts
@@ -20621,7 +20640,7 @@ something:
   `mCurrentFocus` is no substitute -- it read null with beersshd plainly
   on screen. And a call arriving shows as `InCallActivity` in
   `topResumedActivity`, which the first check already refuses.
-- **`BACK` at the terminal leaves the app**, so the next tap lands on the
+- **`BACK` at the host list leaves the app**, so the next tap lands on the
   home screen; and when beerssh crashes mid-`input text`, the rest of the
   typing goes to the launcher.
 - **A locked or dozing phone still reports beerssh as focused**, so any
@@ -21827,10 +21846,9 @@ and `beersshd`, and the first passes its `--self-test`. Not chosen: telling
 fmake how fuzznet's library is built, which is a second description of
 fuzznet's own Makefile to keep in step.
 
-## Inbox of 2026-11-24, recorded at a fold: four asks, none done yet
+## Inbox of 2026-11-24: four asks, all done the same day
 
-Recorded at the weekly fold (usage 96%), so the work is waiting, not
-refused. Each names its rule in claude-guidelines; read it there.
+Each names its rule in claude-guidelines; read it there.
 
 - **Desktop entry and icon (20261124T2059Z, claude-guidelines 1f1404d,
   the `desktop-entry` skill).** The holder wants every program started

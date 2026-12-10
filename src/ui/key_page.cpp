@@ -154,13 +154,7 @@ void bssh_key_page::say(const QString &what) {
 
 QString bssh_key_page::ask(const QString &question, const QString &field, const QString &answer,
                            bool shown, const QString &note) {
-	bssh_password_prompt prompt(QString(), false, this);
-	prompt.ask_instead(question, field, shown);
-	prompt.set_answer(answer);
-	prompt.set_note(note);
-	if (!(m_run ? m_run(prompt) : prompt.exec() == QDialog::Accepted)) return QString();
-	const QString text = prompt.password();
-	return text.isNull() ? QStringLiteral("") : text;
+	return bssh_ask_for_text(this, m_run, question, field, answer, shown, note);
 }
 
 QString bssh_key_page::ask_for_name(const QString &question, const QString &suggested) {
