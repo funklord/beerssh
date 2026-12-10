@@ -1226,6 +1226,20 @@ private:
 	/* One drop overlay per pane while a session drag is up (sec 8.3, 8.4). */
 	QList<QPointer<bssh_tab_drop>> m_tab_drops;
 	QList<QAction *> m_session_actions;
+
+	/*
+	 * The bar's menus as they were built, and which of their entries act
+	 * on one terminal rather than on the window (sec 8.7a): with several
+	 * terminals in the window those are in each one's corner instead.
+	 */
+	struct bar_menu_t {
+		QMenu *menu;
+		QList<QAction *> entries;
+	};
+	QList<bar_menu_t> m_bar_menus;
+	QList<QAction *> m_terminal_entries;
+	bool m_terminals_have_entries = false;
+	void place_terminal_entries(bool in_terminals);
 	QAction *m_copy_action;
 	QAction *m_paste_action;
 	QAction *m_split_action;

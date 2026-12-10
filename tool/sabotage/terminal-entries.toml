@@ -1,0 +1,30 @@
+# Sabotages for sec 8.7a's entries that act on one terminal, which are in
+# each terminal and not in the menu bar once the window has several.
+
+[[sabotage]]
+name = "the bar keeps them however many terminals there are"
+file = "src/ui/main_window.cpp"
+find = "\tplace_terminal_entries(in_terminals);\n"
+replace = ""
+expect = "several_terminals_each_have_their_own_menu_entries"
+
+[[sabotage]]
+name = "their shortcuts leave with them"
+file = "src/ui/main_window.cpp"
+find = "\taddActions(m_terminal_entries);\n"
+replace = ""
+expect = "several_terminals_each_have_their_own_menu_entries"
+
+[[sabotage]]
+name = "maximising one puts them back in the bar"
+file = "src/ui/main_window.cpp"
+find = "!bar_hidden && m_layout->fitted_panes().size() > 1;"
+replace = "!bar_hidden && m_layout->visible_panes().size() > 1;"
+expect = "several_terminals_each_have_their_own_menu_entries"
+
+[[sabotage]]
+name = "a terminal's menu has the window's entries too"
+file = "src/ui/main_window.cpp"
+find = "\t\t\t\tif (!entry->isSeparator() && !m_terminal_entries.contains(entry)) continue;\n"
+replace = ""
+expect = "several_terminals_each_have_their_own_menu_entries"

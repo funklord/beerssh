@@ -18073,3 +18073,129 @@ void layout_test::the_grips_right_button_steps_the_corner_aside() {
 	QCoreApplication::processEvents();
 	QVERIFY(!view->corner_aside());
 }
+
+/*
+ * What acts on one terminal is in that terminal once there are several: the
+ * way up to the menu bar crosses others, and the one crossed last took the
+ * focus and the Paste (the holder, 2026-12-11).
+ */
+void layout_test::several_terminals_each_have_their_own_menu_entries() {
+	const forced_touch_t desktop(0);
+	QList<bssh_fake_ssh_session *> fakes;
+	const bssh_factory_reset_t factory_reset;
+	bssh_ssh_session::set_factory([&fakes](QObject *parent) -> bssh_ssh_session * {
+		fakes.append(new bssh_fake_ssh_session(parent));
+		return fakes.last();
+	});
+
+	bssh_main_window window;
+	window.resize(1200, 700);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowActive(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	bssh_session *left = window.registry()->create(named(QStringLiteral("left")));
+	window.adopt_session(left);
+	left->connect_to_host();
+	bssh_fake_ssh_session *on_the_left = fakes.last();
+	on_the_left->simulate_key_auth_success();
+	bssh_pane_container *panes = window.panes();
+
+	/* A corner is made when it is first shown. */
+	const auto has_button = [panes](bssh_session *session) {
+		const bssh_terminal_view *view = panes->view_for(session);
+		return view && view->corner() && view->corner()->isVisible() && view->corner()->menu_button()->isVisible();
+	};
+
+	/* A menu's entries in words, its own menus' too. */
+	const std::function<QStringList(const QList<QAction *> &)> words = [&words](const QList<QAction *> &actions) {
+		QStringList all;
+		for (const QAction *action : actions) {
+			if (action->isSeparator() || !action->isVisible()) continue;
+			all << action->text().remove(QLatin1Char('&'));
+			if (action->menu()) all << words(action->menu()->actions());
+		}
+		return all;
+	};
+	QMenuBar *bar = window.findChild<QMenuBar *>();
+	QVERIFY(bar);
+	const QStringList whole = words(bar->actions());
+	const QStringList of_a_terminal = { QStringLiteral("New Tab"), QStringLiteral("Close Tab"),
+		QStringLiteral("Edit"), QStringLiteral("Paste"), QStringLiteral("Find..."),
+		QStringLiteral("Terminals"), QStringLiteral("Split Beside Current"),
+		QStringLiteral("Detach to a Window"), QStringLiteral("Maximise Pane"),
+		QStringLiteral("Bigger Text") };
+	const QStringList of_the_window = { QStringLiteral("New Window"), QStringLiteral("Exit"),
+		QStringLiteral("Show Menu Bar"), QStringLiteral("Hosts and Settings..."),
+		QStringLiteral("About BeerSSH") };
+	for (const QString &word : of_a_terminal + of_the_window) QVERIFY2(whole.contains(word), qPrintable(word));
+	QVERIFY(!has_button(left));
+
+	window.split_beside_current();
+	QTRY_COMPARE(panes->pane_count(), 2);
+	bssh_session *right = panes->focused_session();
+	QVERIFY(right && right != left);
+	bssh_fake_ssh_session *on_the_right = fakes.last();
+	on_the_right->simulate_key_auth_success();
+	const QStringList bar_left = words(bar->actions());
+	for (const QString &word : of_a_terminal) QVERIFY2(!bar_left.contains(word), qPrintable(word));
+	for (const QString &word : of_the_window) QVERIFY2(bar_left.contains(word), qPrintable(word));
+
+	/* The corner of the one worked in, and what is picked there goes there. */
+	QGuiApplication::clipboard()->setText(QStringLiteral("for the left one"));
+	const auto pick = [&](const QString &name) {
+		QStringList offered;
+		QTimer picker;
+		picker.setInterval(0);
+		connect(&picker, &QTimer::timeout, this, [&] {
+			auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			picker.stop();
+			offered = words(menu->actions());
+			for (QAction *part : menu->actions())
+				for (QAction *entry : part->menu() ? part->menu()->actions() : QList<QAction *>())
+					if (!name.isEmpty() && entry->objectName() == name) entry->trigger();
+			menu->close();
+		});
+		picker.start();
+		panes->focused_view()->corner()->menu_button()->click();
+		return offered;
+	};
+	panes->focus_session(left);
+	QTRY_VERIFY(has_button(left));
+	for (bssh_fake_ssh_session *fake : fakes) fake->clear_written();
+	const QStringList offered = pick(QStringLiteral("menu_paste"));
+	for (const QString &word : of_a_terminal) QVERIFY2(offered.contains(word), qPrintable(word));
+	for (const QString &word : of_the_window) QVERIFY2(!offered.contains(word), qPrintable(word));
+	QVERIFY(on_the_left->written().contains("for the left one"));
+	QVERIFY(on_the_right->written().isEmpty());
+
+	/* Covering the others is still one among several. */
+	pick(QStringLiteral("menu_maximise_pane"));
+	QTRY_COMPARE(panes->pane_count(), 1);
+	QCOMPARE(words(bar->actions()), bar_left);
+	window.activateWindow();   /* offscreen, the popup took it along */
+	QVERIFY(QTest::qWaitForWindowActive(&window));
+	QTRY_VERIFY(has_button(left));
+
+	/* A shortcut is where it was, from a field that is no terminal too. */
+	window.findChild<QAction *>(QStringLiteral("menu_find"))->trigger();
+	QAction *maximise = window.findChild<QAction *>(QStringLiteral("menu_maximise_pane"));
+	QVERIFY(maximise && !maximise->shortcut().isEmpty());
+	QTRY_VERIFY(qobject_cast<QLineEdit *>(QApplication::focusWidget()));
+	const QKeyCombination chord = maximise->shortcut()[0];
+	QTest::keyClick(window.windowHandle(), chord.key(), chord.keyboardModifiers());
+	QTRY_COMPARE(panes->pane_count(), 2);
+
+	/* With the bar hidden a corner has all of it, as before. */
+	QAction *show_bar = window.findChild<QAction *>(QStringLiteral("show_menu_bar"));
+	show_bar->setChecked(false);
+	const QStringList everything = pick(QString());
+	for (const QString &word : of_a_terminal + of_the_window) QVERIFY2(everything.contains(word), qPrintable(word));
+	show_bar->setChecked(true);
+	QCOMPARE(words(bar->actions()), bar_left);
+
+	/* Alone again, the bar is as it was, in its order. */
+	window.registry()->close(right);
+	QTRY_COMPARE(words(bar->actions()), whole);
+	QTRY_VERIFY(!has_button(left));
+}

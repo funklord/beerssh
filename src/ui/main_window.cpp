@@ -5477,7 +5477,15 @@ void bssh_main_window::refresh_tab_bar() {
 void bssh_main_window::sync_corner_buttons() {
 	if (!m_panes || !m_layout) return;
 
-	const bool menus = m_menu_bar && m_menu_bar->isHidden();
+	/*
+	 * Several terminals counted as the window has them, one maximised over
+	 * the rest included: entries that came and went with the maximise
+	 * button would be somewhere else each time they were looked for.
+	 */
+	const bool bar_hidden = m_menu_bar && m_menu_bar->isHidden();
+	const bool in_terminals = m_menu_bar && !bar_hidden && m_layout->fitted_panes().size() > 1;
+	place_terminal_entries(in_terminals);
+	const bool menus = bar_hidden || in_terminals;
 	for (bssh_session *front : m_layout->visible_panes()) {
 		bssh_terminal_view *view = m_panes->view_for(front);
 		if (!view) continue;
@@ -5542,15 +5550,56 @@ void bssh_main_window::show_corner_tabs(bssh_session *front, const QPoint &globa
 }
 
 /*
+ * Entries that act on one terminal, in the bar or in the terminals (sec
+ * 8.7a). The holder, 2026-12-11: "it is hard to move over terminals
+ * without selecting them", so on the way up to the bar the pointer gave
+ * the focus to whatever it crossed, and Paste went there.
+ *
+ * Taken out of the bar's menus rather than hidden: a hidden action's
+ * shortcut is dead, and the window has them too (build_menu_bar).
+ */
+void bssh_main_window::place_terminal_entries(bool in_terminals) {
+	if (in_terminals == m_terminals_have_entries) return;
+	m_terminals_have_entries = in_terminals;
+
+	for (const bar_menu_t &each : m_bar_menus) {
+		for (QAction *entry : each.menu->actions()) each.menu->removeAction(entry);
+		bool any = false;
+		for (QAction *entry : each.entries) {
+			if (in_terminals && m_terminal_entries.contains(entry)) continue;
+			each.menu->addAction(entry);
+			if (!entry->isSeparator()) any = true;
+		}
+		each.menu->menuAction()->setVisible(any);
+	}
+}
+
+/*
  * The menu bar's menus, from the corner while the bar is hidden (sec
  * 8.7a), and the way back to the bar. The same menus, not copies, so an
- * item enabled or disabled there is the same here.
+ * item enabled or disabled there is the same here. With the bar shown over
+ * several terminals, the part of each that is this terminal's.
  */
 void bssh_main_window::show_corner_menu(const QPoint &global) {
 	if (!m_menu_bar) return;
 
 	QMenu menu(this);
 	menu.setObjectName(QStringLiteral("corner_menus"));
+	if (m_terminals_have_entries) {
+		for (const bar_menu_t &each : m_bar_menus) {
+			QMenu *part = nullptr;
+			for (QAction *entry : each.entries) {
+				if (!entry->isSeparator() && !m_terminal_entries.contains(entry)) continue;
+				if (!part && entry->isSeparator()) continue;
+				if (!part) part = menu.addMenu(each.menu->title());
+				part->addAction(entry);
+			}
+			if (part) bssh_fit_menu_to_input(part);
+		}
+		bssh_fit_menu_to_input(&menu);
+		menu.exec(global);
+		return;
+	}
 	for (QAction *each : m_menu_bar->actions()) menu.addAction(each);
 	if (m_menu_bar_action) {
 		menu.addSeparator();
@@ -6648,6 +6697,15 @@ void bssh_main_window::build_menu_bar() {
 	 */
 	connect(QGuiApplication::clipboard(), &QClipboard::dataChanged,
 	         this, &bssh_main_window::refresh_menu_bar);
+
+	for (QMenu *each : { file, edit, view, settings, help }) m_bar_menus.append({ each, each->actions() });
+
+	/* And on the window, for the shortcut's sake: an action's shortcut is
+	 * live only where the action is, and these leave the bar. */
+	m_terminal_entries = m_session_actions;
+	m_terminal_entries << new_tab << m_copy_action << m_paste_action << m_terminals_action
+	                   << m_split_action << m_detach_action << m_maximise_action;
+	addActions(m_terminal_entries);
 
 	refresh_menu_bar();
 }

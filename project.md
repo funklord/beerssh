@@ -8756,11 +8756,11 @@ a tab dragged to the end of a two-tab bar would tear itself out mid-reorder.
   way down to it (opening it again from another pane moves it there).
   `layout_test` `hover_leaves_a_text_field_and_the_find_bar_its_pane`.
   **Open, the holder's: a delay before a hovered pane takes focus.** The
-  two limits cover a text field and the find bar; they do not cover the
-  rest of what is reached across panes. Going up to the menu bar from a
-  lower pane crosses the one above, so Edit > Paste lands in that shell,
-  and the Terminals list's tmux and screen rows switch to whichever pane
-  was crossed on the way to the sidebar. A short rest before focus moves
+  two limits cover a text field and the find bar. The menu bar was the
+  other case, its Paste landing in whichever shell was crossed on the way
+  up; since 2026-12-11 what acts on one terminal is in that terminal (sec
+  8.7a), and the Terminals list is over its own pane, so little is left
+  that is reached across panes. A short rest before focus moves
   (window managers call it a focus delay; 100 to 200 ms) would answer
   all of them at once, at the cost of the window feeling slower to
   follow. How the window should feel is the holder's call; best guess,
@@ -11972,6 +11972,27 @@ layout rewrites the actions of the menu it is given.
 menus button should be at the top just below the drag button" -- since
 the top of the corner is where the menu bar it stands in for would be.
 The tabs and tmux buttons stay under the drum; a fifth edit there.
+
+**What acts on one terminal is in that terminal, once there are several
+[BUILT 2026-12-11].** The holder: the menu bar "has options that only affect
+a single terminal, as it is hard to move over terminals without selecting
+them those options should probably be in each terminal not for the whole
+window. Like how it works when we remove the top drop down menu. Possibly
+only when there are more than one terminal in the window." So with several
+panes the corner has its menus button while the bar is shown too, with the
+same menus cut to what is this terminal's: New Tab, Close Tab and pairing,
+all of Edit, the terminals list, split, detach, maximise and the text size.
+The bar keeps the window's: New Window, the grid, Restart, Exit, Show Menu
+Bar, Settings, Help; Edit leaves it altogether. With one terminal the bar is
+as it was, and with the bar hidden the corner has everything, as before.
+- **Several means in the window**, one maximised over the others included,
+  or the entries would move each time that button was pressed.
+- **The shortcuts do not move.** An action works its shortcut only where the
+  action is, so the window holds them as well as the menu.
+- In a pane too short for a corner the right-click menu has the same, all
+  but the terminals list, which is Ctrl+Shift+L there.
+`several_terminals_each_have_their_own_menu_entries`,
+`tool/sabotage/terminal-entries.toml`; seen under Xvfb in a 3x3 grid.
 
 **A window whose last terminal goes to another process closes --
 fixed 2026-10-30.** The holder: "when moving the last terminal out of a
