@@ -201,38 +201,17 @@ bssh_jump_tunnel::hop_t bssh_jump_tunnel::parse(const QString &spec,
 	return hop;
 }
 
-bool bssh_jump_tunnel::authenticate(const QList<QByteArray> &offered_keys) {
-	/*
-	 * Keys and the agent only, deliberately.
-	 *
-	 * A password prompt for the bastion is not a missing line of code, it
-	 * is a second credential flow: two hosts asking for two secrets in
-	 * one connection attempt, each able to fail on its own, with a
-	 * reconnect afterwards that can supply neither (sec 11 keeps no
-	 * password past first use). Saying so plainly beats a prompt that
-	 * cannot work on reconnect.
-	 */
-	if (bssh_offer_keys(m_session, offered_keys) == BSSH_AUTH_ACCEPTED) return true;
-	const int rc = ssh_userauth_publickey_auto(m_session, nullptr, nullptr);
-	if (rc == SSH_AUTH_SUCCESS) return true;
-
-	m_why = QStringLiteral("the jump host would not accept a key or the agent");
-	return false;
-}
-
-int bssh_jump_tunnel::open(const hop_t &hop, const QString &target_host, quint16 target_port,
-                            const QString &known_hosts, const QString &identity_file,
-                            const QList<QByteArray> &offered_keys) {
+bool bssh_jump_tunnel::reach(const hop_t &hop, const QString &known_hosts, const QString &identity_file) {
 	if (!hop.valid) {
 		m_why = QStringLiteral("the jump host could not be understood "
 		                        "(one hop only, as [user@]host[:port])");
-		return -1;
+		return false;
 	}
 
 	m_session = ssh_new();
 	if (!m_session) {
 		m_why = QStringLiteral("ssh_new() failed for the jump host");
-		return -1;
+		return false;
 	}
 
 	const QByteArray host_utf8 = hop.host.toUtf8();
@@ -270,7 +249,7 @@ int bssh_jump_tunnel::open(const hop_t &hop, const QString &target_host, quint16
 		m_why = QStringLiteral("cannot reach the jump host %1: %2")
 		                .arg(hop.host, QString::fromUtf8(ssh_get_error(m_session)));
 		close();
-		return -1;
+		return false;
 	}
 
 	/*
@@ -284,7 +263,7 @@ int bssh_jump_tunnel::open(const hop_t &hop, const QString &target_host, quint16
 
 	/*
 	 * The bastion is a host like any other and gets the same scrutiny --
-	 * but it is checked, never prompted about. A trust-on-first-use
+	 * but its key is checked, never prompted about. A trust-on-first-use
 	 * dialog for a machine the user did not ask to visit, while the
 	 * connection they DID ask for waits behind it, is a prompt nobody can
 	 * answer sensibly. Telling them to ssh to it once is a better answer
@@ -295,16 +274,16 @@ int bssh_jump_tunnel::open(const hop_t &hop, const QString &target_host, quint16
 		m_why = known == SSH_KNOWN_HOSTS_CHANGED
 		        ? QStringLiteral("the jump host %1 has a DIFFERENT key than the one recorded")
 		                  .arg(hop.host)
-		        : QStringLiteral("the jump host %1 is not a known host yet -- ssh to it once "
-		                          "so its key is recorded, then try again").arg(hop.host);
+		        : QStringLiteral("the jump host %1 is not a known host yet -- connect to it once, "
+		                          "as a host of its own, so its key is recorded").arg(hop.host);
 		close();
-		return -1;
+		return false;
 	}
+	return true;
+}
 
-	if (!authenticate(offered_keys)) {
-		close();
-		return -1;
-	}
+int bssh_jump_tunnel::open_route(const QString &target_host, quint16 target_port) {
+	if (!m_session) return -1;
 
 	m_channel = ssh_channel_new(m_session);
 	if (!m_channel) {

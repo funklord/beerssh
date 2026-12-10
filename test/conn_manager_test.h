@@ -47,6 +47,9 @@ private slots:
 
 	/* What the server says before the login, as ssh(1) prints it. */
 	void a_servers_notice_is_in_the_terminal_once();
+
+	/* The jump host's password (sec 10.5), apart from the target's. */
+	void a_jump_hosts_password_is_kept_for_reconnects_and_not_after_a_refusal();
 	void a_search_cut_off_by_a_reconnect_is_answered();
 };
 

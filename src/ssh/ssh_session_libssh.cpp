@@ -84,30 +84,6 @@ const int BSSH_TCP_KEEPALIVE_INTERVAL_S = 10;
 const int BSSH_TCP_KEEPALIVE_COUNT = 3;
 
 
-/*
- * The key files that would be offered and cannot be read without a
- * passphrase: the host's own, which the defaults do not have to include,
- * and then those. Asked of the files. It was enough that a default one
- * existed, so a locked key named for the host was never asked about, and
- * an open one the server had just refused was.
- */
-QStringList locked_key_files(const QString &identity_file) {
-	QStringList paths;
-	if (!identity_file.isEmpty()) {
-		paths << identity_file;
-		if (paths.first().startsWith(QStringLiteral("~/")))
-			paths.first().replace(0, 1, QStandardPaths::writableLocation(QStandardPaths::HomeLocation));
-	}
-	for (const char *name : { "id_ed25519", "id_ecdsa", "id_rsa" })
-		paths << bssh_key_directory() + QLatin1Char('/') + QString::fromLatin1(name);
-	paths.removeDuplicates();
-
-	QStringList locked;
-	for (const QString &path : paths)
-		if (bssh_key_file_opens(path, QString()) == BSSH_KEY_NEEDS_PASSPHRASE) locked << path;
-	return locked;
-}
-
 QString known_hosts_path() {
 	/*
 	 * Where this app WRITES trust decisions -- its own file, never the
@@ -234,6 +210,7 @@ public slots:
 	void do_accept_host_key();
 	void do_key_passphrase(const QString &passphrase);
 	void do_answer_questions(const QStringList &answers);
+	void do_answer_jump(const QStringList &answers);
 	void do_set_keepalive(int seconds);
 	void do_set_term(const QString &term);
 	void do_set_command(const QStringList &command);
@@ -296,6 +273,9 @@ signals:
 	void answers_rejected();
 	void login_refused();
 	void banner_received(const QString &text);
+	void jump_asks(const QString &who, const QString &note, const QStringList &prompts,
+	               const QList<bool> &echo, bool password);
+	void jump_refused();
 	void key_passphrase_required();
 	void key_passphrase_rejected();
 	void host_key_unknown(const QString &fingerprint);
@@ -314,49 +294,23 @@ private:
 	QStringList known_hosts_files() const;
 	QString server_fingerprint() const;
 	void authenticate();
-	void ask_for_methods();
-	void try_keys();
-
-	/* CONNECTED, with anything the server said on the way out first. */
-	void let_in();
-	void take_banner();
-	QString m_banner;          /* the last one passed on */
-	QElapsedTimer m_asked_methods;
 
 	/*
-	 * Keyboard-interactive (sec 11). ask_next() picks the method a person
-	 * answers, from what the server says it takes; the rest is one
-	 * exchange, which step_questions() carries on until the server asks,
-	 * accepts or refuses.
+	 * Whose login is under way: the jump host's, while the target waits
+	 * behind it, or the target's. One at a time, so the answers that come
+	 * back go to the one there is.
 	 */
-	void ask_next();
-	void begin_questions();
-	void step_questions();
-	void refuse_login();
+	bssh_login *m_login = nullptr;
+	bool m_at_jump = false;
+	QString m_jump_target;      /* as [user@]host:port, for who asks */
 
-	struct questions_t {
-		bool waiting = false;         /* a round stands unanswered */
-		bool round_is_password = false;
-		bool password_given = false;  /* this exchange asked for it */
-		bool others_asked = false;    /* and for something else */
-		int silent_rounds = 0;        /* rounds with no question in them */
-		QString note;
-		QElapsedTimer since;          /* what the server is slow to answer */
-	};
-	questions_t m_questions;
-
-	/* The password last asked for was the server's question, not the method. */
-	bool m_password_by_question = false;
-
-	/* Offered by the server, and refused before it asked anything. */
-	bool m_questions_useless = false;
-
-	/* A password typed after a refusal, for the exchange about to start. */
-	QString m_password_ready;
-
-	/* Which exchange a delayed step belongs to: one left over from a
-	 * connection that ended must not step the next one's. */
-	int m_question_turn = 0;
+	/* What the jump host asked last, which is how its answer is given. */
+	enum jump_question_t { JUMP_PASSWORD, JUMP_PASSPHRASE, JUMP_QUESTIONS };
+	jump_question_t m_jump_question = JUMP_QUESTIONS;
+	bssh_login *new_login(ssh_session session);
+	void end_login();
+	void log_in_to_jump();
+	void connect_target();
 
 	ssh_session m_session;
 	ssh_channel m_channel;
@@ -541,7 +495,6 @@ QString bssh_libssh_worker::session_error() const {
 }
 
 void bssh_libssh_worker::fail(const QString &reason) {
-	take_banner();
 	teardown();
 	emit state_changed(bssh_ssh_session::FAILED);
 	emit failed(reason);
@@ -560,12 +513,7 @@ void bssh_libssh_worker::teardown() {
 	m_poll = nullptr;
 	delete m_keepalive;
 	m_keepalive = nullptr;
-	++m_question_turn;
-	m_questions = questions_t();
-	m_password_by_question = false;
-	m_questions_useless = false;
-	m_password_ready.clear();
-	m_banner.clear();
+	end_login();
 
 	/* Nothing to flush into a channel that is going. */
 	m_pending.clear();
@@ -883,53 +831,6 @@ bool bssh_libssh_worker::set_option(int option, const void *value, const char *w
 	return false;
 }
 
-QString bssh_key_directory() {
-	const bssh_platform *platform = bssh_platform::instance();
-	const QString dir = platform ? platform->openssh_directory() : QString();
-	return dir.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation)
-	                               + QStringLiteral("/.ssh")
-	                     : dir;
-}
-
-bssh_auth_outcome_t bssh_auth_outcome(int auth_result) {
-	/* An int rather than the enum, for the reason bssh_host_key_verdict
-	 * gives: a value libssh never defined must not be cast into it. */
-	switch (auth_result) {
-	case SSH_AUTH_SUCCESS:
-		return BSSH_AUTH_ACCEPTED;
-
-	case SSH_AUTH_DENIED:
-		return BSSH_AUTH_REJECTED;
-
-	/*
-	 * The credential WAS accepted and the server wants another method --
-	 * `AuthenticationMethods password,keyboard-interactive` and friends.
-	 * Reported as "Authentication failed", which is false in the way that
-	 * costs the most: the user retypes a password that was right.
-	 *
-	 * The key paths already fell through to the next prompt on this,
-	 * which is the correct move and was an accident of testing only for
-	 * SUCCESS. Naming it makes both deliberate.
-	 */
-	case SSH_AUTH_PARTIAL:
-		return BSSH_AUTH_NEEDS_MORE;
-
-	/*
-	 * No verdict on the credential. ERROR is a transport or protocol
-	 * fault; INFO and AGAIN belong to keyboard-interactive, whose
-	 * step_questions() takes both before it asks here. If one arrives from
-	 * anything else, the safe reading is that nothing was decided rather
-	 * than that the password was wrong.
-	 */
-	case SSH_AUTH_ERROR:
-	case SSH_AUTH_INFO:
-	case SSH_AUTH_AGAIN:
-		return BSSH_AUTH_ERRORED;
-	}
-
-	return BSSH_AUTH_ERRORED;
-}
-
 bool bssh_libssh_worker::verify_host_key() {
 	/*
 	 * Revocation first, and it outranks every other verdict including
@@ -973,48 +874,6 @@ bool bssh_libssh_worker::verify_host_key() {
 		emit host_key_unknown(fingerprint);
 	}
 	return false;
-}
-
-void bssh_libssh_worker::do_key_passphrase(const QString &passphrase) {
-	if (!m_session) return;
-
-	/* Declined: what else the server takes is asked instead. */
-	if (passphrase.isEmpty()) {
-		ask_next();
-		return;
-	}
-
-	/*
-	 * Tried on the files before the server hears of it: libssh does not
-	 * say whether the passphrase or the key was wrong, and a mistyped one
-	 * went on to a password prompt, or to no prompt at all where only keys
-	 * get in.
-	 */
-	bool opens = false;
-	for (const QString &path : locked_key_files(m_identity_file))
-		if (bssh_key_file_opens(path, passphrase) == BSSH_KEY_READ) opens = true;
-	if (!opens) {
-		emit key_passphrase_rejected();
-		return;
-	}
-
-	const QByteArray passphrase_utf8 = passphrase.toUtf8();
-	const bssh_auth_outcome_t outcome = bssh_auth_outcome(
-	        ssh_userauth_publickey_auto(m_session, nullptr, passphrase_utf8.constData()));
-
-	if (outcome == BSSH_AUTH_ACCEPTED) {
-		let_in();
-		return;
-	}
-
-	/* Not a wrong passphrase; nothing was decided. See authenticate(). */
-	if (outcome == BSSH_AUTH_ERRORED) {
-		fail(session_error());
-		return;
-	}
-
-	/* The key is open and the server does not accept it, or wants more. */
-	ask_next();
 }
 
 /*
@@ -1238,12 +1097,33 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 
 		const bssh_jump_tunnel::hop_t hop =
 		        bssh_jump_tunnel::parse(m_proxy_jump, user);
-		const int fd = m_jump->open(hop, host, port, primary_known_hosts_path(),
-		                             m_identity_file, m_offered_keys);
+		if (!m_jump->reach(hop, primary_known_hosts_path(), m_identity_file)) {
+			const QString why = m_jump->why();
+			fail(why);
+			return;
+		}
+		m_jump_target = hop.port == 22 ? hop.host : QStringLiteral("%1:%2").arg(hop.host).arg(hop.port);
+		if (!hop.user.isEmpty()) m_jump_target.prepend(hop.user + QLatin1Char('@'));
+		log_in_to_jump();
+		return;
+	}
+	connect_target();
+}
+
+/*
+ * The jump host's own login, before there is a route to the target. It
+ * asks as any host does, and everything it asks says that it is the one
+ * asking: the target's password typed into it would be given to the wrong
+ * machine.
+ */
+void bssh_libssh_worker::log_in_to_jump() {
+	m_at_jump = true;
+	m_login = new_login(m_jump->session());
+	connect(m_login, &bssh_login::accepted, this, [this] {
+		end_login();
+		const int fd = m_jump->open_route(m_host, m_port);
 		if (fd < 0) {
 			const QString why = m_jump->why();
-			delete m_jump;
-			m_jump = nullptr;
 			fail(why);
 			return;
 		}
@@ -1260,8 +1140,40 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 		 */
 		const socket_t descriptor = socket_t(fd);
 		if (!set_option(SSH_OPTIONS_FD, &descriptor, "the jump host's connection")) return;
-	}
+		connect_target();
+	});
+	connect(m_login, &bssh_login::failed, this, [this](const QString &why) {
+		fail(QStringLiteral("jump host %1: %2").arg(m_jump_target, why));
+	});
+	const auto ask = [this](jump_question_t kind, const QString &note, const QStringList &prompts,
+	                        const QList<bool> &echo) {
+		m_jump_question = kind;
+		emit jump_asks(m_jump_target, note, prompts, echo, kind == JUMP_PASSWORD);
+	};
+	const auto password = [ask] { ask(JUMP_PASSWORD, QString(), { QStringLiteral("Password:") }, { false }); };
+	const auto passphrase = [ask](const QString &note) {
+		ask(JUMP_PASSPHRASE, note, { QStringLiteral("Passphrase for your SSH key:") }, { false });
+	};
+	connect(m_login, &bssh_login::password_required, this, password);
+	connect(m_login, &bssh_login::password_rejected, this, [this, password] {
+		emit jump_refused();
+		password();
+	});
+	connect(m_login, &bssh_login::answers_rejected, this, &bssh_libssh_worker::jump_refused);
+	connect(m_login, &bssh_login::questions_asked, this,
+	        [ask](const QString &note, const QStringList &prompts, const QList<bool> &echo) {
+		ask(JUMP_QUESTIONS, note, prompts, echo);
+	});
+	connect(m_login, &bssh_login::key_passphrase_required, this, [passphrase] {
+		passphrase(QStringLiteral("Leave it empty to log in another way."));
+	});
+	connect(m_login, &bssh_login::key_passphrase_rejected, this, [passphrase] {
+		passphrase(QStringLiteral("That passphrase did not open the key. Leave it empty to log in another way."));
+	});
+	m_login->start();
+}
 
+void bssh_libssh_worker::connect_target() {
 	if (ssh_connect(m_session) != SSH_OK) {
 		fail(session_error());
 		return;
@@ -1272,428 +1184,77 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 	authenticate();
 }
 
-/*
- * A banner the server has sent since the last one. libssh keeps only the
- * latest, so it is looked for at every step of a login.
- */
-void bssh_libssh_worker::take_banner() {
-	char *text = m_session ? ssh_get_issue_banner(m_session) : nullptr;
-	if (!text) return;
-	const QString said = QString::fromUtf8(text);
-	ssh_string_free_char(text);
-	if (said.isEmpty() || said == m_banner) return;
-	m_banner = said;
-	emit banner_received(said);
+bssh_login *bssh_libssh_worker::new_login(ssh_session session) {
+	bssh_login *login = new bssh_login(session, m_identity_file, m_offered_keys, this);
+	connect(login, &bssh_login::refused, this, &bssh_libssh_worker::login_refused);
+	connect(login, &bssh_login::banner_received, this, &bssh_libssh_worker::banner_received);
+	return login;
 }
 
-void bssh_libssh_worker::let_in() {
-	take_banner();
-	emit state_changed(bssh_ssh_session::CONNECTED);
+/* Later than now: this is reached from the login's own signals. */
+void bssh_libssh_worker::end_login() {
+	if (!m_login) return;
+	m_login->stop();
+	m_login->disconnect(this);
+	m_login->deleteLater();
+	m_login = nullptr;
+	m_at_jump = false;
 }
 
 void bssh_libssh_worker::authenticate() {
 	if (!m_session) return;
 
 	emit state_changed(bssh_ssh_session::AUTHENTICATING);
-
-	/*
-	 * "none" before anything, as ssh(1) does: the answer is the list of
-	 * methods the server takes, which decides what is worth asking a
-	 * person for. OpenSSH does not count a "none" that comes first as a
-	 * failure. A server that lets it in wants no credential at all.
-	 */
-	m_asked_methods.start();
-	ask_for_methods();
-}
-
-/* How often an answer still out is looked for: nobody sees 50 ms after
- * typing a code. */
-static const int BSSH_QUESTION_POLL_MS = 50;
-
-/* How long a server may take to answer "none": a link's time, or a
- * person's once it has said what it is waiting for. */
-static const int BSSH_METHODS_PATIENCE_MS = 30 * 1000;
-static const int BSSH_APPROVAL_PATIENCE_MS = 10 * 60 * 1000;
-
-/*
- * Not blocking, for the reason step_questions() gives: Tailscale's SSH
- * server answers "none" with a banner naming a page to approve the login
- * on, and then with nothing until somebody has. So the banner is passed on
- * while the answer is still out, and a closing tab is not held up.
- */
-void bssh_libssh_worker::ask_for_methods() {
-	if (!m_session) return;
-
-	ssh_set_blocking(m_session, 0);
-	const int rc = ssh_userauth_none(m_session, nullptr);
-	ssh_set_blocking(m_session, 1);
-	take_banner();
-
-	if (rc == SSH_AUTH_AGAIN) {
-		if (m_asked_methods.elapsed() > (m_banner.isEmpty() ? BSSH_METHODS_PATIENCE_MS
-		                                                    : BSSH_APPROVAL_PATIENCE_MS)) {
-			fail(QStringLiteral("the server did not answer the login"));
-			return;
-		}
-		const int turn = m_question_turn;
-		QTimer::singleShot(BSSH_QUESTION_POLL_MS, this, [this, turn] {
-			if (turn == m_question_turn) ask_for_methods();
-		});
-		return;
-	}
-
-	switch (bssh_auth_outcome(rc)) {
-	case BSSH_AUTH_ACCEPTED:
-		let_in();
-		return;
-	case BSSH_AUTH_ERRORED:
-		fail(session_error());
-		return;
-	case BSSH_AUTH_REJECTED:
-	case BSSH_AUTH_NEEDS_MORE:
-		break;
-	}
-	try_keys();
-}
-
-void bssh_libssh_worker::try_keys() {
-	/*
-	 * Keys first, and this is the ordering every SSH client uses:
-	 * ssh_userauth_publickey_auto tries the agent and then the default
-	 * identities (~/.ssh/id_ed25519 and friends). Most people have one,
-	 * and asking for a password before trying is asking for a credential
-	 * that was never needed.
-	 *
-	 * It also removes the reason M5 had to keep the password in memory
-	 * for the life of the session: a key-authenticated session can
-	 * reconnect on its own after a network drop, with nothing held.
-	 *
-	 * A passphrase-protected key with no agent loaded is NOT handled here
-	 * -- passing nullptr means "unencrypted keys and the agent only", and
-	 * a passphrase prompt is its own piece of UI. Such a key simply falls
-	 * through to the password path rather than silently failing.
-	 */
-	const int taken = ssh_userauth_list(m_session, nullptr);
-	bssh_auth_outcome_t key_outcome = BSSH_AUTH_REJECTED;
-	if (taken == 0 || (taken & SSH_AUTH_METHOD_PUBLICKEY))
-		key_outcome = bssh_offer_keys(m_session, m_offered_keys);
-	if (key_outcome == BSSH_AUTH_REJECTED)
-		key_outcome = bssh_auth_outcome(ssh_userauth_publickey_auto(m_session, nullptr, nullptr));
-	if (key_outcome == BSSH_AUTH_ACCEPTED) {
-		let_in();
-		return;
-	}
-
-	/*
-	 * A transport fault is not a rejected key. Prompting for a credential
-	 * after one asks the user to answer for something that never reached
-	 * a verdict, and their answer cannot help.
-	 */
-	if (key_outcome == BSSH_AUTH_ERRORED) {
-		fail(session_error());
-		return;
-	}
-
-	/*
-	 * The key WORKED and the server wants a second factor
-	 * (`AuthenticationMethods publickey,keyboard-interactive`). Straight
-	 * to that: offering to unlock the key would be answering a question
-	 * nobody asked, since the key is already accepted.
-	 */
-	if (key_outcome == BSSH_AUTH_NEEDS_MORE) {
-		ask_next();
-		return;
-	}
-
-	/*
-	 * A key on disk that is locked, with no agent holding it, was not
-	 * offered. Offer to unlock it before falling back to a
-	 * password -- which for a server that only accepts keys is not a
-	 * fallback at all, just a prompt that cannot succeed. Not where the
-	 * server takes no key: unlocking one is then the prompt that cannot.
-	 */
-	const int methods = ssh_userauth_list(m_session, nullptr);
-	const bool takes_keys = methods == 0 || (methods & SSH_AUTH_METHOD_PUBLICKEY);
-	if (takes_keys && !locked_key_files(m_identity_file).isEmpty()) {
-		emit key_passphrase_required();
-		return;
-	}
-
-	ask_next();
+	end_login();
+	m_login = new_login(m_session);
+	connect(m_login, &bssh_login::accepted, this, [this] {
+		end_login();
+		emit state_changed(bssh_ssh_session::CONNECTED);
+	});
+	connect(m_login, &bssh_login::failed, this, &bssh_libssh_worker::fail);
+	connect(m_login, &bssh_login::password_required, this, &bssh_libssh_worker::password_required);
+	connect(m_login, &bssh_login::password_rejected, this, &bssh_libssh_worker::password_rejected);
+	connect(m_login, &bssh_login::questions_asked, this, &bssh_libssh_worker::questions_asked);
+	connect(m_login, &bssh_login::answers_rejected, this, &bssh_libssh_worker::answers_rejected);
+	connect(m_login, &bssh_login::key_passphrase_required,
+	        this, &bssh_libssh_worker::key_passphrase_required);
+	connect(m_login, &bssh_login::key_passphrase_rejected,
+	        this, &bssh_libssh_worker::key_passphrase_rejected);
+	m_login->start();
 }
 
 /*
- * The method a person answers, from what the server last said it takes.
- *
- * Its own questions before the password method where it offers both, as
- * ssh(1) orders them: a server asking for a one-time code can only ask it
- * there, and refuses the right password sent the other way. One that
- * offers no list at all is asked for a password, as before there was a
- * choice to make.
+ * A credential of the target's own is for the target. One that arrives
+ * while the jump host is the one asking -- there is no way to it known, and
+ * it would put the password in the wrong machine's hands -- is dropped.
  */
-void bssh_libssh_worker::ask_next() {
-	take_banner();
-	const int methods = ssh_userauth_list(m_session, nullptr);
-
-	if ((methods & SSH_AUTH_METHOD_INTERACTIVE) && !m_questions_useless) {
-		begin_questions();
-		return;
-	}
-	if (methods == 0 || (methods & SSH_AUTH_METHOD_PASSWORD)) {
-		m_password_by_question = false;
-		emit password_required();
-		return;
-	}
-	refuse_login();
-}
-
-/* Nothing left to offer, said with what the server would have taken. */
-void bssh_libssh_worker::refuse_login() {
-	const int methods = ssh_userauth_list(m_session, nullptr);
-	emit login_refused();
-	fail(methods & SSH_AUTH_METHOD_PUBLICKEY
-	             ? QStringLiteral("the server lets this user in with a key only, and accepted "
-	                              "none of yours")
-	             : QStringLiteral("the server offers no way to log in that BeerSSH has"));
-}
-
-/* How long a server may take over an answer: a push to a phone is
- * approved by a person, and the services give them a minute. */
-static const int BSSH_QUESTION_PATIENCE_MS = 120 * 1000;
-
-/* Rounds with nothing to answer, one after another. Each is legal and a
- * server sending them for ever would hold this thread. */
-static const int BSSH_SILENT_ROUND_LIMIT = 16;
-
-void bssh_libssh_worker::begin_questions() {
-	m_questions = questions_t();
-	m_questions.since.start();
-	step_questions();
-}
-
-/*
- * One exchange, as far as it goes without anybody.
- *
- * Not blocking, unlike every other call here: the server may wait on a
- * person with a phone before it answers, and a closing tab waits for this
- * thread. So an answer not here yet is asked for again from a timer, and
- * do_disconnect() gets its turn between.
- */
-void bssh_libssh_worker::step_questions() {
-	if (!m_session) return;
-
-	for (;;) {
-		ssh_set_blocking(m_session, 0);
-		const int rc = ssh_userauth_kbdint(m_session, nullptr, nullptr);
-		ssh_set_blocking(m_session, 1);
-		take_banner();
-
-		if (rc == SSH_AUTH_AGAIN) {
-			if (m_questions.since.elapsed() > BSSH_QUESTION_PATIENCE_MS) {
-				fail(QStringLiteral("the server did not answer the login"));
-				return;
-			}
-			const int turn = m_question_turn;
-			QTimer::singleShot(BSSH_QUESTION_POLL_MS, this, [this, turn] {
-				if (turn == m_question_turn) step_questions();
-			});
-			return;
-		}
-
-		if (rc != SSH_AUTH_INFO) {
-			switch (bssh_auth_outcome(rc)) {
-			case BSSH_AUTH_ACCEPTED:
-				let_in();
-				return;
-			case BSSH_AUTH_NEEDS_MORE:
-				ask_next();
-				return;
-			case BSSH_AUTH_ERRORED:
-				fail(session_error());
-				return;
-			case BSSH_AUTH_REJECTED:
-				break;
-			}
-
-			/*
-			 * Refused without a question: the method is offered and
-			 * nothing is behind it, as an sshd with neither PAM nor BSD
-			 * auth does. The password method is what is left.
-			 */
-			if (!m_questions.password_given && !m_questions.others_asked) {
-				m_questions_useless = true;
-				ask_next();
-				return;
-			}
-
-			/* Only the password was asked, so it is what was wrong. */
-			if (!m_questions.others_asked) {
-				emit password_rejected();
-				return;
-			}
-
-			/* Which answer was wrong is not said, so all are asked again. */
-			emit answers_rejected();
-			begin_questions();
-			return;
-		}
-
-		const QString said[] = {
-			QString::fromUtf8(ssh_userauth_kbdint_getname(m_session)).trimmed(),
-			QString::fromUtf8(ssh_userauth_kbdint_getinstruction(m_session)).trimmed()
-		};
-		for (const QString &line : said) {
-			if (line.isEmpty()) continue;
-			if (!m_questions.note.isEmpty()) m_questions.note += QLatin1Char('\n');
-			m_questions.note += line;
-		}
-
-		/* Nothing to answer, and the server still waits to be told so. */
-		const int count = ssh_userauth_kbdint_getnprompts(m_session);
-		if (count <= 0) {
-			if (++m_questions.silent_rounds > BSSH_SILENT_ROUND_LIMIT) {
-				fail(QStringLiteral("the server kept the login going without asking anything"));
-				return;
-			}
-			m_questions.since.start();
-			continue;
-		}
-
-		QStringList prompts;
-		QList<bool> echo;
-		for (int i = 0; i < count; ++i) {
-			char shown = 0;
-			const char *prompt = ssh_userauth_kbdint_getprompt(m_session, (unsigned int)i, &shown);
-			prompts.append(QString::fromUtf8(prompt));
-			echo.append(shown != 0);
-		}
-
-		const bool first = !m_questions.password_given && !m_questions.others_asked;
-		if (first && count == 1 && !echo.first() && bssh_asks_for_password(prompts.first())) {
-			m_questions.password_given = true;
-			if (!m_password_ready.isNull()) {
-				const QByteArray answer = m_password_ready.toUtf8();
-				m_password_ready = QString();
-				ssh_userauth_kbdint_setanswer(m_session, 0, answer.constData());
-				m_questions.since.start();
-				continue;
-			}
-			m_questions.waiting = true;
-			m_questions.round_is_password = true;
-			m_password_by_question = true;
-			emit password_required();
-			return;
-		}
-
-		/* A password held for a question that did not come is not sent. */
-		m_password_ready = QString();
-		m_questions.others_asked = true;
-		m_questions.waiting = true;
-		m_questions.round_is_password = false;
-		const QString note = m_questions.note;
-		m_questions.note.clear();
-		emit questions_asked(note, prompts, echo);
-		return;
-	}
-}
-
-void bssh_libssh_worker::do_answer_questions(const QStringList &answers) {
-	/* Late, after a drop or a second answer to one round: nothing waits. */
-	if (!m_session || !m_questions.waiting || m_questions.round_is_password) return;
-	m_questions.waiting = false;
-
-	const int count = ssh_userauth_kbdint_getnprompts(m_session);
-	for (int i = 0; i < count; ++i) {
-		const QByteArray answer = answers.value(i).toUtf8();
-		ssh_userauth_kbdint_setanswer(m_session, (unsigned int)i, answer.constData());
-	}
-	m_questions.since.start();
-	step_questions();
-}
-
-/*
- * Asked first whether the server would take it, as ssh(1) does: a
- * signature is made only for a key that can work.
- */
-bssh_auth_outcome_t bssh_offer_keys(void *session, const QList<QByteArray> &keys) {
-	ssh_session on = static_cast<ssh_session>(session);
-	for (const QByteArray &text : keys) {
-		ssh_key key = nullptr;
-		if (ssh_pki_import_privkey_base64(text.constData(), nullptr, nullptr, nullptr, &key) != SSH_OK)
-			continue;
-		int rc = ssh_userauth_try_publickey(on, nullptr, key);
-		if (rc == SSH_AUTH_SUCCESS) rc = ssh_userauth_publickey(on, nullptr, key);
-		ssh_key_free(key);
-
-		const bssh_auth_outcome_t outcome = bssh_auth_outcome(rc);
-		if (outcome != BSSH_AUTH_REJECTED) return outcome;
-	}
-	return BSSH_AUTH_REJECTED;
-}
-
-bool bssh_asks_for_password(const QString &prompt) {
-	QString text = prompt.simplified().toLower();
-
-	/* OpenSSH's client-side-looking prefix, added by sshd's PAM. */
-	if (text.startsWith(QLatin1Char('('))) {
-		const int end = text.indexOf(QLatin1String(") "));
-		if (end > 0) text = text.mid(end + 2);
-	}
-	while (text.endsWith(QLatin1Char(':')) || text.endsWith(QLatin1Char(' '))) text.chop(1);
-	return text == QLatin1String("password") || text.startsWith(QLatin1String("password for "));
+void bssh_libssh_worker::do_key_passphrase(const QString &passphrase) {
+	if (m_login && !m_at_jump) m_login->give_passphrase(passphrase);
 }
 
 void bssh_libssh_worker::do_authenticate_password(const QString &password) {
-	if (!m_session) {
-		fail(QStringLiteral("not connected"));
+	if (!m_login) {
+		if (!m_session) fail(QStringLiteral("not connected"));
 		return;
 	}
+	if (!m_at_jump) m_login->give_password(password);
+}
 
-	/*
-	 * Asked for by a question of the server's: answered there. After a
-	 * refusal that exchange is over, so a new one is begun and the
-	 * password waits for its question.
-	 */
-	if (m_password_by_question) {
-		if (m_questions.waiting && m_questions.round_is_password) {
-			m_questions.waiting = false;
-			ssh_userauth_kbdint_setanswer(m_session, 0, password.toUtf8().constData());
-			m_questions.since.start();
-			step_questions();
-			return;
-		}
-		m_password_ready = password.isNull() ? QStringLiteral("") : password;
-		begin_questions();
+void bssh_libssh_worker::do_answer_questions(const QStringList &answers) {
+	if (m_login && !m_at_jump) m_login->answer(answers);
+}
+
+void bssh_libssh_worker::do_answer_jump(const QStringList &answers) {
+	if (!m_login || !m_at_jump) return;
+	switch (m_jump_question) {
+	case JUMP_PASSWORD:
+		m_login->give_password(answers.value(0));
 		return;
-	}
-
-	const QByteArray password_utf8 = password.toUtf8();
-	const int rc = ssh_userauth_password(m_session, nullptr, password_utf8.constData());
-
-	switch (bssh_auth_outcome(rc)) {
-	case BSSH_AUTH_ACCEPTED:
-		let_in();
+	case JUMP_PASSPHRASE:
+		m_login->give_passphrase(answers.value(0));
 		return;
-
-	/*
-	 * Refused, and the session is still there to try another: libssh
-	 * keeps it authenticating until the server gives up on its own
-	 * MaxAuthTries, which arrives as a dropped connection.
-	 */
-	case BSSH_AUTH_REJECTED:
-		emit password_rejected();
-		return;
-
-	/*
-	 * The server took it and wants another method too
-	 * (`AuthenticationMethods password,keyboard-interactive`).
-	 */
-	case BSSH_AUTH_NEEDS_MORE:
-		ask_next();
-		return;
-
-	case BSSH_AUTH_ERRORED:
-		fail(session_error());
+	case JUMP_QUESTIONS:
+		m_login->answer(answers);
 		return;
 	}
 }
@@ -3182,6 +2743,8 @@ bssh_ssh_session_libssh::bssh_ssh_session_libssh(QObject *parent)
 	         this, &bssh_ssh_session::login_refused);
 	connect(m_worker, &bssh_libssh_worker::banner_received,
 	         this, &bssh_ssh_session::banner_received);
+	connect(m_worker, &bssh_libssh_worker::jump_asks, this, &bssh_ssh_session::jump_asks);
+	connect(m_worker, &bssh_libssh_worker::jump_refused, this, &bssh_ssh_session::jump_refused);
 	connect(m_worker, &bssh_libssh_worker::key_passphrase_required,
 	         this, &bssh_ssh_session::key_passphrase_required);
 	connect(m_worker, &bssh_libssh_worker::key_passphrase_rejected,
@@ -3227,6 +2790,11 @@ void bssh_ssh_session_libssh::answer_questions(const QStringList &answers) {
 	QMetaObject::invokeMethod(m_worker, [this, answers] {
 		m_worker->do_answer_questions(answers);
 	}, Qt::QueuedConnection);
+}
+
+void bssh_ssh_session_libssh::answer_jump(const QStringList &answers) {
+	QMetaObject::invokeMethod(m_worker, [this, answers] { m_worker->do_answer_jump(answers); },
+	                          Qt::QueuedConnection);
 }
 
 void bssh_ssh_session_libssh::open_shell(int cols, int rows) {

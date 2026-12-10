@@ -1,7 +1,7 @@
 #!/bin/sh
 # BeerSSH logging in to a real OpenSSH whose PAM asks for a password and then
 # a one-time code (project.md sec 11): the wrong code first, then the right
-# one, to a shell. The suite's login_test says the same against a scripted
+# one, to a shell; and the same server as a jump host to itself. The suite's login_test says the same against a scripted
 # server; this is the server people have.
 #
 # What stops it: sshd inside the container exits after 300 s whatever happens,
@@ -32,7 +32,7 @@ docker run -d --name "$name" --network host -e PORT="$port" debian:trixie-slim s
 	apt-get install -qq -y --no-install-recommends openssh-server libpam-google-authenticator >/dev/null
 	useradd -m -s /bin/sh alice
 	echo "alice:sesame" | chpasswd
-	printf "%s\n" JBSWY3DPEHPK3PXP "\" DISALLOW_REUSE" "\" TOTP_AUTH" 12345678 23456789 > /home/alice/.google_authenticator
+	printf "%s\n" JBSWY3DPEHPK3PXP "\" DISALLOW_REUSE" "\" TOTP_AUTH" 12345678 23456789 34567890 45678901 > /home/alice/.google_authenticator
 	chown alice /home/alice/.google_authenticator
 	chmod 400 /home/alice/.google_authenticator
 	sed -i "/^@include common-auth/a auth required pam_google_authenticator.so" /etc/pam.d/sshd
@@ -60,13 +60,13 @@ done
 status=0
 env -u SSH_AUTH_SOCK HOME="$home" XDG_DATA_HOME="$home/data" XDG_CONFIG_HOME="$home/config" \
     BSSH_TEST_LOGIN_PORT="$port" BSSH_TEST_LOGIN_PASSWORD=sesame \
-    BSSH_TEST_LOGIN_CODES=12345678,23456789 QT_QPA_PLATFORM=offscreen \
+    BSSH_TEST_LOGIN_CODES=12345678,23456789,34567890,45678901 QT_QPA_PLATFORM=offscreen \
     QTEST_DISABLE_STACK_DUMP=1 timeout 180 "$BSSH_TEST_BIN" --live-ssh \
-    a_real_sshd_takes_a_password_and_a_code > "$home/log" 2>&1 || status=$?
+    a_real_sshd_takes_a_password_and_a_code a_real_jump_host_takes_a_password_and_a_code > "$home/log" 2>&1 || status=$?
 cat "$home/log"
 
 # Passed by name: a run that skipped it exits 0 too.
-if [ "$status" = 0 ] && grep -q '^PASS.*a_real_sshd_takes_a_password_and_a_code' "$home/log"; then
+if [ "$status" = 0 ] && [ "$(grep -c '^PASS.*a_real_[a-z_]*_takes_a_password_and_a_code' "$home/log")" = 2 ]; then
 	echo "check-login: passed"
 	exit 0
 fi

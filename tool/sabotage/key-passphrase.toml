@@ -4,21 +4,21 @@
 
 [[sabotage]]
 name = "only the default key files are asked about"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\tif (!identity_file.isEmpty()) {\n\t\tpaths << identity_file;"
 replace = "\tif (false) {\n\t\tpaths << identity_file;"
 expect = "a_locked_key_file_asks_for_its_passphrase"
 
 [[sabotage]]
 name = "an open key is asked about"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\t\tif (bssh_key_file_opens(path, QString()) == BSSH_KEY_NEEDS_PASSPHRASE) locked << path;\n"
 replace = "\t\tif (QFile::exists(path)) locked << path;\n"
 expect = "an_open_key_the_server_refuses_asks_for_none"
 
 [[sabotage]]
 name = "a mistyped passphrase ends the key's chance"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\tif (!opens) {\n\t\temit key_passphrase_rejected();\n\t\treturn;\n\t}\n"
 replace = ""
 expect = "a_locked_key_file_asks_for_its_passphrase"

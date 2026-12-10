@@ -3223,35 +3223,55 @@ void bssh_main_window::ask_for_password(bssh_session *session) {
  * through OpenSSH always does -- so this is one dialog, and where there
  * are more each still fits a phone with its keyboard up.
  */
+bool bssh_main_window::put_questions(bssh_session *session, const QString &who, const QString &note,
+                                     const QStringList &prompts, const QList<bool> &echo,
+                                     QStringList &answers) {
+	const QPointer<bssh_session> alive(session);
+	for (int i = 0; i < prompts.size(); ++i) {
+		QString words = bssh_server_words(prompts.at(i), 300);
+		if (words.isEmpty()) words = QStringLiteral("An answer is needed");
+		bssh_password_prompt dialog(who, false, this);
+		dialog.ask_instead(QStringLiteral("%1 asks:\n%2").arg(who, words), words, echo.value(i, false));
+		dialog.set_note(note);
+		const bool answered = run_login_prompt(dialog);
+
+		/* The tab can be closed, or moved and closed, while this is up. */
+		if (!alive) return false;
+		if (!answered) {
+			session->disconnect_from_host();
+			return false;
+		}
+		answers.append(dialog.password());
+	}
+	return true;
+}
+
 void bssh_main_window::ask_questions(bssh_session *session, const QString &note,
                                      const QStringList &prompts, const QList<bool> &echo) {
-	const QPointer<bssh_session> alive(session);
-	const QString target = session->profile().target();
 	QString said = bssh_server_words(note, 1000);
 	if (session->answers_refused()) {
 		const QString refused = QStringLiteral("The server did not accept the last answers.");
 		said = said.isEmpty() ? refused : refused + QLatin1Char('\n') + said;
 	}
-
 	QStringList answers;
-	for (int i = 0; i < prompts.size(); ++i) {
-		bssh_password_prompt dialog(target, false, this);
-		QString words = bssh_server_words(prompts.at(i), 300);
-		if (words.isEmpty()) words = QStringLiteral("An answer is needed");
-		dialog.ask_instead(QStringLiteral("%1 asks:\n%2").arg(target, words), words,
-		                   echo.value(i, false));
-		dialog.set_note(said);
-		const bool answered = run_login_prompt(dialog);
+	if (put_questions(session, session->profile().target(), said, prompts, echo, answers))
+		session->supply_answers(answers);
+}
 
-		/* The tab can be closed, or moved and closed, while this is up. */
-		if (!alive) return;
-		if (!answered) {
-			session->disconnect_from_host();
-			return;
-		}
-		answers.append(dialog.password());
-	}
-	session->supply_answers(answers);
+/*
+ * Named as a jump host and not by address alone: two machines can ask in
+ * one connection, and a password typed for the other one is given away.
+ */
+void bssh_main_window::ask_for_jump_host(bssh_session *session, const QString &who, const QString &note,
+                                         const QStringList &prompts, const QList<bool> &echo) {
+	QString said = QStringLiteral("On the way to %1.").arg(session->profile().target());
+	if (session->jump_refused())
+		said += QStringLiteral("\nIt did not accept the last answer.");
+	const QString words = bssh_server_words(note, 1000);
+	if (!words.isEmpty()) said += QLatin1Char('\n') + words;
+	QStringList answers;
+	if (put_questions(session, QStringLiteral("The jump host %1").arg(who), said, prompts, echo, answers))
+		session->supply_jump_answers(answers);
 }
 
 bool bssh_main_window::run_login_prompt(bssh_password_prompt &dialog) {
@@ -3491,6 +3511,14 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		/* Only the window showing it may ask; see wire_session. */
 		if (!m_shown.contains(session)) return;
 		ask_questions(session, note, prompts, echo);
+	});
+
+	connect(session, &bssh_session::jump_needs_answers, this,
+	        [this, session](const QString &who, const QString &note, const QStringList &prompts,
+	                        const QList<bool> &echo) {
+		/* Only the window showing it may ask; see wire_session. */
+		if (!m_shown.contains(session)) return;
+		ask_for_jump_host(session, who, note, prompts, echo);
 	});
 
 	connect(session, &bssh_session::needs_password, this, [this, session] {

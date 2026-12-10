@@ -36,6 +36,7 @@ private slots:
 
 	/* tool/check-login.sh: an sshd whose PAM wants a password and a code. */
 	void a_real_sshd_takes_a_password_and_a_code();
+	void a_real_jump_host_takes_a_password_and_a_code();
 	void a_missing_key_fails_rather_than_hangs();
 
 	/*

@@ -13834,6 +13834,15 @@ void layout_test::a_servers_question_is_asked_in_its_own_words() {
 		QVERIFY2(!offered_to_remember, "a one-time code was offered to be remembered");
 		QCOMPARE(name, QStringLiteral("Verification code:"));
 
+		/* The jump host's, which must not pass for the host's own. */
+		typist.start();
+		fake->simulate_jump_asks(QStringLiteral("gate@bastion"), QStringLiteral("Password:"), true);
+		QCOMPARE(words, QStringLiteral("The jump host gate@bastion asks:\nPassword:"));
+		QVERIFY2(note.contains(QStringLiteral("On the way to")), qPrintable(note));
+		QVERIFY(!offered_to_remember);
+		QCOMPARE(fake->jump_answers(), QList<QStringList>({ { QStringLiteral("123456") } }));
+		QCOMPARE(fake->answers().size(), 1);
+
 		/* One the server lets be seen, after a refusal. */
 		typist.start();
 		fake->simulate_answers_rejected();

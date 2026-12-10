@@ -14568,16 +14568,37 @@ followed a retired one follows none.
   same thread would deadlock on the first packet. `SSH_OPTIONS_HOST` stays the
   **target's** name, which is what its key is checked against and what a
   known-hosts entry is filed under.
-  **The bastion is checked, never prompted about.** It is verified against the
-  same known-hosts file as everything else, and an unknown or changed key is a
-  refusal with a reason ("ssh to it once so its key is recorded") rather than a
-  second trust-on-first-use dialog. A prompt about a machine the user did not ask
-  to visit, while the connection they *did* ask for waits behind it, is a prompt
-  nobody can answer sensibly, and the alternative — teaching people to click
-  through key warnings — is worse than the inconvenience. For the same reason it
-  authenticates with keys and the agent only: a bastion password would be a
-  second credential flow that a reconnect could not supply anyway (§11 keeps no
-  password past first use).
+  **The bastion is logged in to as any host is [DECIDED 2026-12-10].** It
+  asks for what it wants -- its password, a one-time code, the passphrase of
+  a locked key -- before there is a route to the target. It was keys and the
+  agent only, for two reasons: a reconnect could not supply a bastion's
+  password, and two hosts asking about themselves in one connection was a
+  muddle. The first went when an accepted password came to be kept for the
+  session (2026-09-26), and a bastion is where a company puts its codes, so
+  those users could not get in at all. The holder left the choice open and it
+  was made this way; the second reason is answered by how it asks:
+  - **The prompt says which machine it is**: "The jump host alice@gate asks",
+    and under it what it is on the way to.
+  - **Each machine's answers have a road of their own** (`answer_jump` beside
+    `authenticate_password` and `answer_questions`), and one that arrives
+    while the other machine is asking is dropped. A password typed for one
+    cannot be sent to the other, which is the mistake two prompts invite.
+  - **Its password is kept as the target's is**, in memory, for the tab's
+    life, once a connection got all the way in with it, so a reconnect needs
+    nobody. It is not stored: the "Remember" box belongs to the host's own
+    password. Refused, it is forgotten and the host not dialled again by
+    itself. Moved to another process, the connection goes and this does not,
+    so a reconnect there asks.
+  - **Its host key is still checked and never asked about.** An unknown or
+    changed key is a refusal with a reason ("ssh to it once so its key is
+    recorded"). A prompt about a machine the user did not ask to visit is one
+    nobody can answer sensibly, and it is worth more now than before that a
+    password is never given to a machine nobody has vouched for.
+
+  Both logins are one class (`ssh/login.h`), moved out of the transport's
+  worker for it, so a bastion has the banner, the codes and the asking again
+  that a host has. `login_test` runs a bastion that forwards;
+  `tool/sabotage/jump-login.toml`.
   **One hop.** OpenSSH allows a comma-separated chain and the same mechanism
   nests, but each hop needs its own host-key decision and its own credentials. A
   chain is refused rather than truncated — taking only the first hop of `a,b`
@@ -14899,7 +14920,7 @@ public half and deletes it.
 `login_test` runs the real transport against a scripted server in the
 suite; `make check-login` runs it against OpenSSH and PAM in a container,
 a wrong code and then the right one; `tool/sabotage/login-questions.toml`.
-**Not for a jump host yet**, which is still keys only (sec 10.5).
+A jump host is asked the same way since later that day (sec 10.5).
 
 **The prompt's height counts the safe area [FIXED 2026-12-10].** With
 Android's keyboard the prompt sits at the top of the screen, under the
@@ -20395,16 +20416,10 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   one of the four that overwrites no recorded decision: it is additive, and
   `--term-features=?` had already set the shape. See §8.6.
 
-- **Should a jump host be asked about?** Decided no (§10.5, *The bastion is
-  checked, never prompted about*): keys and the agent only, and a host key
-  already known. Raised again 2026-12-10 because one of the two reasons has
-  gone -- "a bastion password could not be supplied by a reconnect anyway"
-  was written before a password the server took was kept for the session
-  (2026-09-26) -- and because a bastion is where a company puts its one-time
-  code, which BeerSSH can answer on every other host since today. The other
-  reason, two hosts asking about themselves in one connection, stands. Best
-  guess: ask for a password or a code, under the bastion's own name, and go
-  on refusing an unknown host key. The holder's.
+- ~~**Should a jump host be asked about?**~~ **DECIDED 2026-12-10, left to
+  the session by the holder: yes, for a password, a code or a passphrase,
+  under its own name; an unknown host key stays a refusal -- and BUILT**
+  (§10.5).
 
 - **What is left of the Fold run (2026-11-06).** Seen there: beersshd's
   `types=0x10`, serving past a 60 s limit, One UI's battery dialog, and

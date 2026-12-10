@@ -674,6 +674,64 @@ void conn_manager_test::a_login_with_no_way_in_is_not_dialled_again() {
 	QCOMPARE(scheduled.count(), 1);
 }
 
+void conn_manager_test::a_jump_hosts_password_is_kept_for_reconnects_and_not_after_a_refusal() {
+	const bssh_factory_reset_t factory_reset;
+	QList<bssh_fake_ssh_session *> fakes;
+	bssh_ssh_session::set_factory([&fakes](QObject *parent) -> bssh_ssh_session * {
+		fakes.append(new bssh_fake_ssh_session(parent));
+		return fakes.last();
+	});
+	const QString who = QStringLiteral("gate@bastion");
+	const QString prompt = QStringLiteral("Password:");
+
+	bssh_session session(host(QStringLiteral("behind")));
+	bssh_conn_manager manager(&session);
+	QSignalSpy scheduled(&manager, &bssh_conn_manager::reconnect_scheduled);
+	QSignalSpy started(&manager, &bssh_conn_manager::reconnect_started);
+	QSignalSpy asked(&session, &bssh_session::jump_needs_answers);
+	QSignalSpy targets(&session, &bssh_session::needs_password);
+	QSignalSpy failures(&session, &bssh_session::failed);
+
+	session.connect_to_host();
+	fakes.last()->simulate_jump_asks(who, prompt, true);
+	QCOMPARE(asked.count(), 1);
+	QCOMPARE(asked.last().at(0).toString(), who);
+	QVERIFY(session.asking());
+	session.supply_jump_answers({ QStringLiteral("gate") });
+	QVERIFY(!session.asking());
+
+	/* Not the target's: asked for on its own, and not answered with it. */
+	fakes.last()->simulate_password_required();
+	QCOMPARE(targets.count(), 1);
+	QCOMPARE(fakes.last()->passwords_offered(), QStringList());
+	fakes.last()->simulate_jump_asks(who, QStringLiteral("Verification code:"), false);
+	session.supply_jump_answers({ QStringLiteral("123456") });
+	fakes.last()->simulate_key_auth_success();
+	QVERIFY(!session.used_key_auth());
+
+	/* Dropped: the password by itself, the code from a person. */
+	fakes.last()->simulate_connection_lost();
+	QVERIFY(started.wait(5000));
+	const int asked_before = asked.count();
+	fakes.last()->simulate_jump_asks(who, prompt, true);
+	QCOMPARE(fakes.last()->jump_answers(), QList<QStringList>({ { QStringLiteral("gate") } }));
+	QCOMPARE(asked.count(), asked_before);
+	fakes.last()->simulate_jump_asks(who, QStringLiteral("Verification code:"), false);
+	QCOMPARE(asked.count(), asked_before + 1);
+
+	/* Refused: forgotten, asked for, and not dialled after. */
+	fakes.last()->simulate_jump_refused();
+	fakes.last()->simulate_jump_asks(who, prompt, true);
+	QCOMPARE(asked.count(), asked_before + 2);
+	QCOMPARE(fakes.last()->jump_answers().size(), 1);
+	const int dialled = scheduled.count();
+	fakes.last()->simulate_connection_lost();
+	manager.note_network_changed();
+	QCOMPARE(scheduled.count(), dialled);
+	const QString why = failures.last().at(0).toString();
+	QVERIFY2(why.contains(QStringLiteral("jump host refused")), qPrintable(why));
+}
+
 void conn_manager_test::a_servers_notice_is_in_the_terminal_once() {
 	const bssh_factory_reset_t factory_reset;
 	QList<bssh_fake_ssh_session *> fakes;

@@ -32,6 +32,12 @@ private slots:
 	void a_locked_key_file_asks_for_its_passphrase();
 	void an_open_key_the_server_refuses_asks_for_none();
 	void a_banner_comes_while_the_server_waits();
+
+	/* Through a jump host (sec 10.5), which is logged in to first. */
+	void a_jump_host_and_its_target_each_get_their_own_password();
+	void a_jump_host_asks_for_a_code();
+	void a_jump_host_asks_for_a_locked_keys_passphrase();
+	void a_jump_host_that_is_not_known_is_never_logged_in_to();
 	void a_banner_comes_before_the_login_is_refused();
 
 private:

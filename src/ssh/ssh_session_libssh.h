@@ -3,6 +3,7 @@
 
 #include <QThread>
 
+#include "ssh/login.h"
 #include "ssh/ssh_session.h"
 
 class bssh_libssh_worker;
@@ -31,50 +32,6 @@ enum bssh_host_key_verdict_t {
 };
 
 bssh_host_key_verdict_t bssh_host_key_verdict(int known_hosts_result);
-
-/*
- * What libssh's authentication result actually said (project.md sec 11).
- *
- * Same reasoning as bssh_host_key_verdict above, and the same int rather
- * than enum ssh_auth_e for the same header promise. libssh answers six
- * ways and only one of them means "the credential was wrong"; collapsing
- * the rest into that is how a correct password came to be reported as a
- * failure.
- */
-enum bssh_auth_outcome_t {
-	BSSH_AUTH_ACCEPTED,    /* through; nothing further is wanted */
-	BSSH_AUTH_REJECTED,    /* the credential was wrong */
-	BSSH_AUTH_NEEDS_MORE,  /* accepted, and the server wants another factor */
-	BSSH_AUTH_ERRORED      /* no verdict on the credential at all */
-};
-
-bssh_auth_outcome_t bssh_auth_outcome(int auth_result);
-
-/*
- * Where the default key files are, told to libssh for every session. Left
- * to itself it takes the account's home from the password database, so a
- * HOME set to something else was followed by this app and not by it: the
- * suite, in a home of its own, offered its servers the key of whoever ran
- * it, and on Android that database names no home an app can have.
- */
-QString bssh_key_directory();
-
-/*
- * Whether a server's question is plainly the account's password, as PAM
- * and BSD auth ask it: "Password:", "Password for alice@host:", and
- * OpenSSH's "(alice@host) Password:". Strict on purpose. A question taken
- * for it is answered with a stored password without anybody seeing it, so
- * "One-time password", "New password" and everything not recognised is
- * put to the user instead.
- */
-bool bssh_asks_for_password(const QString &prompt);
-
-/*
- * Each of these keys offered to `session` until one gets in, or is taken
- * as half of it. The target's login and a jump host's are the same here.
- * The library's session as a void pointer, for the header promise above.
- */
-bssh_auth_outcome_t bssh_offer_keys(void *session, const QList<QByteArray> &keys);
 
 /*
  * Append one line to a line-oriented file, starting it on a line of its
@@ -144,6 +101,7 @@ public:
 	void accept_host_key() override;
 	void supply_key_passphrase(const QString &passphrase) override;
 	void answer_questions(const QStringList &answers) override;
+	void answer_jump(const QStringList &answers) override;
 
 	QString kind() const override;
 	void run_on_the_side(const QString &command, int deadline_ms = 5000) override;

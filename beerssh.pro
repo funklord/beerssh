@@ -118,6 +118,7 @@ SOURCES += \
     src/ssh/working_directory.cpp \
     src/ssh/ssh_session.cpp \
     src/ssh/jump_tunnel.cpp \
+    src/ssh/login.cpp \
     src/ssh/ssh_session_libssh.cpp \
     src/term/emulator_vterm.cpp \
     src/term/vterm_modes.c \
@@ -211,6 +212,7 @@ HEADERS += \
     src/ssh/working_directory.h \
     src/ssh/ssh_session.h \
     src/ssh/jump_tunnel.h \
+    src/ssh/login.h \
     src/ssh/ssh_session_libssh.h \
     src/term/emulator.h \
     src/term/colour_scheme.h \

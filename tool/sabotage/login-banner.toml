@@ -3,14 +3,14 @@
 
 [[sabotage]]
 name = "a banner waits for the answer it explains"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\tssh_set_blocking(m_session, 0);\n\tconst int rc = ssh_userauth_none("
 replace = "\tconst int rc = ssh_userauth_none("
 expect = "a_banner_comes_while_the_server_waits"
 
 [[sabotage]]
 name = "what the server said goes nowhere"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\temit banner_received(said);\n"
 replace = ""
 expect = "a_banner_comes_before_the_login_is_refused"

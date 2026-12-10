@@ -53,14 +53,14 @@ expect = "an_imported_key_is_the_same_key"
 
 [[sabotage]]
 name = "the keys never reach the server"
-file = "src/ssh/ssh_session_libssh.cpp"
-find = "\t\tkey_outcome = bssh_offer_keys(m_session, m_offered_keys);\n"
+file = "src/ssh/login.cpp"
+find = "\t\tkey_outcome = offer_keys(m_session, m_offered_keys);\n"
 replace = "\t\tkey_outcome = BSSH_AUTH_REJECTED;\n"
 expect = "a_key_of_beersshs_own_gets_in"
 
 [[sabotage]]
 name = "the first key refused ends the offer"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\t\tif (outcome != BSSH_AUTH_REJECTED) return outcome;\n"
 replace = "\t\treturn outcome;\n"
 expect = "a_key_of_beersshs_own_gets_in"

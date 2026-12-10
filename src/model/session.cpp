@@ -88,6 +88,9 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	connect(this, &bssh_session::needs_answers, this, [this] {
 		note_asking(QStringLiteral("asks a question to log in"));
 	});
+	connect(this, &bssh_session::jump_needs_answers, this, [this] {
+		note_asking(QStringLiteral("its jump host asks a question to log in"));
+	});
 	connect(this, &bssh_session::needs_key_passphrase, this, [this] {
 		note_asking(QStringLiteral("asks for the key's passphrase"));
 	});
@@ -379,6 +382,11 @@ void bssh_session::wire_transport() {
 			                         "connection. Open the host again to try another."));
 			return;
 		}
+		if (m_jump_refused && !m_login_refused) {
+			emit failed(QStringLiteral("The jump host refused the answer and closed the "
+			                            "connection. Open the host again to try once more."));
+			return;
+		}
 		emit failed(m_login_refused && !m_key_problem.isEmpty()
 		                    ? QStringLiteral("%1 (%2)").arg(reason, m_key_problem)
 		                    : reason);
@@ -452,6 +460,28 @@ void bssh_session::wire_transport() {
 	});
 
 	connect(m_transport, &bssh_ssh_session::banner_received, this, &bssh_session::show_banner);
+
+	/*
+	 * The jump host, before the target. A password it took before answers
+	 * by itself; everything else, and a refusal, is the user's.
+	 */
+	connect(m_transport, &bssh_ssh_session::jump_asks, this,
+	         [this](const QString &who, const QString &note, const QStringList &prompts,
+	                const QList<bool> &echo, bool password) {
+		m_password_requested = true;
+		m_jump_wants_password = password;
+		if (password && !m_jump_password.isEmpty()) {
+			m_jump_offered = m_jump_password;
+			m_transport->answer_jump({ m_jump_password });
+			return;
+		}
+		emit jump_needs_answers(who, note, prompts, echo);
+	});
+	connect(m_transport, &bssh_ssh_session::jump_refused, this, [this] {
+		m_jump_password.clear();
+		m_jump_offered.clear();
+		m_jump_refused = true;
+	});
 
 	connect(m_transport, &bssh_ssh_session::login_refused, this, [this] {
 		m_login_refused = true;
@@ -604,6 +634,9 @@ void bssh_session::wire_transport() {
 			m_password_refused = false;
 			m_answers_refused = false;
 			m_login_refused = false;
+			if (!m_jump_offered.isEmpty()) m_jump_password = m_jump_offered;
+			m_jump_offered.clear();
+			m_jump_refused = false;
 
 			/*
 			 * The shell waits for the answer when the host may keep it:
@@ -1089,6 +1122,12 @@ QByteArray bssh_session::refused_key(const QString &password) const {
 void bssh_session::supply_answers(const QStringList &answers) {
 	note_answered();
 	if (m_transport) m_transport->answer_questions(answers);
+}
+
+void bssh_session::supply_jump_answers(const QStringList &answers) {
+	note_answered();
+	if (m_jump_wants_password) m_jump_offered = answers.value(0);
+	if (m_transport) m_transport->answer_jump(answers);
 }
 
 void bssh_session::supply_key_passphrase(const QString &passphrase) {

@@ -1,0 +1,59 @@
+# Sabotages for sec 10.5's jump host that is logged in to as any host is:
+# each machine given its own credentials and no other's, the one asking
+# named, an unknown one refused, and its password kept as the target's is.
+
+[[sabotage]]
+name = "the target's password goes to whoever is asking"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\tif (!m_at_jump) m_login->give_password(password);\n"
+replace = "\tm_login->give_password(password);\n"
+expect = "a_jump_host_and_its_target_each_get_their_own_password"
+
+[[sabotage]]
+name = "a question's answer goes to whoever is asking"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\tif (m_login && !m_at_jump) m_login->answer(answers);\n"
+replace = "\tif (m_login) m_login->answer(answers);\n\tif (m_login && m_at_jump) m_login->give_password(answers.value(0));\n"
+expect = "a_jump_host_and_its_target_each_get_their_own_password"
+
+[[sabotage]]
+name = "the jump host's answer goes to the target too"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\tif (!m_login || !m_at_jump) return;\n"
+replace = "\tif (!m_login) return;\n"
+expect = "a_jump_host_and_its_target_each_get_their_own_password"
+
+[[sabotage]]
+name = "a jump host's code is kept as a password"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "emit jump_asks(m_jump_target, note, prompts, echo, kind == JUMP_PASSWORD);"
+replace = "emit jump_asks(m_jump_target, note, prompts, echo, true);"
+expect = "a_jump_host_asks_for_a_code"
+
+[[sabotage]]
+name = "an unknown jump host is logged in to"
+file = "src/ssh/jump_tunnel.cpp"
+find = "\tif (known != SSH_KNOWN_HOSTS_OK) {"
+replace = "\tif (known == SSH_KNOWN_HOSTS_CHANGED) {"
+expect = "a_jump_host_that_is_not_known_is_never_logged_in_to"
+
+[[sabotage]]
+name = "a refused jump password is offered again"
+file = "src/model/session.cpp"
+find = "\t\tm_jump_password.clear();\n"
+replace = ""
+expect = "a_jump_hosts_password_is_kept_for_reconnects_and_not_after_a_refusal"
+
+[[sabotage]]
+name = "a refusing jump host is dialled again"
+file = "src/model/session.h"
+find = " || m_login_refused || m_jump_refused; }"
+replace = " || m_login_refused; }"
+expect = "a_jump_hosts_password_is_kept_for_reconnects_and_not_after_a_refusal"
+
+[[sabotage]]
+name = "the prompt does not say a jump host is asking"
+file = "src/ui/main_window.cpp"
+find = "QStringLiteral(\"The jump host %1\").arg(who)"
+replace = "who"
+expect = "a_servers_question_is_asked_in_its_own_words"

@@ -238,6 +238,9 @@ public:
 	 */
 	virtual void answer_questions(const QStringList &answers) { Q_UNUSED(answers); }
 
+	/* Answers jump_asks, and goes to the jump host and nowhere else. */
+	virtual void answer_jump(const QStringList &answers) { Q_UNUSED(answers); }
+
 	/*
 	 * Moving this live connection to another process (project.md sec 8.4).
 	 *
@@ -426,6 +429,18 @@ signals:
 	 * come again from the start, on this connection.
 	 */
 	void answers_rejected();
+
+	/*
+	 * The jump host's login (sec 10.5), before there is a route to the
+	 * target: whatever it asks, with `who` it is as [user@]host[:port].
+	 * `password` is its account's password, which a reconnect may answer
+	 * with one it took before; a code or a key's passphrase is not.
+	 */
+	void jump_asks(const QString &who, const QString &note, const QStringList &prompts,
+	               const QList<bool> &echo, bool password);
+
+	/* It refused the last answer. What it wants comes again by itself. */
+	void jump_refused();
 
 	/*
 	 * What the server says before anybody is in (SSH_MSG_USERAUTH_BANNER):

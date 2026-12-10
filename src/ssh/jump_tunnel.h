@@ -58,16 +58,18 @@ public:
 	static hop_t parse(const QString &spec, const QString &fallback_user);
 
 	/*
-	 * Opens the bastion connection and the forward to target:port, and
-	 * starts pumping. Returns the descriptor to hand the target session,
-	 * or -1 with why() set.
-	 *
-	 * known_hosts is the same file the target is checked against: a
-	 * bastion is a host like any other and gets the same scrutiny.
+	 * Reaches the bastion and checks its host key, against the same file
+	 * the target is checked against; false with why() set. The login is
+	 * the caller's, on session(), and may wait for a person (bssh_login).
 	 */
-	int open(const hop_t &hop, const QString &target_host, quint16 target_port,
-	          const QString &known_hosts, const QString &identity_file,
-	          const QList<QByteArray> &offered_keys);
+	bool reach(const hop_t &hop, const QString &known_hosts, const QString &identity_file);
+	ssh_session session() const { return m_session; }
+
+	/*
+	 * Then the route through it to target:port, and the pump. The
+	 * descriptor to hand the target session, or -1 with why() set.
+	 */
+	int open_route(const QString &target_host, quint16 target_port);
 
 	void close();
 
@@ -104,7 +106,6 @@ protected:
 	void run() override;
 
 private:
-	bool authenticate(const QList<QByteArray> &offered_keys);
 	bool write_to_channel(const char *data, int size);
 	bool drain_channel(char *buffer, int size);
 

@@ -46,6 +46,14 @@ public:
 		emit questions_asked(note, { prompt }, { shown });
 	}
 	void simulate_banner(const QString &text) { emit banner_received(text); }
+	/* The jump host asks, or refuses what it got. */
+	void simulate_jump_asks(const QString &who, const QString &prompt, bool password) {
+		emit jump_asks(who, QString(), { prompt }, { false }, password);
+	}
+	void simulate_jump_refused() { emit jump_refused(); }
+	void answer_jump(const QStringList &answers) override { m_jump_answers.append(answers); }
+	QList<QStringList> jump_answers() const { return m_jump_answers; }
+
 	void simulate_answers_rejected() { emit answers_rejected(); }
 	void simulate_login_refused(const QString &why) {
 		emit login_refused();
@@ -199,6 +207,7 @@ public:
 
 private:
 	QList<QStringList> m_answers;
+	QList<QStringList> m_jump_answers;
 	QList<QByteArray> m_offered_keys;
 	QString m_identity_file;
 	QString m_proxy_jump;

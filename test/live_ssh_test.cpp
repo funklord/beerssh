@@ -390,6 +390,52 @@ void live_ssh_test::a_real_sshd_takes_a_password_and_a_code()
 	QTRY_VERIFY_WITH_TIMEOUT(output.contains("BSSH_42_IN"), 10000);
 }
 
+/*
+ * The same server as the jump host, and as the target behind it: two
+ * logins, each a password and a code of its own, over sshd's forwarding.
+ * After the test above, which recorded its host key.
+ */
+void live_ssh_test::a_real_jump_host_takes_a_password_and_a_code()
+{
+	const int port = qEnvironmentVariableIntValue("BSSH_TEST_LOGIN_PORT");
+	if (!port) QSKIP("needs an sshd asking for one-time codes; run make check-login");
+	const QStringList codes = qEnvironmentVariable("BSSH_TEST_LOGIN_CODES").split(QLatin1Char(','));
+	const QString password = qEnvironmentVariable("BSSH_TEST_LOGIN_PASSWORD");
+	QVERIFY(codes.size() >= 4);
+
+	std::unique_ptr<bssh_ssh_session> session(bssh_ssh_session::create());
+	QSignalSpy jump(session.get(), &bssh_ssh_session::jump_asks);
+	QSignalSpy asked(session.get(), &bssh_ssh_session::password_required);
+	QSignalSpy questions(session.get(), &bssh_ssh_session::questions_asked);
+	QSignalSpy failed(session.get(), &bssh_ssh_session::failed);
+	QByteArray output;
+	connect(session.get(), &bssh_ssh_session::bytes_received, session.get(),
+	        [&output](const QByteArray &bytes) { output += bytes; });
+	session->set_proxy_jump(QStringLiteral("alice@127.0.0.1:%1").arg(port));
+	session->connect_to_host(QStringLiteral("127.0.0.1"), quint16(port), QStringLiteral("alice"));
+
+	const auto why = [&failed] { return failed.value(0).value(0).toString(); };
+	QTRY_VERIFY_WITH_TIMEOUT(jump.count() == 1 || failed.count(), 20000);
+	QVERIFY2(!failed.count(), qPrintable(why()));
+	session->answer_jump({ password });
+	QTRY_VERIFY_WITH_TIMEOUT(jump.count() == 2 || failed.count(), 20000);
+	QVERIFY2(!failed.count(), qPrintable(why()));
+	QCOMPARE(asked.count(), 0);
+	session->answer_jump({ codes.at(2) });
+
+	QTRY_VERIFY_WITH_TIMEOUT(asked.count() == 1 || failed.count(), 20000);
+	QVERIFY2(!failed.count(), qPrintable(why()));
+	session->authenticate_password(password);
+	QTRY_VERIFY_WITH_TIMEOUT(questions.count() == 1 || failed.count(), 20000);
+	QVERIFY2(!failed.count(), qPrintable(why()));
+	session->answer_questions({ codes.at(3) });
+	QTRY_COMPARE_WITH_TIMEOUT(session->state(), bssh_ssh_session::CONNECTED, 20000);
+	session->open_shell(80, 24);
+	QTest::qWait(600);
+	session->send(QByteArrayLiteral("echo BSSH_$((40+2))_IN\n"));
+	QTRY_VERIFY_WITH_TIMEOUT(output.contains("BSSH_42_IN"), 10000);
+}
+
 void live_ssh_test::a_missing_key_fails_rather_than_hangs()
 {
 	if (!server_available()) return;

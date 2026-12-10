@@ -5,14 +5,14 @@
 
 [[sabotage]]
 name = "the server's questions are never tried"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\tif ((methods & SSH_AUTH_METHOD_INTERACTIVE) && !m_questions_useless) {"
 replace = "\tif (false && (methods & SSH_AUTH_METHOD_INTERACTIVE) && !m_questions_useless) {"
 expect = "a_code_is_asked_for_after_the_password"
 
 [[sabotage]]
 name = "a method refused unasked is tried for ever"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\t\t\t\tm_questions_useless = true;\n\t\t\t\task_next();\n"
 replace = "\t\t\t\trefuse_login();\n"
 expect = "questions_the_server_has_none_of_fall_back_to_the_password"
@@ -20,28 +20,28 @@ expect = "questions_the_server_has_none_of_fall_back_to_the_password"
 # A stored password sent in answer to a one-time code's question.
 [[sabotage]]
 name = "any question naming a password is the password"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\treturn text == QLatin1String(\"password\") || text.startsWith(QLatin1String(\"password for \"));"
 replace = "\treturn text.contains(QLatin1String(\"password\"));"
 expect = "only_a_plain_password_question_is_a_password"
 
 [[sabotage]]
 name = "a refused code blames the password"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\t\t\tif (!m_questions.others_asked) {\n\t\t\t\temit password_rejected();"
 replace = "\t\t\tif (true) {\n\t\t\t\temit password_rejected();"
 expect = "refused_answers_are_asked_for_again"
 
 [[sabotage]]
 name = "a password that was half of it ends the login"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\tcase BSSH_AUTH_NEEDS_MORE:\n\t\task_next();\n\t\treturn;\n"
-replace = "\tcase BSSH_AUTH_NEEDS_MORE:\n\t\tfail(session_error());\n\t\treturn;\n"
+replace = "\tcase BSSH_AUTH_NEEDS_MORE:\n\t\tfail(error());\n\t\treturn;\n"
 expect = "a_password_can_be_half_of_it"
 
 [[sabotage]]
 name = "a keys-only server is asked for a password"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\tif (methods == 0 || (methods & SSH_AUTH_METHOD_PASSWORD)) {"
 replace = "\tif (true) {"
 expect = "a_server_that_takes_only_keys_says_so"
@@ -49,14 +49,14 @@ expect = "a_server_that_takes_only_keys_says_so"
 # Blocking, the worker holds a closing tab until the server has answered.
 [[sabotage]]
 name = "the wait for an answer holds the thread"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\t\tssh_set_blocking(m_session, 0);\n\t\tconst int rc = ssh_userauth_kbdint("
 replace = "\t\tconst int rc = ssh_userauth_kbdint("
 expect = "a_tab_closes_while_the_server_thinks"
 
 [[sabotage]]
 name = "a round with nothing to answer loses what it said"
-file = "src/ssh/ssh_session_libssh.cpp"
+file = "src/ssh/login.cpp"
 find = "\t\t\tm_questions.note += line;\n"
 replace = "\t\t\tm_questions.note = line;\n"
 expect = "what_the_server_says_comes_with_the_question"

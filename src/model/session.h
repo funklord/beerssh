@@ -155,6 +155,16 @@ public:
 	void supply_answers(const QStringList &answers);
 
 	/*
+	 * The jump host's, one per prompt of jump_needs_answers. Not the same
+	 * call as the target's: an answer given for one machine must not be
+	 * able to reach the other.
+	 */
+	void supply_jump_answers(const QStringList &answers);
+
+	/* The jump host refused the last answer, since this session got in. */
+	bool jump_refused() const { return m_jump_refused; }
+
+	/*
 	 * Whether this host's keys of BeerSSH's own wait for a fingerprint: it
 	 * asks for one (sec 11), the device can, and there is a key to use.
 	 * Withheld until the answer is given here, so a road to a connection
@@ -204,7 +214,7 @@ public:
 	 * a password, or answers, or has no way in that we could offer. The
 	 * reconnect manager's question; cleared by getting in.
 	 */
-	bool login_refused() const { return m_password_refused || m_login_refused; }
+	bool login_refused() const { return m_password_refused || m_login_refused || m_jump_refused; }
 
 	/*
 	 * Whether this password is one the server has refused, so offering it
@@ -525,6 +535,13 @@ signals:
 	void needs_answers(const QString &note, const QStringList &prompts, const QList<bool> &echo);
 
 	/*
+	 * The same of the jump host on the way there, `who` being its address
+	 * (sec 10.5): its password, a code, or a key's passphrase.
+	 */
+	void jump_needs_answers(const QString &who, const QString &note, const QStringList &prompts,
+	                        const QList<bool> &echo);
+
+	/*
 	 * What the server said before the login, made fit to show, where the
 	 * terminal could not take it: the screen is a kept shell's (sec 5.6),
 	 * and a line of ours on it would be there for good. Everywhere else it
@@ -564,6 +581,17 @@ private:
 	bool m_password_refused = false;
 	bool m_answers_refused = false;
 	bool m_login_refused = false;
+
+	/*
+	 * The jump host's password, kept as the target's is: once a connection
+	 * got all the way in with it, in memory, for the tab's life, so that a
+	 * reconnect needs nobody. Never stored: there is nowhere that says
+	 * whose it is.
+	 */
+	QString m_jump_password;
+	QString m_jump_offered;
+	bool m_jump_refused = false;
+	bool m_jump_wants_password = false;
 	bool m_key_passphrase_refused = false;
 
 	/* The server's last notice: the same one is not repeated by every

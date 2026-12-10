@@ -1,5 +1,6 @@
 #include "login_test.h"
 
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSignalSpy>
@@ -9,11 +10,14 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 #include <libssh/libssh.h>
 #include <libssh/server.h>
@@ -61,9 +65,8 @@ public:
 		 * which the client holds for a person to answer: one login in five
 		 * hundred waited for ever (3 of 96 runs, eight at a time).
 		 */
-		static const QByteArray host_key = bssh_make_private_key();
 		ssh_key key = nullptr;
-		if (ssh_pki_import_privkey_base64(host_key.constData(), nullptr, nullptr, nullptr, &key) != SSH_OK)
+		if (ssh_pki_import_privkey_base64(host_key().constData(), nullptr, nullptr, nullptr, &key) != SSH_OK)
 			return;
 		int port = 0;
 		ssh_bind_options_set(m_bind, SSH_BIND_OPTIONS_IMPORT_KEY, key);
@@ -83,6 +86,17 @@ public:
 		m_stop = true;
 		if (m_thread.joinable()) m_thread.join();
 		ssh_bind_free(m_bind);
+	}
+
+	static const QByteArray &host_key() {
+		static const QByteArray key = bssh_make_private_key();
+		return key;
+	}
+
+	/* The passwords this server was sent, by whichever method. */
+	QStringList passwords() {
+		std::lock_guard<std::mutex> held(m_lock);
+		return m_passwords;
 	}
 
 	quint16 port() const { return m_port; }
@@ -127,11 +141,44 @@ private:
 			}
 			if (ssh_message_type(message) == SSH_REQUEST_AUTH) {
 				answer(session, message, round, right);
+			} else if (ssh_message_type(message) == SSH_REQUEST_CHANNEL_OPEN
+			           && ssh_message_subtype(message) == SSH_CHANNEL_DIRECT_TCPIP) {
+				const int port = ssh_message_channel_request_open_destination_port(message);
+				ssh_channel channel = ssh_message_channel_request_open_reply_accept(message);
+				ssh_message_free(message);
+				if (channel) forward(session, channel, port);
+				return;
 			} else {
 				ssh_message_reply_default(message);
 			}
 			ssh_message_free(message);
 		}
+	}
+
+	/* What a jump host is for: the channel and a socket, spliced. */
+	void forward(ssh_session session, ssh_channel channel, int port) {
+		const int target = ::socket(AF_INET, SOCK_STREAM, 0);
+		struct sockaddr_in at;
+		memset(&at, 0, sizeof(at));
+		at.sin_family = AF_INET;
+		at.sin_port = htons(uint16_t(port));
+		at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		if (::connect(target, reinterpret_cast<struct sockaddr *>(&at), sizeof(at)) == 0) {
+			char buffer[8192];
+			while (!m_stop) {
+				struct pollfd fds[2] = { { target, POLLIN, 0 }, { ssh_get_fd(session), POLLIN, 0 } };
+				::poll(fds, 2, 20);
+				if (fds[0].revents & (POLLIN | POLLHUP)) {
+					const ssize_t got = ::read(target, buffer, sizeof(buffer));
+					if (got <= 0 || ssh_channel_write(channel, buffer, uint32_t(got)) == SSH_ERROR) break;
+				}
+				const int came = ssh_channel_read_nonblocking(channel, buffer, sizeof(buffer), 0);
+				if (came == SSH_ERROR || ssh_channel_is_eof(channel)) break;
+				if (came > 0 && ::write(target, buffer, size_t(came)) != came) break;
+			}
+		}
+		::close(target);
+		ssh_channel_free(channel);
 	}
 
 	void ask(ssh_message message, const round_t &round) {
@@ -158,6 +205,10 @@ private:
 		case SSH_AUTH_METHOD_PASSWORD:
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+			{
+				std::lock_guard<std::mutex> held(m_lock);
+				m_passwords << QString::fromUtf8(ssh_message_auth_password(message));
+			}
 			/* The callback that replaces it answers for one connection; this
 			 * script answers message by message. */
 			if (m_script.password.empty() || m_script.password != ssh_message_auth_password(message)) {
@@ -255,6 +306,8 @@ private:
 	std::atomic<bool> m_stop{ false };
 	std::atomic<int> m_connections{ 0 };
 	std::atomic<int> m_refused_keys{ 0 };
+	std::mutex m_lock;
+	QStringList m_passwords;
 	std::thread m_thread;
 };
 
@@ -269,6 +322,8 @@ struct client_t {
 	QSignalSpy failed{ session.get(), &bssh_ssh_session::failed };
 	QSignalSpy banner{ session.get(), &bssh_ssh_session::banner_received };
 	QSignalSpy changed{ session.get(), &bssh_ssh_session::host_key_changed };
+	QSignalSpy jump{ session.get(), &bssh_ssh_session::jump_asks };
+	QSignalSpy jump_refused{ session.get(), &bssh_ssh_session::jump_refused };
 	QElapsedTimer age;
 
 	/* A wait that ran out says where the login stood, since a slow runner
@@ -286,7 +341,8 @@ struct client_t {
 	QSignalSpy wrong_passphrase{ session.get(), &bssh_ssh_session::key_passphrase_rejected };
 
 	explicit client_t(const scripted_server &server, const QList<QByteArray> &keys = {},
-	                  const QString &key_file = QString()) {
+	                  const QString &key_file = QString(), const QString &through = QString()) {
+		session->set_proxy_jump(through);
 		session->set_identity_file(key_file);
 		age.start();
 		session->set_offered_keys(keys);
@@ -301,6 +357,16 @@ struct client_t {
 
 const round_t the_password{ { "Password: " }, { "sesame" }, false, "", "" };
 const round_t the_code{ { "Verification code: " }, { "123456" }, false, "", "" };
+
+/* The bastion as its known-hosts line and as a ProxyJump names it. */
+QString known_bastion(const scripted_server &bastion) {
+	QDir().mkpath(QDir::homePath() + QStringLiteral("/.ssh"));
+	QFile file(QDir::homePath() + QStringLiteral("/.ssh/known_hosts"));
+	if (file.open(QIODevice::Append))
+		file.write(QStringLiteral("[127.0.0.1]:%1 %2\n").arg(bastion.port())
+		                   .arg(bssh_public_key_line(scripted_server::host_key(), QString())).toUtf8());
+	return QStringLiteral("gatekeeper@127.0.0.1:%1").arg(bastion.port());
+}
 
 /* `key` as a file, locked with `passphrase` unless that is empty. */
 QString key_file(const QTemporaryDir &dir, const QByteArray &key, const char *passphrase) {
@@ -634,4 +700,111 @@ void login_test::an_open_key_the_server_refuses_asks_for_none() {
 	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 1, 15000);
 	QCOMPARE(client.passphrase.count(), 0);
 	QVERIFY(server.refused_keys() >= 1);
+}
+
+/*
+ * Two machines in one connection, and a password for each. The target's
+ * offered while the jump host is the one asking is the mistake that gives
+ * it away, so it is made here on purpose.
+ */
+void login_test::a_jump_host_and_its_target_each_get_their_own_password() {
+	script_t gate;
+	gate.methods = SSH_AUTH_METHOD_PASSWORD;
+	gate.password = "gate";
+	scripted_server bastion(gate);
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PASSWORD;
+	script.password = "sesame";
+	scripted_server target(script);
+	QVERIFY(bastion.port() && target.port());
+
+	const QString through = known_bastion(bastion);
+	client_t client(target, {}, QString(), through);
+	QTRY_COMPARE_WITH_TIMEOUT(client.jump.count(), 1, 15000);
+	QCOMPARE(client.jump.last().at(0).toString(), through);
+	QVERIFY(client.jump.last().at(4).toBool());
+	QCOMPARE(client.password.count(), 0);
+
+	/* The target's password, too early; and a question's answer, which is
+	 * the target's road too. Neither goes anywhere. */
+	client.session->authenticate_password(QStringLiteral("sesame"));
+	client.session->answer_questions({ QStringLiteral("sesame") });
+	client.session->answer_jump({ QStringLiteral("wrong") });
+	QTRY_COMPARE_WITH_TIMEOUT(client.jump_refused.count(), 1, 15000);
+	QTRY_COMPARE_WITH_TIMEOUT(client.jump.count(), 2, 15000);
+	client.session->answer_jump({ QStringLiteral("gate") });
+
+	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 1, 15000);
+	QCOMPARE(target.passwords(), QStringList());
+
+	/* And the jump host's, too late, does not reach the target. */
+	client.session->answer_jump({ QStringLiteral("gate") });
+	client.session->authenticate_password(QStringLiteral("sesame"));
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(bastion.passwords(), QStringList({ QStringLiteral("wrong"), QStringLiteral("gate") }));
+	QCOMPARE(target.passwords(), QStringList({ QStringLiteral("sesame") }));
+	QCOMPARE(bastion.connections(), 1);
+}
+
+/* Where a company puts its one-time code, and then a plain target. */
+void login_test::a_jump_host_asks_for_a_code() {
+	script_t gate;
+	gate.rounds = { the_password, the_code };
+	scripted_server bastion(gate);
+	script_t script;
+	script.open_to_all = true;
+	scripted_server target(script);
+	QVERIFY(bastion.port() && target.port());
+
+	client_t client(target, {}, QString(), known_bastion(bastion));
+	QTRY_COMPARE_WITH_TIMEOUT(client.jump.count(), 1, 15000);
+	client.session->answer_jump({ QStringLiteral("sesame") });
+	QTRY_COMPARE_WITH_TIMEOUT(client.jump.count(), 2, 15000);
+	QCOMPARE(client.jump.last().at(2).toStringList(), QStringList({ QStringLiteral("Verification code: ") }));
+	QVERIFY2(!client.jump.last().at(4).toBool(), "a code was asked for as a password, which is kept");
+	client.session->answer_jump({ QStringLiteral("123456") });
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.questions.count(), 0);
+}
+
+void login_test::a_jump_host_asks_for_a_locked_keys_passphrase() {
+	script_t gate;
+	gate.methods = SSH_AUTH_METHOD_PUBLICKEY;
+	gate.key = bssh_make_private_key();
+	scripted_server bastion(gate);
+	script_t script;
+	script.open_to_all = true;
+	scripted_server target(script);
+	QVERIFY(bastion.port() && target.port());
+
+	QTemporaryDir dir;
+	client_t client(target, {}, key_file(dir, gate.key, "open sesame"), known_bastion(bastion));
+	QTRY_COMPARE_WITH_TIMEOUT(client.jump.count(), 1, 15000);
+	QVERIFY(!client.jump.last().at(4).toBool());
+	client.session->answer_jump({ QStringLiteral("mistyped") });
+	QTRY_COMPARE_WITH_TIMEOUT(client.jump.count(), 2, 15000);
+	client.session->answer_jump({ QStringLiteral("open sesame") });
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.passphrase.count(), 0);
+}
+
+/* Asking for a password changes nothing about whom it is given to. */
+void login_test::a_jump_host_that_is_not_known_is_never_logged_in_to() {
+	script_t gate;
+	gate.methods = SSH_AUTH_METHOD_PASSWORD;
+	gate.password = "gate";
+	scripted_server bastion(gate);
+	script_t script;
+	script.open_to_all = true;
+	scripted_server target(script);
+	QVERIFY(bastion.port() && target.port());
+	QFile::remove(QDir::homePath() + QStringLiteral("/.ssh/known_hosts"));
+
+	client_t client(target, {}, QString(),
+	                QStringLiteral("gatekeeper@127.0.0.1:%1").arg(bastion.port()));
+	QTRY_COMPARE_WITH_TIMEOUT(client.failed.count(), 1, 15000);
+	const QString why = client.failed.last().first().toString();
+	QVERIFY2(why.contains(QStringLiteral("not a known host")), qPrintable(why));
+	QCOMPARE(client.jump.count(), 0);
+	QCOMPARE(target.connections(), 0);
 }

@@ -465,6 +465,15 @@ private:
 	void ask_questions(bssh_session *session, const QString &note, const QStringList &prompts,
 	                   const QList<bool> &echo);
 
+	/* The same of the jump host it goes through, named as the one asking. */
+	void ask_for_jump_host(bssh_session *session, const QString &who, const QString &note,
+	                       const QStringList &prompts, const QList<bool> &echo);
+
+	/* One prompt per question under the asker's name; false when one was
+	 * cancelled or the session went. */
+	bool put_questions(bssh_session *session, const QString &who, const QString &note,
+	                   const QStringList &prompts, const QList<bool> &echo, QStringList &answers);
+
 	/* Opens a login prompt with the window's keyboards out of its way;
 	 * whether it was answered. */
 	bool run_login_prompt(bssh_password_prompt &dialog);
