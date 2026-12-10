@@ -1219,8 +1219,13 @@ void handoff_test::the_terminals_list_asks_other_processes_without_waiting() {
 	QVERIFY(::bind(slow, reinterpret_cast<sockaddr *>(&slow_address), sizeof slow_address) == 0);
 	QVERIFY(::listen(slow, 64) == 0);
 
-	/* And one that answers: the old version's four terminals. */
+	/* And one that answers: the old version's four terminals. Killed at
+	 * the end, so its home is this test's to remove. */
+	QTemporaryDir its_home;
 	QProcess old_version;
+	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+	environment.insert(QStringLiteral("BSSH_TEST_LENT_HOME"), its_home.path());
+	old_version.setProcessEnvironment(environment);
 	old_version.start(QCoreApplication::applicationFilePath(), { QStringLiteral("--handoff-arranged") });
 	const auto stop = qScopeGuard([&old_version] {
 		old_version.kill();

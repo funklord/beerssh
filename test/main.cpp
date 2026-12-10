@@ -411,6 +411,33 @@ static int run_store_writer(const QString &spec) {
 	return 0;
 }
 
+/*
+ * What the suite left in its temporary directory besides its own home,
+ * counted as a failure and named. The sandbox goes with this process, so
+ * nothing here reaches /tmp; a test that leaves one would leave it there
+ * run by itself, and a program doing it would on somebody's machine.
+ */
+static int temporaries_left(const QString &directory) {
+#ifndef Q_OS_LINUX
+	Q_UNUSED(directory);
+	return 0;
+#else
+	if (qgetenv("TMPDIR") != directory.toUtf8()) return 0;
+	QStringList left = QDir(directory).entryList(QDir::AllEntries | QDir::Hidden | QDir::System
+	                                             | QDir::NoDotAndDotDot);
+	left.removeAll(QStringLiteral("home"));
+	if (left.isEmpty()) return 0;
+	std::fprintf(stderr, "test: %d left in the temporary directory:\n", int(left.size()));
+	for (const QString &name : left) {
+		const QStringList inside = QDir(directory + QLatin1Char('/') + name)
+		                                   .entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+		std::fprintf(stderr, "test:   %s: %s\n", qPrintable(name),
+		             qPrintable(inside.mid(0, 8).join(QStringLiteral(", "))));
+	}
+	return 1;
+#endif
+}
+
 int main(int argc, char *argv[]) {
 #ifdef _WIN32
 	/*
@@ -436,11 +463,51 @@ int main(int argc, char *argv[]) {
 	 * The live-SSH harness (tool/check-ssh.sh) sets up its own HOME and
 	 * needs to keep it, so it says so and this leaves it alone.
 	 */
-	static QTemporaryDir sandbox;
-	if (qEnvironmentVariableIsEmpty("BSSH_TEST_SSH_PORT") && sandbox.isValid()) {
-		qputenv("HOME", sandbox.path().toUtf8());
-		qputenv("XDG_CONFIG_HOME", (sandbox.path() + QStringLiteral("/config")).toUtf8());
-		qputenv("XDG_DATA_HOME", (sandbox.path() + QStringLiteral("/data")).toUtf8());
+#ifndef _WIN32
+	/*
+	 * The crash trace's child dies of a signal, so a sandbox of its own
+	 * would outlive it. It writes only where it is told and has its
+	 * parent's HOME, so it goes first.
+	 */
+	if (argc > 3 && qstrcmp(argv[1], "--crash-trace") == 0)
+		return bssh_crash_trace_mode(argv[2], argv[3]);
+#endif
+
+	/*
+	 * A short name, since sockets are made under it and a socket's path
+	 * has 108 bytes.
+	 */
+	static QTemporaryDir sandbox(QDir::tempPath() + QStringLiteral("/bssh-XXXXXX"));
+
+	/* A child that will be killed is lent a directory by the test that
+	 * starts it, which is there afterwards to remove it. */
+	const QString lent = qEnvironmentVariable("BSSH_TEST_LENT_HOME");
+	if (!lent.isEmpty()) {
+		sandbox.remove();
+		qputenv("HOME", lent.toUtf8());
+		qputenv("XDG_CONFIG_HOME", (lent + QStringLiteral("/config")).toUtf8());
+		qputenv("XDG_DATA_HOME", (lent + QStringLiteral("/data")).toUtf8());
+	} else if (qEnvironmentVariableIsEmpty("BSSH_TEST_SSH_PORT") && sandbox.isValid()) {
+		const QString home = sandbox.path() + QStringLiteral("/home");
+		QDir().mkpath(home);
+		qputenv("HOME", home.toUtf8());
+		qputenv("XDG_CONFIG_HOME", (home + QStringLiteral("/config")).toUtf8());
+		qputenv("XDG_DATA_HOME", (home + QStringLiteral("/data")).toUtf8());
+
+#ifdef Q_OS_LINUX
+		/*
+		 * Every temporary file too, the children's with them. So a run
+		 * takes what it made away with it, and temporaries_left() can
+		 * say what a test forgot: 1874 directories were in /tmp on
+		 * 2026-12-08, three a run for months, and nothing had failed.
+		 *
+		 * On Linux only: macOS hands out a TMPDIR of 49 characters, and
+		 * this directory on top of it leaves a test's socket no room in
+		 * the 104 bytes its path has there. A TMPDIR as long on Linux
+		 * fails the same tests ("the fuzznet host did not start").
+		 */
+		qputenv("TMPDIR", sandbox.path().toUtf8());
+#endif
 	}
 
 #ifdef _WIN32
@@ -522,8 +589,6 @@ int main(int argc, char *argv[]) {
 		 * really crosses a process boundary. Answered here, before the
 		 * suite, and nothing else runs.
 		 */
-		if (qstrcmp(argv[i], "--crash-trace") == 0 && i + 2 < argc)
-			return bssh_crash_trace_mode(argv[i + 1], argv[i + 2]);
 #ifndef _WIN32
 		if (qstrcmp(argv[i], "--handoff-give") == 0) return bssh_handoff_give_mode();
 		if (qstrcmp(argv[i], "--handoff-arranged") == 0) return bssh_handoff_arranged_mode();
@@ -623,6 +688,8 @@ int main(int argc, char *argv[]) {
 	failures += run_test<input_router_test>(argc, argv);
 	failures += run_test<layout_test>(argc, argv);
 	failures += run_test<terminal_view_test>(argc, argv);
+
+	failures += temporaries_left(sandbox.path());
 
 	/*
 	 * Collapsed to 1: the count is the number of failed test FUNCTIONS
