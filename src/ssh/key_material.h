@@ -10,6 +10,9 @@
  * the SSH library's work, and only src/ssh knows which library that is.
  */
 
+/* The largest key file read: a 16384-bit RSA one is 13 KB. */
+const qint64 BSSH_KEY_FILE_LIMIT = 64 * 1024;
+
 /* What became of a file offered as a private key. */
 enum bssh_key_read_t {
 	BSSH_KEY_READ,
@@ -31,6 +34,9 @@ QByteArray bssh_make_private_key();
  */
 bssh_key_read_t bssh_read_private_key(const QByteArray &text, const QString &passphrase,
                                       QByteArray *key, QString *error);
+
+/* The same question of a file on disk; one that is not there is unreadable. */
+bssh_key_read_t bssh_key_file_opens(const QString &path, const QString &passphrase);
 
 /*
  * The line a server's authorized_keys takes: type, key and `comment`.

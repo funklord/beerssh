@@ -29,6 +29,8 @@ private slots:
 	void a_tab_closes_while_the_server_thinks();
 	void a_key_of_beersshs_own_gets_in();
 	void a_key_can_be_half_of_it();
+	void a_locked_key_file_asks_for_its_passphrase();
+	void an_open_key_the_server_refuses_asks_for_none();
 	void a_banner_comes_while_the_server_waits();
 	void a_banner_comes_before_the_login_is_refused();
 

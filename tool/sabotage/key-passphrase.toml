@@ -1,0 +1,33 @@
+# Sabotages for sec 11's locked key files: asked about when one would be
+# offered and is locked, asked again when the passphrase opens none, and
+# looked for where this app's home is.
+
+[[sabotage]]
+name = "only the default key files are asked about"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\tif (!identity_file.isEmpty()) {\n\t\tpaths << identity_file;"
+replace = "\tif (false) {\n\t\tpaths << identity_file;"
+expect = "a_locked_key_file_asks_for_its_passphrase"
+
+[[sabotage]]
+name = "an open key is asked about"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\t\tif (bssh_key_file_opens(path, QString()) == BSSH_KEY_NEEDS_PASSPHRASE) locked << path;\n"
+replace = "\t\tif (QFile::exists(path)) locked << path;\n"
+expect = "an_open_key_the_server_refuses_asks_for_none"
+
+[[sabotage]]
+name = "a mistyped passphrase ends the key's chance"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\tif (!opens) {\n\t\temit key_passphrase_rejected();\n\t\treturn;\n\t}\n"
+replace = ""
+expect = "a_locked_key_file_asks_for_its_passphrase"
+
+# The suite's home is its own, so a key of the account's own is the tell.
+# MISSED on an account with no ~/.ssh/id_* of its own.
+[[sabotage]]
+name = "libssh looks in the account's home"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\tif (!set_option(SSH_OPTIONS_SSH_DIR, bssh_key_directory().toUtf8().constData(), \"the key directory\") ||\n\t     !set_option("
+replace = "\tif (!set_option("
+expect = "a_locked_key_file_asks_for_its_passphrase"

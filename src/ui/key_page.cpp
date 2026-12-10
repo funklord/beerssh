@@ -26,13 +26,6 @@
 #include "ui/touch_metrics.h"
 #include "ui/wrapped_note.h"
 
-namespace {
-
-/* The largest key anybody has, a 16384-bit RSA one, is 13 KB as text. */
-const qint64 BSSH_KEY_FILE_LIMIT = 64 * 1024;
-
-} /* namespace */
-
 bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
     : QWidget(parent),
       m_unlock(std::move(unlock)),

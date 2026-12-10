@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include <QFile>
+
 #include <libssh/libssh.h>
 
 namespace {
@@ -75,6 +77,12 @@ bssh_key_read_t bssh_read_private_key(const QByteArray &text, const QString &pas
 	if (out.isEmpty()) return refuse(QStringLiteral("This key could not be converted."));
 	if (key) *key = out;
 	return BSSH_KEY_READ;
+}
+
+bssh_key_read_t bssh_key_file_opens(const QString &path, const QString &passphrase) {
+	QFile file(path);
+	if (!file.open(QIODevice::ReadOnly)) return BSSH_KEY_UNREADABLE;
+	return bssh_read_private_key(file.read(BSSH_KEY_FILE_LIMIT), passphrase, nullptr, nullptr);
 }
 
 QString bssh_public_key_line(const QByteArray &key, const QString &comment) {

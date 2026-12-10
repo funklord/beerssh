@@ -385,8 +385,14 @@ void bssh_session::wire_transport() {
 	connect(m_transport, &bssh_ssh_session::shell_exited,
 	         this, &bssh_session::note_remote_exit);
 
-	connect(m_transport, &bssh_ssh_session::key_passphrase_required,
-	         this, &bssh_session::needs_key_passphrase);
+	connect(m_transport, &bssh_ssh_session::key_passphrase_required, this, [this] {
+		m_key_passphrase_refused = false;
+		emit needs_key_passphrase();
+	});
+	connect(m_transport, &bssh_ssh_session::key_passphrase_rejected, this, [this] {
+		m_key_passphrase_refused = true;
+		emit needs_key_passphrase();
+	});
 	connect(m_transport, &bssh_ssh_session::host_key_unknown,
 	         this, &bssh_session::host_key_unknown);
 	connect(m_transport, &bssh_ssh_session::host_key_changed,

@@ -14803,6 +14803,21 @@ a line of ours would put out of step for good. Not tried against
 Tailscale itself: `login_test` scripts the exchange, and `make
 check-login` has OpenSSH's. `tool/sabotage/login-banner.toml`.
 
+**A passphrase is asked for when a key file is locked [FIXED 2026-12-10].**
+It was asked for whenever a default key file existed and no key had got in.
+So an encrypted key named for the host was never asked about without a
+default one beside it, an open key the server had refused was, and a
+mistyped passphrase went on to a password prompt. The files are read now:
+the host's and the defaults, and only a locked one raises the question. A
+passphrase that opens none of them is asked for again without the server
+hearing of it, so no failure is counted.
+
+Found with it: **libssh takes the home from the password database, not
+from HOME**, while everything else here follows HOME. The suite, in a home
+of its own, offered its servers the public key of whoever ran it. Every
+session is told the directory (`bssh_key_directory`).
+`tool/sabotage/key-passphrase.toml`.
+
 **Keys of BeerSSH's own [BUILT 2026-12-10].** Public-key login is a v1
 goal on both platforms and no phone could use it: nothing made a key there
 or got one in, and the host page's "Key file" was a path to type, in a
@@ -20350,6 +20365,17 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   2026-09-22** on the holder's repeated instruction to carry on, being the
   one of the four that overwrites no recorded decision: it is additive, and
   `--term-features=?` had already set the shape. See §8.6.
+
+- **Should a jump host be asked about?** Decided no (§10.5, *The bastion is
+  checked, never prompted about*): keys and the agent only, and a host key
+  already known. Raised again 2026-12-10 because one of the two reasons has
+  gone -- "a bastion password could not be supplied by a reconnect anyway"
+  was written before a password the server took was kept for the session
+  (2026-09-26) -- and because a bastion is where a company puts its one-time
+  code, which BeerSSH can answer on every other host since today. The other
+  reason, two hosts asking about themselves in one connection, stands. Best
+  guess: ask for a password or a code, under the bastion's own name, and go
+  on refusing an unknown host key. The holder's.
 
 - **What is left of the Fold run (2026-11-06).** Seen there: beersshd's
   `types=0x10`, serving past a 60 s limit, One UI's battery dialog, and

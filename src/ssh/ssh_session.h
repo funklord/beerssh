@@ -450,6 +450,10 @@ signals:
 	 */
 	void key_passphrase_required();
 
+	/* The passphrase opens none of the locked keys; another may. Nothing
+	 * was sent, so the server has counted no failure. */
+	void key_passphrase_rejected();
+
 	/*
 	 * The host is not in our known-hosts store. The connection is HELD
 	 * open, not failed: nothing continues until someone answers

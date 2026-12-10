@@ -3445,7 +3445,10 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		bool ok = false;
 		const QString passphrase = QInputDialog::getText(
 		        this, QStringLiteral("BeerSSH"),
-		        QStringLiteral("Passphrase for your SSH key:"),
+		        session->key_passphrase_refused()
+		                ? QStringLiteral("That passphrase did not open the key.\n"
+		                                 "Passphrase for your SSH key:")
+		                : QStringLiteral("Passphrase for your SSH key:"),
 		        QLineEdit::Password, QString(), &ok);
 
 		/*

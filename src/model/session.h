@@ -165,6 +165,9 @@ public:
 	 */
 	void supply_key_passphrase(const QString &passphrase);
 
+	/* The last passphrase opened no key, so the question is asked again. */
+	bool key_passphrase_refused() const { return m_key_passphrase_refused; }
+
 	/* True when this session got in without a password at all. */
 	bool used_key_auth() const { return m_used_key_auth; }
 
@@ -551,6 +554,7 @@ private:
 	bool m_password_refused = false;
 	bool m_answers_refused = false;
 	bool m_login_refused = false;
+	bool m_key_passphrase_refused = false;
 
 	/* The server's last notice: the same one is not repeated by every
 	 * reconnect over a bad link. */

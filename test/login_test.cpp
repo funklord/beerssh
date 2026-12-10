@@ -1,7 +1,9 @@
 #include "login_test.h"
 
 #include <QElapsedTimer>
+#include <QFile>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <atomic>
@@ -259,7 +261,12 @@ struct client_t {
 	QSignalSpy failed{ session.get(), &bssh_ssh_session::failed };
 	QSignalSpy banner{ session.get(), &bssh_ssh_session::banner_received };
 
-	explicit client_t(const scripted_server &server, const QList<QByteArray> &keys = {}) {
+	QSignalSpy passphrase{ session.get(), &bssh_ssh_session::key_passphrase_required };
+	QSignalSpy wrong_passphrase{ session.get(), &bssh_ssh_session::key_passphrase_rejected };
+
+	explicit client_t(const scripted_server &server, const QList<QByteArray> &keys = {},
+	                  const QString &key_file = QString()) {
+		session->set_identity_file(key_file);
 		session->set_offered_keys(keys);
 		QObject::connect(session.get(), &bssh_ssh_session::host_key_unknown, session.get(),
 		                 [this] { session->accept_host_key(); });
@@ -272,6 +279,23 @@ struct client_t {
 
 const round_t the_password{ { "Password: " }, { "sesame" }, false, "", "" };
 const round_t the_code{ { "Verification code: " }, { "123456" }, false, "", "" };
+
+/* `key` as a file, locked with `passphrase` unless that is empty. */
+QString key_file(const QTemporaryDir &dir, const QByteArray &key, const char *passphrase) {
+	ssh_key read = nullptr;
+	char *text = nullptr;
+	if (ssh_pki_import_privkey_base64(key.constData(), nullptr, nullptr, nullptr, &read) != SSH_OK) return {};
+	ssh_pki_export_privkey_base64_format(read, *passphrase ? passphrase : nullptr, nullptr, nullptr, &text,
+	                                     SSH_FILE_FORMAT_OPENSSH);
+	ssh_key_free(read);
+	QFile file(dir.filePath(QStringLiteral("id_named")));
+	if (!text || !file.open(QIODevice::WriteOnly)) return {};
+	file.write(text);
+	ssh_string_free_char(text);
+	file.close();
+	file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+	return file.fileName();
+}
 
 } /* namespace */
 
@@ -543,4 +567,49 @@ void login_test::a_banner_comes_before_the_login_is_refused() {
 	                 [&] { said_before = int(client.banner.count()); });
 	QTRY_COMPARE_WITH_TIMEOUT(client.failed.count(), 1, 15000);
 	QCOMPARE(said_before, 1);
+}
+
+/*
+ * A key named for the host, and no default one beside it. It was never
+ * asked about, since only the defaults were looked at, and a server that
+ * takes keys alone then had nothing left to be offered.
+ */
+void login_test::a_locked_key_file_asks_for_its_passphrase() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PUBLICKEY;
+	script.key = bssh_make_private_key();
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	QTemporaryDir dir;
+	const QString path = key_file(dir, script.key, "open sesame");
+	QCOMPARE(bssh_key_file_opens(path, QString()), BSSH_KEY_NEEDS_PASSPHRASE);
+
+	client_t client(server, {}, path);
+	QTRY_COMPARE_WITH_TIMEOUT(client.passphrase.count(), 1, 15000);
+
+	/* Mistyped: asked again, and the server has heard nothing of it -- nor
+	 * of the key of whoever runs the suite, whose home this is not. */
+	client.session->supply_key_passphrase(QStringLiteral("wrong"));
+	QTRY_COMPARE_WITH_TIMEOUT(client.wrong_passphrase.count(), 1, 15000);
+	QCOMPARE(server.refused_keys(), 0);
+	client.session->supply_key_passphrase(QStringLiteral("open sesame"));
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.password.count(), 0);
+	QCOMPARE(client.failed.count(), 0);
+}
+
+void login_test::an_open_key_the_server_refuses_asks_for_none() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PUBLICKEY | SSH_AUTH_METHOD_PASSWORD;
+	script.key = bssh_make_private_key();
+	script.password = "sesame";
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	QTemporaryDir dir;
+	client_t client(server, {}, key_file(dir, bssh_make_private_key(), ""));
+	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 1, 15000);
+	QCOMPARE(client.passphrase.count(), 0);
+	QVERIFY(server.refused_keys() >= 1);
 }

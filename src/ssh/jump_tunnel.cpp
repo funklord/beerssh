@@ -252,6 +252,7 @@ int bssh_jump_tunnel::open(const hop_t &hop, const QString &target_host, quint16
 	long timeout_s = 10;
 	ssh_options_set(m_session, SSH_OPTIONS_TIMEOUT, &timeout_s);
 
+	ssh_options_set(m_session, SSH_OPTIONS_SSH_DIR, bssh_key_directory().toUtf8().constData());
 	ssh_options_set(m_session, SSH_OPTIONS_HOST, host_utf8.constData());
 	ssh_options_set(m_session, SSH_OPTIONS_PORT, &port_value);
 	if (!user_utf8.isEmpty()) ssh_options_set(m_session, SSH_OPTIONS_USER, user_utf8.constData());

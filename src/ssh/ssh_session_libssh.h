@@ -51,6 +51,15 @@ enum bssh_auth_outcome_t {
 bssh_auth_outcome_t bssh_auth_outcome(int auth_result);
 
 /*
+ * Where the default key files are, told to libssh for every session. Left
+ * to itself it takes the account's home from the password database, so a
+ * HOME set to something else was followed by this app and not by it: the
+ * suite, in a home of its own, offered its servers the key of whoever ran
+ * it, and on Android that database names no home an app can have.
+ */
+QString bssh_key_directory();
+
+/*
  * Whether a server's question is plainly the account's password, as PAM
  * and BSD auth ask it: "Password:", "Password for alice@host:", and
  * OpenSSH's "(alice@host) Password:". Strict on purpose. A question taken

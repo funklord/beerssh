@@ -1,4 +1,5 @@
 #include "ssh/ssh_session_libssh.h"
+#include "ssh/key_material.h"
 
 #include "ssh/jump_tunnel.h"
 #ifndef _WIN32
@@ -84,25 +85,27 @@ const int BSSH_TCP_KEEPALIVE_COUNT = 3;
 
 
 /*
- * Whether the user has a private key at all.
- *
- * libssh does not say WHY publickey_auto failed -- no key, wrong key, or a
- * key it could not decrypt all look the same from here. This is the
- * heuristic that distinguishes "ask for the passphrase" from "ask for the
- * password": if a default identity exists and unaided key auth failed, a
- * passphrase is the likely missing piece. Guessing wrong costs one
- * dismissable prompt, and never guessing costs every user with an
- * encrypted key and no agent.
+ * The key files that would be offered and cannot be read without a
+ * passphrase: the host's own, which the defaults do not have to include,
+ * and then those. Asked of the files. It was enough that a default one
+ * existed, so a locked key named for the host was never asked about, and
+ * an open one the server had just refused was.
  */
-bool default_identity_exists() {
-	const QString home = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
-	const QStringList names = {QStringLiteral("id_ed25519"), QStringLiteral("id_ecdsa"),
-		                          QStringLiteral("id_rsa"), QStringLiteral("id_dsa")};
-
-	for (const QString &name : names) {
-		if (QFile::exists(home + QStringLiteral("/.ssh/") + name)) return true;
+QStringList locked_key_files(const QString &identity_file) {
+	QStringList paths;
+	if (!identity_file.isEmpty()) {
+		paths << identity_file;
+		if (paths.first().startsWith(QStringLiteral("~/")))
+			paths.first().replace(0, 1, QStandardPaths::writableLocation(QStandardPaths::HomeLocation));
 	}
-	return false;
+	for (const char *name : { "id_ed25519", "id_ecdsa", "id_rsa" })
+		paths << bssh_key_directory() + QLatin1Char('/') + QString::fromLatin1(name);
+	paths.removeDuplicates();
+
+	QStringList locked;
+	for (const QString &path : paths)
+		if (bssh_key_file_opens(path, QString()) == BSSH_KEY_NEEDS_PASSPHRASE) locked << path;
+	return locked;
 }
 
 QString known_hosts_path() {
@@ -294,6 +297,7 @@ signals:
 	void login_refused();
 	void banner_received(const QString &text);
 	void key_passphrase_required();
+	void key_passphrase_rejected();
 	void host_key_unknown(const QString &fingerprint);
 	void host_key_changed(const QString &fingerprint);
 	void host_key_revoked(const QString &fingerprint);
@@ -879,6 +883,14 @@ bool bssh_libssh_worker::set_option(int option, const void *value, const char *w
 	return false;
 }
 
+QString bssh_key_directory() {
+	const bssh_platform *platform = bssh_platform::instance();
+	const QString dir = platform ? platform->openssh_directory() : QString();
+	return dir.isEmpty() ? QStandardPaths::writableLocation(QStandardPaths::HomeLocation)
+	                               + QStringLiteral("/.ssh")
+	                     : dir;
+}
+
 bssh_auth_outcome_t bssh_auth_outcome(int auth_result) {
 	/* An int rather than the enum, for the reason bssh_host_key_verdict
 	 * gives: a value libssh never defined must not be cast into it. */
@@ -966,6 +978,26 @@ bool bssh_libssh_worker::verify_host_key() {
 void bssh_libssh_worker::do_key_passphrase(const QString &passphrase) {
 	if (!m_session) return;
 
+	/* Declined: what else the server takes is asked instead. */
+	if (passphrase.isEmpty()) {
+		ask_next();
+		return;
+	}
+
+	/*
+	 * Tried on the files before the server hears of it: libssh does not
+	 * say whether the passphrase or the key was wrong, and a mistyped one
+	 * went on to a password prompt, or to no prompt at all where only keys
+	 * get in.
+	 */
+	bool opens = false;
+	for (const QString &path : locked_key_files(m_identity_file))
+		if (bssh_key_file_opens(path, passphrase) == BSSH_KEY_READ) opens = true;
+	if (!opens) {
+		emit key_passphrase_rejected();
+		return;
+	}
+
 	const QByteArray passphrase_utf8 = passphrase.toUtf8();
 	const bssh_auth_outcome_t outcome = bssh_auth_outcome(
 	        ssh_userauth_publickey_auto(m_session, nullptr, passphrase_utf8.constData()));
@@ -981,11 +1013,7 @@ void bssh_libssh_worker::do_key_passphrase(const QString &passphrase) {
 		return;
 	}
 
-	/*
-	 * Wrong passphrase, or a key the server does not accept -- libssh
-	 * does not distinguish, so the honest next step is the password path
-	 * rather than a second guess at the passphrase.
-	 */
+	/* The key is open and the server does not accept it, or wants more. */
 	ask_next();
 }
 
@@ -1157,7 +1185,8 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 	long timeout_s = BSSH_SSH_TIMEOUT_S;
 	ssh_options_set(m_session, SSH_OPTIONS_TIMEOUT, &timeout_s);
 
-	if (!set_option(SSH_OPTIONS_HOST, host_utf8.constData(), "the host") ||
+	if (!set_option(SSH_OPTIONS_SSH_DIR, bssh_key_directory().toUtf8().constData(), "the key directory") ||
+	     !set_option(SSH_OPTIONS_HOST, host_utf8.constData(), "the host") ||
 	     !set_option(SSH_OPTIONS_PORT, &port_value, "the port") ||
 	     !set_option(SSH_OPTIONS_USER, user_utf8.constData(), "the user")) {
 		return;
@@ -1377,15 +1406,15 @@ void bssh_libssh_worker::try_keys() {
 	}
 
 	/*
-	 * A key on disk that did not work unaided is most likely encrypted
-	 * with no agent loaded. Offer to unlock it before falling back to a
+	 * A key on disk that is locked, with no agent holding it, was not
+	 * offered. Offer to unlock it before falling back to a
 	 * password -- which for a server that only accepts keys is not a
 	 * fallback at all, just a prompt that cannot succeed. Not where the
 	 * server takes no key: unlocking one is then the prompt that cannot.
 	 */
 	const int methods = ssh_userauth_list(m_session, nullptr);
 	const bool takes_keys = methods == 0 || (methods & SSH_AUTH_METHOD_PUBLICKEY);
-	if (takes_keys && default_identity_exists()) {
+	if (takes_keys && !locked_key_files(m_identity_file).isEmpty()) {
 		emit key_passphrase_required();
 		return;
 	}
@@ -3155,6 +3184,8 @@ bssh_ssh_session_libssh::bssh_ssh_session_libssh(QObject *parent)
 	         this, &bssh_ssh_session::banner_received);
 	connect(m_worker, &bssh_libssh_worker::key_passphrase_required,
 	         this, &bssh_ssh_session::key_passphrase_required);
+	connect(m_worker, &bssh_libssh_worker::key_passphrase_rejected,
+	         this, &bssh_ssh_session::key_passphrase_rejected);
 	connect(m_worker, &bssh_libssh_worker::host_key_unknown,
 	         this, &bssh_ssh_session::host_key_unknown);
 	connect(m_worker, &bssh_libssh_worker::host_key_revoked,
