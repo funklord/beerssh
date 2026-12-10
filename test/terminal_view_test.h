@@ -119,6 +119,7 @@ private slots:
 	void the_file_panel_is_widened_by_its_grip();
 	void the_file_panel_on_touch_covers_the_terminal_without_resizing_it();
 	void the_file_panels_menu_has_a_fingers_height_a_row();
+	void a_file_is_asked_about_by_the_name_it_has();
 	void the_terminal_reads_itself_to_assistive_technology();
 	void every_control_announces_a_name();
 	void the_contrast_floor_can_be_turned_off();

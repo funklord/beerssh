@@ -1369,6 +1369,7 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	keep_the_minimum_to_the_shown_page();
 
 	m_status_label->setObjectName(QStringLiteral("status_line"));
+	m_status_label->setTextFormat(Qt::PlainText);   /* errors quote the server */
 	m_status_label->setContentsMargins(6, 3, 6, 3);
 
 	/*
@@ -3376,6 +3377,7 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		QMessageBox box(this);
 		box.setIcon(QMessageBox::Question);
 		box.setWindowTitle(QStringLiteral("Unknown host key"));
+		box.setTextFormat(Qt::PlainText);
 		box.setText(QStringLiteral("The host %1 is not in BeerSSH's known-hosts store.")
 		                    .arg(session->profile().target()));
 		box.setInformativeText(QStringLiteral(
@@ -3412,6 +3414,7 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		QMessageBox box(this);
 		box.setIcon(QMessageBox::Warning);
 		box.setWindowTitle(QStringLiteral("HOST KEY CHANGED"));
+		box.setTextFormat(Qt::PlainText);
 		box.setText(QStringLiteral("The key for %1 is NOT the one recorded.")
 		                    .arg(session->profile().target()));
 		box.setInformativeText(QStringLiteral(
@@ -3445,6 +3448,7 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		QMessageBox box(this);
 		box.setIcon(QMessageBox::Critical);
 		box.setWindowTitle(QStringLiteral("HOST KEY REVOKED"));
+		box.setTextFormat(Qt::PlainText);
 		box.setText(QStringLiteral("The key for %1 has been revoked.")
 		                    .arg(session->profile().target()));
 		box.setInformativeText(QStringLiteral(
@@ -7399,6 +7403,7 @@ void bssh_main_window::act_on_terminal_menu(QMenu *menu, const QAction *chosen,
 	if (chosen == details && m_current) {
 		QMessageBox box(this);
 		box.setWindowTitle(QStringLiteral("Connection Details"));
+		box.setTextFormat(Qt::PlainText);
 		box.setText(m_current->profile().target());
 		box.setInformativeText(m_current->details(QDateTime::currentDateTimeUtc()));
 		box.exec();
@@ -7927,7 +7932,7 @@ void bssh_main_window::elide_status() {
 	m_status_label->setText(room > 0
 	                                ? metrics.elidedText(m_status_text, Qt::ElideRight, room)
 	                                : m_status_text);
-	m_status_label->setToolTip(m_status_text);
+	m_status_label->setToolTip(bssh_plain_tooltip(m_status_text));
 	m_status_label->setAccessibleName(m_status_text);
 }
 

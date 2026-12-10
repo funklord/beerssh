@@ -36,6 +36,7 @@
 #include "platform/fuse_shelf.h"
 #include "platform/platform.h"
 #include "ui/remote_drag.h"
+#include "model/server_words.h"
 #include "ui/touch_metrics.h"
 
 #include <QFileInfo>
@@ -178,7 +179,10 @@ bssh_file_panel::bssh_file_panel(bssh_session *session, QWidget *parent)
 	 * over its progress, and a copy up and one back can be watched and
 	 * stopped apart.
 	 */
+	/* Names are the remote's, here and on the tiles: shown as they are
+	 * spelled, where a label would draw one with a tag in it as HTML. */
 	m_status = new QLabel(this);
+	m_status->setTextFormat(Qt::PlainText);
 	m_status->setWordWrap(true);
 	column->addWidget(m_status);
 	/* The transfer tiles, one per copy either way, newest last. */
@@ -329,6 +333,7 @@ bssh_file_panel::tile_t &bssh_file_panel::tile_for(int id) {
 	stack->setSpacing(1);
 	QHBoxLayout *top = new QHBoxLayout;
 	tile.label = new QLabel(tile.frame);
+	tile.label->setTextFormat(Qt::PlainText);
 	tile.label->setObjectName(QStringLiteral("transfer-label"));
 	tile.label->setMinimumWidth(1);
 	top->addWidget(tile.label, 1);
@@ -349,6 +354,7 @@ bssh_file_panel::tile_t &bssh_file_panel::tile_for(int id) {
 	tile.bar->setMaximumHeight(fontMetrics().height() / 2 + 2);
 	stack->addWidget(tile.bar);
 	tile.status = new QLabel(tile.frame);
+	tile.status->setTextFormat(Qt::PlainText);
 	tile.status->setObjectName(QStringLiteral("transfer-status"));
 	stack->addWidget(tile.status);
 	m_tile_column->addWidget(tile.frame);
@@ -395,7 +401,7 @@ void bssh_file_panel::transfer_changed(int id) {
 		tile_t &tile = tile_for(id);
 		tile.destination = transfer.destination;
 		tile.label->setText(transfer_label(transfer));
-		tile.label->setToolTip(transfer.paths.join(QLatin1Char('\n')));
+		tile.label->setToolTip(bssh_plain_tooltip(transfer.paths.join(QLatin1Char('\n'))));
 		show_tile_state(tile, transfer.state);
 		if (transfer.state == bssh_session::TRANSFER_RUNNING && tile.status->text() == tr("Waiting its turn"))
 			tile.status->setText(tr("Starting"));
@@ -708,7 +714,15 @@ void bssh_file_panel::show_menu(const QPoint &at) {
 		        ? tr("Remove %1 from the host? A folder goes with everything in it.").arg(names.first())
 		        : tr("Remove these %n items from the host? A folder goes with everything in it.", nullptr,
 		             int(names.size()));
-		if (QMessageBox::question(this, tr("Remove"), question) == QMessageBox::Yes) remove_entries(names);
+		/*
+		 * Not QMessageBox::question(), whose text is drawn as HTML when it
+		 * looks like it: a file called "<i>junk" was asked about as "junk",
+		 * which may be there too.
+		 */
+		QMessageBox box(QMessageBox::Question, tr("Remove"), question,
+		                QMessageBox::Yes | QMessageBox::No, this);
+		box.setTextFormat(Qt::PlainText);
+		if (box.exec() == QMessageBox::Yes) remove_entries(names);
 	}
 	else if (chosen == folder) {
 		bool ok = false;

@@ -33,3 +33,19 @@ file = "src/term/emulator.h"
 find = "\tif (max_chars <= 0 || uri.size() <= max_chars) return uri;"
 replace = "\tif (true) return uri;"
 expect = "an_enormous_link_is_dropped_whole_and_shown_short"
+
+# A remote's file name drawn as HTML: the removal question named another
+# file than the one it would remove (2026-12-10).
+[[sabotage]]
+name = "the removal question draws a file's name as HTML"
+file = "src/ui/file_panel.cpp"
+find = "\t\tbox.setTextFormat(Qt::PlainText);\n"
+replace = ""
+expect = "a_file_is_asked_about_by_the_name_it_has"
+
+[[sabotage]]
+name = "a remote's name is a tooltip's HTML"
+file = "src/model/server_words.cpp"
+find = "\treturn Qt::mightBeRichText(text) ? Qt::convertFromPlainText(text) : text;\n"
+replace = "\treturn text;\n"
+expect = "a_file_is_asked_about_by_the_name_it_has"

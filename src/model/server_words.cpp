@@ -1,5 +1,7 @@
 #include "model/server_words.h"
 
+#include <QTextDocument>
+
 QString bssh_server_words(const QString &text, int limit) {
 	QString words;
 	for (const QChar c : text) {
@@ -13,4 +15,8 @@ QString bssh_server_words(const QString &text, int limit) {
 		else words += c;
 	}
 	return words.trimmed();
+}
+
+QString bssh_plain_tooltip(const QString &text) {
+	return Qt::mightBeRichText(text) ? Qt::convertFromPlainText(text) : text;
 }

@@ -14788,6 +14788,16 @@ BSD preset. What was decided, and why:
 - **A server that takes only keys says so**, instead of a password prompt
   that could not succeed, and is not dialled again by itself.
 
+**A remote's words are shown as spelled [FIXED 2026-12-10].** A Qt label,
+message box or tooltip draws text that looks like HTML as HTML, and file
+names are the host's: a file called `<i>junk` was asked about for removal as
+"junk", which may be there too. The file panel's labels and its question,
+the status line, which quotes the server's errors, and the host key boxes,
+whose target a link can have written, say plain text; a tooltip cannot be
+told, so `bssh_plain_tooltip` spells it. **Anything new that shows a remote's
+text says `Qt::PlainText`**; the link question is safe only because its first
+line is ours, which is as far as Qt looks.
+
 **The server's banner is shown [BUILT 2026-12-10].** libssh kept what a
 server says before the login (SSH_MSG_USERAUTH_BANNER) and nothing read
 it: a legal notice nobody saw, and Tailscale's SSH, which answers "none"
