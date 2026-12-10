@@ -24,6 +24,7 @@
 #include "platform/secret_store.h"
 #include "ssh/key_material.h"
 #include "ui/key_page.h"
+#include "ui/main_window.h"
 #include "platform/platform.h"
 #include "ui/password_prompt.h"
 #include "ui/touch_metrics.h"
@@ -478,4 +479,75 @@ void key_ring_test::the_page_adds_a_key_over_a_connection_there_is() {
 	QVERIFY(said->text().startsWith(QStringLiteral("Adding")));
 	fake->simulate_connection_lost();
 	QVERIFY2(said->text().contains(QStringLiteral("went before")), qPrintable(said->text()));
+}
+
+/*
+ * A host set to ask for a fingerprint before its saved password was let
+ * in by a key without one, which is the same door.
+ */
+void key_ring_test::a_key_waits_for_the_fingerprint_its_host_asks_for() {
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	const auto tidy = qScopeGuard([] {
+		bssh_ssh_session::set_factory(nullptr);
+		bssh_platform::force_biometric(-1);
+		bssh_platform::force_biometric_answer(false);
+		bssh_session_registry *shared = bssh_session_registry::shared();
+		while (shared->count() > 0) shared->close(shared->at(0));
+	});
+
+	QString why;
+	const QByteArray key = bssh_make_private_key();
+	QVERIFY(bssh_ring_add(QStringLiteral("phone"), key, &why));
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("db.example");
+	profile.user = QStringLiteral("alice");
+	profile.require_biometric = true;
+
+	/* A device with no reader cannot ask, so the key is used: the setting
+	 * must not shut somebody out of their own host. */
+	bssh_platform::force_biometric(0);
+	{
+		bssh_main_window window(profile);
+		window.show();
+		QCoreApplication::processEvents();
+		QVERIFY(fake);
+		QCOMPARE(fake->offered_keys(), QList<QByteArray>({ key }));
+	}
+
+	/* Refused: connected, without the key. */
+	bssh_platform::force_biometric(1);
+	fake = nullptr;
+	{
+		bssh_main_window window(profile);
+		window.show();
+		QCoreApplication::processEvents();
+		QVERIFY2(fake, "a refused fingerprint left the host unopened");
+		QCOMPARE(fake->offered_keys(), QList<QByteArray>());
+	}
+
+	/* Given: the key, and again for a reconnect with nobody there. */
+	bssh_platform::force_biometric_answer(true);
+	fake = nullptr;
+	bssh_main_window window(profile);
+	window.show();
+	QCoreApplication::processEvents();
+	QVERIFY(fake);
+	QCOMPARE(fake->offered_keys(), QList<QByteArray>({ key }));
+	bssh_platform::force_biometric_answer(false);
+	fake->simulate_key_auth_success();
+	fake->simulate_connection_lost();
+	bssh_fake_ssh_session *first = fake;
+	bssh_session_registry *shared = bssh_session_registry::shared();
+	shared->at(shared->count() - 1)->reconnect();
+	QVERIFY(fake != first);
+	QCOMPARE(fake->offered_keys(), QList<QByteArray>({ key }));
+
+	/* And a connection made by some road that did not ask offers none. */
+	bssh_session unasked(profile);
+	unasked.connect_to_host();
+	QCOMPARE(fake->offered_keys(), QList<QByteArray>());
 }

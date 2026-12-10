@@ -1638,7 +1638,25 @@ void bssh_main_window::connect_session(bssh_session *session) {
 	const bssh_profile_t profile = session->profile();
 	const QPointer<bssh_session> alive(session);
 	if (!profile.local && !bssh_ring_name_in(profile.identity_file).isEmpty()) unlock_secret_store();
-	if (alive) alive->connect_to_host();
+	if (!alive) return;
+
+	/*
+	 * A host that asks for a fingerprint before its saved password asks
+	 * before a key too: either one is what lets in whoever holds the
+	 * phone. Refused, it connects without the keys, and the password is
+	 * asked for -- the account is not what is being guarded.
+	 */
+	if (alive->keys_want_a_fingerprint()) {
+		bssh_platform::instance()->authenticate(
+		        QStringLiteral("Use your SSH key for %1").arg(profile.target()),
+		        [alive](bool ok) {
+			if (!alive) return;
+			alive->set_fingerprint_given(ok);
+			alive->connect_to_host();
+		});
+		return;
+	}
+	alive->connect_to_host();
 }
 
 void bssh_main_window::on_add_host() {

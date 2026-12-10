@@ -243,10 +243,15 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	m_biometric = nullptr;
 	if (bssh_platform::instance() && bssh_platform::instance()->has_biometric()) {
 		m_biometric = new QCheckBox(
-		        QStringLiteral("Ask for a fingerprint before using the saved password"),
-		        this);
+		        QStringLiteral("Ask for a fingerprint first"), this);
 		m_biometric->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 		body->addWidget(m_biometric);
+
+		/* What it guards goes under it, where it can wrap: a checkbox
+		 * does not, and the whole sentence was wider than a phone. */
+		body->addWidget(bssh_wrapped_note(
+		        QStringLiteral("Before the saved password or one of BeerSSH's own keys is used."),
+		        this));
 	}
 
 	/* A phone is where a connection drops, so this is where it matters most. */

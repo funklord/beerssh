@@ -25,6 +25,7 @@
 #include "term/term_features.h"
 #include "model/preset.h"
 #include "model/app_settings.h"
+#include "platform/platform.h"
 #include "platform/secret_store.h"
 #ifdef BSSH_FUZZNET
 #include "ssh/fuzznet_session.h"
@@ -652,8 +653,21 @@ void bssh_session::offer_keys() {
 	m_key_problem.clear();
 	const QString &identity = m_profile.identity_file;
 	m_transport->set_identity_file(bssh_ring_name_in(identity).isEmpty() ? identity : QString());
+	if (!m_fingerprint_given && keys_want_a_fingerprint()) {
+		m_key_problem = QStringLiteral("this host's keys wait for a fingerprint");
+		m_transport->set_offered_keys({});
+		return;
+	}
 	m_transport->set_offered_keys(m_profile.local ? QList<QByteArray>()
 	                                              : bssh_ring_offer(identity, &m_key_problem));
+}
+
+bool bssh_session::keys_want_a_fingerprint() const {
+	const bssh_platform *platform = bssh_platform::instance();
+	const QString &identity = m_profile.identity_file;
+	return m_profile.require_biometric && !m_profile.local && platform && platform->has_biometric()
+	       && (identity.isEmpty() || !bssh_ring_name_in(identity).isEmpty())
+	       && !bssh_ring_keys().isEmpty();
 }
 
 bool bssh_session::wants_resume() const {

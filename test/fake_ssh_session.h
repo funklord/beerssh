@@ -182,6 +182,8 @@ public:
 
 	void set_identity_file(const QString &path) override { m_identity_file = path; }
 	void set_proxy_jump(const QString &spec) override { m_proxy_jump = spec; }
+	void set_offered_keys(const QList<QByteArray> &keys) override { m_offered_keys = keys; }
+	QList<QByteArray> offered_keys() const { return m_offered_keys; }
 	QString identity_file() const { return m_identity_file; }
 	QString proxy_jump() const { return m_proxy_jump; }
 	void accept_host_key() override { m_host_key_accepted = true; }
@@ -197,6 +199,7 @@ public:
 
 private:
 	QList<QStringList> m_answers;
+	QList<QByteArray> m_offered_keys;
 	QString m_identity_file;
 	QString m_proxy_jump;
 	QList<QByteArray> m_script;

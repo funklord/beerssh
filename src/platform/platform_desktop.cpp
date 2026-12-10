@@ -463,7 +463,7 @@ public:
 		/* Never reached while has_biometric() is false, and false rather
 		 * than true so that a caller which forgets to check fails
 		 * CLOSED -- it withholds a password rather than releasing one. */
-		if (done) done(false);
+		if (done) done(forced_biometric_answer());
 	}
 
 	bool platform_is_touch_primary() const override {

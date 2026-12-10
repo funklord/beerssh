@@ -130,6 +130,10 @@ public:
 	 * whole decision path is unreachable on a desktop otherwise. */
 	static void force_biometric(int available);
 
+	/* What a forced prompt answers; no, until a test says otherwise. */
+	static void force_biometric_answer(bool given);
+	static bool forced_biometric_answer();
+
 	/*
 	 * Whether a window put out of sight can be brought back (sec 5.5):
 	 * the tray icon on a desktop, the launcher on Android. False on a

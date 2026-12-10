@@ -2510,6 +2510,15 @@ void layout_test::every_touch_surface_fits_a_phone()
 		check_fits(QStringLiteral("host editor"), &editor);
 	}
 	{
+		/* With the fingerprint box, which only a device with a reader
+		 * has and no run of this had ever measured. */
+		bssh_platform::force_biometric(1);
+		const auto back = qScopeGuard([] { bssh_platform::force_biometric(-1); });
+		bssh_host_editor editor(&store);
+		editor.set_profile(profile);
+		check_fits(QStringLiteral("host editor with a fingerprint reader"), &editor);
+	}
+	{
 		bssh_preset_editor editor(&store, bssh_preset_editor::TOUCH);
 		check_fits(QStringLiteral("preset editor"), &editor);
 	}

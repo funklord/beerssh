@@ -186,6 +186,16 @@ void bssh_platform::force_biometric(int available) {
 	bssh_forced_biometric = available;
 }
 
+static bool bssh_forced_biometric_answer = false;
+
+void bssh_platform::force_biometric_answer(bool given) {
+	bssh_forced_biometric_answer = given;
+}
+
+bool bssh_platform::forced_biometric_answer() {
+	return bssh_forced_biometric_answer;
+}
+
 /* -1 until something says otherwise, exactly as above. */
 static int bssh_forced_way_back = -1;
 

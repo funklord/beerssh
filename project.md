@@ -14851,6 +14851,14 @@ public half and deletes it.
   may not need; a server then refusing every key says that BeerSSH's own
   were locked.
 - A jump host is offered the same keys, so one works from a phone.
+- **A host that asks for a fingerprint asks before a key too [2026-12-10].**
+  The setting said "before using the saved password", and a key held beside
+  it walked past: whoever holds an unlocked phone got in. The keys are
+  withheld by the session until the window says the finger was given, so a
+  road to a connection that forgets to ask offers none; given, it holds for
+  the tab's life, as an accepted password does. Refused, the connection goes
+  on without the keys. A device with no reader uses them, as it does the
+  password.
 - **Add to Server puts the public half in place [BUILT 2026-12-10]**, over
   a connection that is up, as ssh-copy-id does (`model/key_install.h`): the
   page lists the hosts connected over SSH, and the key's line goes into

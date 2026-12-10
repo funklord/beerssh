@@ -36,6 +36,8 @@ private slots:
 	void a_server_that_cannot_take_a_key_says_so();
 	void the_page_adds_a_key_over_a_connection_there_is();
 
+	void a_key_waits_for_the_fingerprint_its_host_asks_for();
+
 private:
 	std::unique_ptr<QTemporaryDir> m_dir;
 };

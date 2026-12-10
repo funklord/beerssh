@@ -154,6 +154,16 @@ public:
 	/* The server's own questions answered, one per prompt of needs_answers. */
 	void supply_answers(const QStringList &answers);
 
+	/*
+	 * Whether this host's keys of BeerSSH's own wait for a fingerprint: it
+	 * asks for one (sec 11), the device can, and there is a key to use.
+	 * Withheld until the answer is given here, so a road to a connection
+	 * that forgets to ask offers none. Given once it holds for the tab's
+	 * life, as an accepted password does, for reconnects nobody watches.
+	 */
+	bool keys_want_a_fingerprint() const;
+	void set_fingerprint_given(bool given) { m_fingerprint_given = given; }
+
 	/* Trust the host key that is being asked about, and carry on. */
 	void accept_host_key();
 
@@ -563,6 +573,7 @@ private:
 
 	/* Why a key of BeerSSH's own could not be offered; see bssh_ring_offer. */
 	QString m_key_problem;
+	bool m_fingerprint_given = false;
 	void offer_keys();
 	QByteArray refused_key(const QString &password) const;
 	bool m_user_disconnected;
