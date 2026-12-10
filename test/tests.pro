@@ -419,3 +419,11 @@ win32 {
     SOURCES += ../src/ssh/conpty_session.cpp conpty_test.cpp
     HEADERS += conpty_test.h
 }
+
+# Headers are looked for along INCLUDEPATH as the compiler does. Without
+# this qmake tries each entry one level too high first, so with a sibling
+# project checked out beside this tree its headers were the ones watched
+# and not the vendored copy's (reported by claude-guidelines, 2026-12-10).
+# Last, after every INCLUDEPATH.
+CONFIG -= depend_includepath
+DEPENDPATH += $$INCLUDEPATH
