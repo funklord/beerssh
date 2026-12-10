@@ -2,6 +2,7 @@
 
 #include "model/key_install.h"
 #include "model/key_ring.h"
+#include "model/server_words.h"
 #include "model/piece_map.h"
 
 #include "session/session_client.h"
@@ -443,6 +444,8 @@ void bssh_session::wire_transport() {
 		m_answers_refused = true;
 	});
 
+	connect(m_transport, &bssh_ssh_session::banner_received, this, &bssh_session::show_banner);
+
 	connect(m_transport, &bssh_ssh_session::login_refused, this, [this] {
 		m_login_refused = true;
 	});
@@ -616,6 +619,22 @@ void bssh_session::wire_transport() {
 		emit state_changed();
 	});
 
+}
+
+/* A notice of a screenful or so; what is longer is cut, not refused. */
+static const int BSSH_NOTICE_LIMIT = 4000;
+
+void bssh_session::show_banner(const QString &text) {
+	const QString words = bssh_server_words(text, BSSH_NOTICE_LIMIT);
+	if (words.isEmpty() || words == m_notice) return;
+	m_notice = words;
+
+	if (m_resume_client && m_resume_client->next) {
+		emit server_said(words);
+		return;
+	}
+	QString lines = words;
+	m_emulator->feed(lines.replace(QLatin1Char('\n'), QLatin1String("\r\n")).toUtf8() + "\r\n");
 }
 
 /*

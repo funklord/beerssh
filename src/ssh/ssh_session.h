@@ -428,6 +428,13 @@ signals:
 	void answers_rejected();
 
 	/*
+	 * What the server says before anybody is in (SSH_MSG_USERAUTH_BANNER):
+	 * a legal notice, or where to go to approve this login. Its text as it
+	 * came; whoever shows it makes it fit to show.
+	 */
+	void banner_received(const QString &text);
+
+	/*
 	 * No way in that anything here could offer, such as a server taking
 	 * only keys when none of ours is one it knows. Followed by failed()
 	 * with the words for it; said apart from it because dialling again

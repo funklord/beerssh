@@ -25,21 +25,6 @@
 #include "softkeys/keyboard.h"
 #include "softkeys/keyboard_switch.h"
 
-QString bssh_server_words(const QString &text, int limit) {
-	QString words;
-	for (const QChar c : text) {
-		if (words.size() >= limit) {
-			words += QStringLiteral("...");
-			break;
-		}
-		if (c == QLatin1Char('\n')) words += c;
-		else if (c == QLatin1Char('\t')) words += QLatin1Char(' ');
-		else if (c.category() == QChar::Other_Control || c.category() == QChar::Other_Format) continue;
-		else words += c;
-	}
-	return words.trimmed();
-}
-
 bssh_password_prompt::bssh_password_prompt(const QString &target, bool allow_remember,
                                             QWidget *parent)
     : QDialog(parent),

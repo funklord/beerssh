@@ -19,7 +19,7 @@ expect = "a_servers_question_is_asked_in_its_own_words"
 
 [[sabotage]]
 name = "a server's control characters reach the prompt"
-file = "src/ui/password_prompt.cpp"
+file = "src/model/server_words.cpp"
 find = "\t\telse if (c.category() == QChar::Other_Control || c.category() == QChar::Other_Format) continue;\n"
 replace = ""
 expect = "a_servers_question_is_asked_in_its_own_words"

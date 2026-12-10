@@ -37,7 +37,7 @@ docker run -d --name "$name" --network host -e PORT="$port" debian:trixie-slim s
 	chmod 400 /home/alice/.google_authenticator
 	sed -i "/^@include common-auth/a auth required pam_google_authenticator.so" /etc/pam.d/sshd
 	printf "%s\n" "KbdInteractiveAuthentication yes" "PasswordAuthentication no" "UsePAM yes" \
-	       "ListenAddress 127.0.0.1" "Port $PORT" \
+	       "ListenAddress 127.0.0.1" "Port $PORT" "Banner /etc/issue.net" \
 	       > /etc/ssh/sshd_config.d/login.conf
 	mkdir -p /run/sshd
 	touch /tmp/ready

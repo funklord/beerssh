@@ -31,13 +31,6 @@ class sk_keyboard_switch;
  * So the destination goes on its own wrapped line and the field below it,
  * and a test can now ask this to fit.
  */
-/*
- * A server's words made fit to show: no control or direction-changing
- * characters, line breaks kept, and no longer than `limit`. They arrive
- * before anybody has logged in, from whatever answered the connection.
- */
-QString bssh_server_words(const QString &text, int limit);
-
 class bssh_password_prompt : public QDialog {
 	Q_OBJECT
 

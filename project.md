@@ -14788,6 +14788,21 @@ BSD preset. What was decided, and why:
 - **A server that takes only keys says so**, instead of a password prompt
   that could not succeed, and is not dialled again by itself.
 
+**The server's banner is shown [BUILT 2026-12-10].** libssh kept what a
+server says before the login (SSH_MSG_USERAUTH_BANNER) and nothing read
+it: a legal notice nobody saw, and Tailscale's SSH, which answers "none"
+with a banner naming a page to approve the login on and then waits for
+somebody to, looked like a hang. It is in the terminal above the shell, as
+ssh(1) prints it, so a link in it can be opened like any other. Passed on
+while the answer is still out, which is why "none" polls as the questions
+do, with ten minutes' patience once something was said and half a minute
+before. Letters only, since it comes before anybody has logged in; once,
+so that reconnects over a bad link do not fill the history with it; and
+over the pane instead where the screen is a kept shell's (sec 5.6), which
+a line of ours would put out of step for good. Not tried against
+Tailscale itself: `login_test` scripts the exchange, and `make
+check-login` has OpenSSH's. `tool/sabotage/login-banner.toml`.
+
 **Keys of BeerSSH's own [BUILT 2026-12-10].** Public-key login is a v1
 goal on both platforms and no phone could use it: nothing made a key there
 or got one in, and the host page's "Key file" was a path to type, in a

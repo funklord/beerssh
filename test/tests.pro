@@ -162,6 +162,7 @@ SOURCES += \
     ../src/model/profile_store.cpp \
     ../src/model/store_lock.cpp \
     ../src/model/key_ring.cpp \
+    ../src/model/server_words.cpp \
     ../src/model/key_install.cpp \
     ../src/ssh/key_material.cpp \
     ../src/ui/key_page.cpp \
@@ -309,6 +310,7 @@ HEADERS += \
     ../src/model/profile_store.h \
     ../src/model/store_lock.h \
     ../src/model/key_ring.h \
+    ../src/model/server_words.h \
     ../src/model/key_install.h \
     ../src/ssh/key_material.h \
     ../src/ui/key_page.h \

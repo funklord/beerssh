@@ -292,6 +292,7 @@ signals:
 	void questions_asked(const QString &note, const QStringList &prompts, const QList<bool> &echo);
 	void answers_rejected();
 	void login_refused();
+	void banner_received(const QString &text);
 	void key_passphrase_required();
 	void host_key_unknown(const QString &fingerprint);
 	void host_key_changed(const QString &fingerprint);
@@ -309,6 +310,14 @@ private:
 	QStringList known_hosts_files() const;
 	QString server_fingerprint() const;
 	void authenticate();
+	void ask_for_methods();
+	void try_keys();
+
+	/* CONNECTED, with anything the server said on the way out first. */
+	void let_in();
+	void take_banner();
+	QString m_banner;          /* the last one passed on */
+	QElapsedTimer m_asked_methods;
 
 	/*
 	 * Keyboard-interactive (sec 11). ask_next() picks the method a person
@@ -528,6 +537,7 @@ QString bssh_libssh_worker::session_error() const {
 }
 
 void bssh_libssh_worker::fail(const QString &reason) {
+	take_banner();
 	teardown();
 	emit state_changed(bssh_ssh_session::FAILED);
 	emit failed(reason);
@@ -551,6 +561,7 @@ void bssh_libssh_worker::teardown() {
 	m_password_by_question = false;
 	m_questions_useless = false;
 	m_password_ready.clear();
+	m_banner.clear();
 
 	/* Nothing to flush into a channel that is going. */
 	m_pending.clear();
@@ -960,7 +971,7 @@ void bssh_libssh_worker::do_key_passphrase(const QString &passphrase) {
 	        ssh_userauth_publickey_auto(m_session, nullptr, passphrase_utf8.constData()));
 
 	if (outcome == BSSH_AUTH_ACCEPTED) {
-		emit state_changed(bssh_ssh_session::CONNECTED);
+		let_in();
 		return;
 	}
 
@@ -1232,6 +1243,25 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 	authenticate();
 }
 
+/*
+ * A banner the server has sent since the last one. libssh keeps only the
+ * latest, so it is looked for at every step of a login.
+ */
+void bssh_libssh_worker::take_banner() {
+	char *text = m_session ? ssh_get_issue_banner(m_session) : nullptr;
+	if (!text) return;
+	const QString said = QString::fromUtf8(text);
+	ssh_string_free_char(text);
+	if (said.isEmpty() || said == m_banner) return;
+	m_banner = said;
+	emit banner_received(said);
+}
+
+void bssh_libssh_worker::let_in() {
+	take_banner();
+	emit state_changed(bssh_ssh_session::CONNECTED);
+}
+
 void bssh_libssh_worker::authenticate() {
 	if (!m_session) return;
 
@@ -1243,9 +1273,49 @@ void bssh_libssh_worker::authenticate() {
 	 * person for. OpenSSH does not count a "none" that comes first as a
 	 * failure. A server that lets it in wants no credential at all.
 	 */
-	switch (bssh_auth_outcome(ssh_userauth_none(m_session, nullptr))) {
+	m_asked_methods.start();
+	ask_for_methods();
+}
+
+/* How often an answer still out is looked for: nobody sees 50 ms after
+ * typing a code. */
+static const int BSSH_QUESTION_POLL_MS = 50;
+
+/* How long a server may take to answer "none": a link's time, or a
+ * person's once it has said what it is waiting for. */
+static const int BSSH_METHODS_PATIENCE_MS = 30 * 1000;
+static const int BSSH_APPROVAL_PATIENCE_MS = 10 * 60 * 1000;
+
+/*
+ * Not blocking, for the reason step_questions() gives: Tailscale's SSH
+ * server answers "none" with a banner naming a page to approve the login
+ * on, and then with nothing until somebody has. So the banner is passed on
+ * while the answer is still out, and a closing tab is not held up.
+ */
+void bssh_libssh_worker::ask_for_methods() {
+	if (!m_session) return;
+
+	ssh_set_blocking(m_session, 0);
+	const int rc = ssh_userauth_none(m_session, nullptr);
+	ssh_set_blocking(m_session, 1);
+	take_banner();
+
+	if (rc == SSH_AUTH_AGAIN) {
+		if (m_asked_methods.elapsed() > (m_banner.isEmpty() ? BSSH_METHODS_PATIENCE_MS
+		                                                    : BSSH_APPROVAL_PATIENCE_MS)) {
+			fail(QStringLiteral("the server did not answer the login"));
+			return;
+		}
+		const int turn = m_question_turn;
+		QTimer::singleShot(BSSH_QUESTION_POLL_MS, this, [this, turn] {
+			if (turn == m_question_turn) ask_for_methods();
+		});
+		return;
+	}
+
+	switch (bssh_auth_outcome(rc)) {
 	case BSSH_AUTH_ACCEPTED:
-		emit state_changed(bssh_ssh_session::CONNECTED);
+		let_in();
 		return;
 	case BSSH_AUTH_ERRORED:
 		fail(session_error());
@@ -1254,7 +1324,10 @@ void bssh_libssh_worker::authenticate() {
 	case BSSH_AUTH_NEEDS_MORE:
 		break;
 	}
+	try_keys();
+}
 
+void bssh_libssh_worker::try_keys() {
 	/*
 	 * Keys first, and this is the ordering every SSH client uses:
 	 * ssh_userauth_publickey_auto tries the agent and then the default
@@ -1278,7 +1351,7 @@ void bssh_libssh_worker::authenticate() {
 	if (key_outcome == BSSH_AUTH_REJECTED)
 		key_outcome = bssh_auth_outcome(ssh_userauth_publickey_auto(m_session, nullptr, nullptr));
 	if (key_outcome == BSSH_AUTH_ACCEPTED) {
-		emit state_changed(bssh_ssh_session::CONNECTED);
+		let_in();
 		return;
 	}
 
@@ -1330,6 +1403,7 @@ void bssh_libssh_worker::authenticate() {
  * choice to make.
  */
 void bssh_libssh_worker::ask_next() {
+	take_banner();
 	const int methods = ssh_userauth_list(m_session, nullptr);
 
 	if ((methods & SSH_AUTH_METHOD_INTERACTIVE) && !m_questions_useless) {
@@ -1358,9 +1432,6 @@ void bssh_libssh_worker::refuse_login() {
  * approved by a person, and the services give them a minute. */
 static const int BSSH_QUESTION_PATIENCE_MS = 120 * 1000;
 
-/* And how often to look for it: nobody sees 50 ms after typing a code. */
-static const int BSSH_QUESTION_POLL_MS = 50;
-
 /* Rounds with nothing to answer, one after another. Each is legal and a
  * server sending them for ever would hold this thread. */
 static const int BSSH_SILENT_ROUND_LIMIT = 16;
@@ -1386,6 +1457,7 @@ void bssh_libssh_worker::step_questions() {
 		ssh_set_blocking(m_session, 0);
 		const int rc = ssh_userauth_kbdint(m_session, nullptr, nullptr);
 		ssh_set_blocking(m_session, 1);
+		take_banner();
 
 		if (rc == SSH_AUTH_AGAIN) {
 			if (m_questions.since.elapsed() > BSSH_QUESTION_PATIENCE_MS) {
@@ -1402,7 +1474,7 @@ void bssh_libssh_worker::step_questions() {
 		if (rc != SSH_AUTH_INFO) {
 			switch (bssh_auth_outcome(rc)) {
 			case BSSH_AUTH_ACCEPTED:
-				emit state_changed(bssh_ssh_session::CONNECTED);
+				let_in();
 				return;
 			case BSSH_AUTH_NEEDS_MORE:
 				ask_next();
@@ -1571,7 +1643,7 @@ void bssh_libssh_worker::do_authenticate_password(const QString &password) {
 
 	switch (bssh_auth_outcome(rc)) {
 	case BSSH_AUTH_ACCEPTED:
-		emit state_changed(bssh_ssh_session::CONNECTED);
+		let_in();
 		return;
 
 	/*
@@ -3079,6 +3151,8 @@ bssh_ssh_session_libssh::bssh_ssh_session_libssh(QObject *parent)
 	         this, &bssh_ssh_session::answers_rejected);
 	connect(m_worker, &bssh_libssh_worker::login_refused,
 	         this, &bssh_ssh_session::login_refused);
+	connect(m_worker, &bssh_libssh_worker::banner_received,
+	         this, &bssh_ssh_session::banner_received);
 	connect(m_worker, &bssh_libssh_worker::key_passphrase_required,
 	         this, &bssh_ssh_session::key_passphrase_required);
 	connect(m_worker, &bssh_libssh_worker::host_key_unknown,

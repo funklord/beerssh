@@ -37,6 +37,9 @@ struct script_t {
 	int methods_after_password = 0;   /* not 0: the password is only half */
 	QByteArray key;                   /* a private key whose public half gets in */
 	int methods_after_key = 0;        /* not 0: the key is only half */
+	std::string banner;               /* sent before "none" is answered */
+	std::string second_banner;        /* and once it is approved */
+	int none_delay_ms = 0;
 	bool open_to_all = false;
 	int verdict_delay_ms = 0;
 };
@@ -135,6 +138,9 @@ private:
 	void answer(ssh_session session, ssh_message message, size_t &round, bool &right) {
 		switch (ssh_message_subtype(message)) {
 		case SSH_AUTH_METHOD_NONE:
+			say(session, m_script.banner);
+			wait(m_script.none_delay_ms);
+			say(session, m_script.second_banner);
 			if (m_script.open_to_all) ssh_message_auth_reply_success(message, 0);
 			else ssh_message_reply_default(message);
 			return;
@@ -189,10 +195,21 @@ private:
 			ask(message, m_script.rounds.at(round));
 			return;
 		}
-		for (int waited = 0; waited < m_script.verdict_delay_ms && !m_stop; waited += 20)
-			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		wait(m_script.verdict_delay_ms);
 		if (right) ssh_message_auth_reply_success(message, 0);
 		else ssh_message_reply_default(message);
+	}
+
+	void wait(int ms) {
+		for (int waited = 0; waited < ms && !m_stop; waited += 20)
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+	}
+
+	void say(ssh_session session, const std::string &words) {
+		if (words.empty()) return;
+		ssh_string text = ssh_string_from_char(words.c_str());
+		ssh_send_issue_banner(session, text);
+		ssh_string_free(text);
 	}
 
 	/* Offered first and signed for only if wanted, as a client does. */
@@ -240,6 +257,7 @@ struct client_t {
 	QSignalSpy answers_refused{ session.get(), &bssh_ssh_session::answers_rejected };
 	QSignalSpy login_refused{ session.get(), &bssh_ssh_session::login_refused };
 	QSignalSpy failed{ session.get(), &bssh_ssh_session::failed };
+	QSignalSpy banner{ session.get(), &bssh_ssh_session::banner_received };
 
 	explicit client_t(const scripted_server &server, const QList<QByteArray> &keys = {}) {
 		session->set_offered_keys(keys);
@@ -488,4 +506,41 @@ void login_test::a_key_can_be_half_of_it() {
 	QTRY_COMPARE_WITH_TIMEOUT(client.questions.count(), 1, 15000);
 	client.session->answer_questions({ QStringLiteral("123456") });
 	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+}
+
+/*
+ * Tailscale's SSH: "none" is answered by a banner with a page to approve
+ * the login on, and by nothing else until somebody has. A client that
+ * shows it afterwards has shown a hang.
+ */
+void login_test::a_banner_comes_while_the_server_waits() {
+	script_t script;
+	script.open_to_all = true;
+	script.banner = "# To authenticate, visit: https://login.example.com/a/1\n";
+	script.second_banner = "# Authentication checked.\n";
+	script.none_delay_ms = 3000;
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.banner.count(), 1, 15000);
+	QVERIFY2(!client.in(), "the banner came only with the answer");
+	QVERIFY(client.banner.first().first().toString().contains(QStringLiteral("login.example.com/a/1")));
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.banner.count(), 2);
+}
+
+void login_test::a_banner_comes_before_the_login_is_refused() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PUBLICKEY;
+	script.banner = "Authorised users only.\n";
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	int said_before = -1;
+	QObject::connect(client.session.get(), &bssh_ssh_session::failed, client.session.get(),
+	                 [&] { said_before = int(client.banner.count()); });
+	QTRY_COMPARE_WITH_TIMEOUT(client.failed.count(), 1, 15000);
+	QCOMPARE(said_before, 1);
 }

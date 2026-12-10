@@ -510,6 +510,14 @@ signals:
 	 * shown as typed. Nothing answered here is kept or stored.
 	 */
 	void needs_answers(const QString &note, const QStringList &prompts, const QList<bool> &echo);
+
+	/*
+	 * What the server said before the login, made fit to show, where the
+	 * terminal could not take it: the screen is a kept shell's (sec 5.6),
+	 * and a line of ours on it would be there for good. Everywhere else it
+	 * is in the terminal, above the shell, as ssh(1) prints it.
+	 */
+	void server_said(const QString &words);
 	void needs_key_passphrase();
 
 	/* A host key needs a person's answer -- see bssh_ssh_session. */
@@ -543,6 +551,11 @@ private:
 	bool m_password_refused = false;
 	bool m_answers_refused = false;
 	bool m_login_refused = false;
+
+	/* The server's last notice: the same one is not repeated by every
+	 * reconnect over a bad link. */
+	QString m_notice;
+	void show_banner(const QString &text);
 
 	/* Why a key of BeerSSH's own could not be offered; see bssh_ring_offer. */
 	QString m_key_problem;

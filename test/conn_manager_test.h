@@ -44,6 +44,9 @@ private slots:
 	/* The server's own questions, a one-time code say (sec 11). */
 	void refused_answers_blame_no_password_and_are_not_dialled_again();
 	void a_login_with_no_way_in_is_not_dialled_again();
+
+	/* What the server says before the login, as ssh(1) prints it. */
+	void a_servers_notice_is_in_the_terminal_once();
 	void a_search_cut_off_by_a_reconnect_is_answered();
 };
 

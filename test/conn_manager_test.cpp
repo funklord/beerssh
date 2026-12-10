@@ -6,6 +6,7 @@
 #include "fake_ssh_session.h"
 #include "model/conn_manager.h"
 #include "model/session.h"
+#include "term/emulator.h"
 
 static bssh_profile_t host(const QString &name) {
 	bssh_profile_t profile;
@@ -671,6 +672,35 @@ void conn_manager_test::a_login_with_no_way_in_is_not_dialled_again() {
 	fake->simulate_key_auth_success();
 	fake->simulate_connection_lost();
 	QCOMPARE(scheduled.count(), 1);
+}
+
+void conn_manager_test::a_servers_notice_is_in_the_terminal_once() {
+	const bssh_factory_reset_t factory_reset;
+	QList<bssh_fake_ssh_session *> fakes;
+	bssh_ssh_session::set_factory([&fakes](QObject *parent) -> bssh_ssh_session * {
+		fakes.append(new bssh_fake_ssh_session(parent));
+		return fakes.last();
+	});
+
+	bssh_session session(host(QStringLiteral("notified")));
+	const auto shown = [&session] { return session.emulator()->screen().to_text(); };
+	session.connect_to_host();
+
+	/* A title, a colour and a clear, from whoever answered: letters only. */
+	fakes.last()->simulate_banner(QStringLiteral("Authorised users only.\nVisit \x1b[2Jhttps://example.com/a\x07\n"));
+	const QStringList lines = shown().split(QLatin1Char('\n'));
+	QVERIFY2(lines.at(0).startsWith(QStringLiteral("Authorised users only.")), qPrintable(shown()));
+	QVERIFY2(lines.at(1).startsWith(QStringLiteral("Visit [2Jhttps://example.com/a")), qPrintable(shown()));
+
+	/* The shell starts under it, and a reconnect does not say it again. */
+	fakes.last()->simulate_key_auth_success();
+	fakes.last()->emit_chunk("prompt$ ");
+	QVERIFY(shown().split(QLatin1Char('\n')).at(2).startsWith(QStringLiteral("prompt$")));
+	session.reconnect();
+	fakes.last()->simulate_banner(QStringLiteral("Authorised users only.\nVisit \x1b[2Jhttps://example.com/a\x07\n"));
+	QCOMPARE(shown().count(QStringLiteral("Authorised")), 1);
+	fakes.last()->simulate_banner(QStringLiteral("Something new.\n"));
+	QCOMPARE(shown().count(QStringLiteral("Something new.")), 1);
 }
 
 void conn_manager_test::a_network_change_does_not_dial_a_session_never_connected() {

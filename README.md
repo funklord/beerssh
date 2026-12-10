@@ -76,7 +76,8 @@ get in unaided it offers to unlock it, because for a server that only
 accepts keys a password prompt is not a fallback but a prompt that cannot
 succeed. The passphrase is used and not kept. A server that asks questions
 of its own -- a one-time code, a choice of second factor -- has them put to
-you in its words, and the answers are never stored.
+you in its words, and the answers are never stored. What it says before the
+login, a notice or a link to approve it on, is printed above the shell.
 
 A phone has no `~/.ssh`, so BeerSSH keeps **keys of its own** there, and on
 the desktop if you like: *SSH Keys* makes one or imports one, and *Add to

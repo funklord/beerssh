@@ -1,0 +1,30 @@
+# Sabotages for sec 11's login banner: shown while the server waits, once,
+# as letters, and not onto a kept shell's screen.
+
+[[sabotage]]
+name = "a banner waits for the answer it explains"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\tssh_set_blocking(m_session, 0);\n\tconst int rc = ssh_userauth_none("
+replace = "\tconst int rc = ssh_userauth_none("
+expect = "a_banner_comes_while_the_server_waits"
+
+[[sabotage]]
+name = "what the server said goes nowhere"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\temit banner_received(said);\n"
+replace = ""
+expect = "a_banner_comes_before_the_login_is_refused"
+
+[[sabotage]]
+name = "every reconnect says it again"
+file = "src/model/session.cpp"
+find = "\tif (words.isEmpty() || words == m_notice) return;\n"
+replace = "\tif (words.isEmpty()) return;\n"
+expect = "a_servers_notice_is_in_the_terminal_once"
+
+[[sabotage]]
+name = "a banner can drive the terminal"
+file = "src/model/session.cpp"
+find = "\tconst QString words = bssh_server_words(text, BSSH_NOTICE_LIMIT);\n"
+replace = "\tconst QString words = text.trimmed();\n"
+expect = "a_servers_notice_is_in_the_terminal_once"

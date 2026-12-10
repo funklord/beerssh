@@ -115,6 +115,7 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "softkeys/key_row_layout.h"
 #include "softkeys/keyboard_layout.h"
 #include "ui/session_dialog.h"
+#include "model/server_words.h"
 #include "ui/password_prompt.h"
 #include "ui/tab_status.h"
 #include "ui/terminal_view.h"
@@ -3453,6 +3454,11 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		 * than dropping the connection.
 		 */
 		session->supply_key_passphrase(ok ? passphrase : QString());
+	});
+
+	/* Over the pane while it signs in: the screen is the kept shell's. */
+	connect(session, &bssh_session::server_said, this, [this, session](const QString &words) {
+		set_session_note(session, words);
 	});
 
 	connect(session, &bssh_session::needs_answers, this,

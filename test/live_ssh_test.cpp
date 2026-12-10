@@ -361,6 +361,7 @@ void live_ssh_test::a_real_sshd_takes_a_password_and_a_code()
 	QSignalSpy asked(session.get(), &bssh_ssh_session::password_required);
 	QSignalSpy questions(session.get(), &bssh_ssh_session::questions_asked);
 	QSignalSpy refused(session.get(), &bssh_ssh_session::answers_rejected);
+	QSignalSpy banner(session.get(), &bssh_ssh_session::banner_received);
 	QSignalSpy failed(session.get(), &bssh_ssh_session::failed);
 	QByteArray output;
 	connect(session.get(), &bssh_ssh_session::bytes_received, session.get(),
@@ -371,6 +372,9 @@ void live_ssh_test::a_real_sshd_takes_a_password_and_a_code()
 
 	for (int round = 1; round <= 2; ++round) {
 		QTRY_VERIFY_WITH_TIMEOUT(asked.count() == round || failed.count(), 20000);
+		/* Debian's /etc/issue.net, which the server's Banner names. */
+		QCOMPARE(banner.count(), 1);
+		QVERIFY(banner.first().first().toString().contains(QStringLiteral("Debian")));
 		QVERIFY2(!failed.count(), qPrintable(failed.value(0).value(0).toString()));
 		session->authenticate_password(password);
 		QTRY_VERIFY_WITH_TIMEOUT(questions.count() == round || failed.count(), 20000);

@@ -45,6 +45,7 @@ public:
 	void simulate_question(const QString &note, const QString &prompt, bool shown = false) {
 		emit questions_asked(note, { prompt }, { shown });
 	}
+	void simulate_banner(const QString &text) { emit banner_received(text); }
 	void simulate_answers_rejected() { emit answers_rejected(); }
 	void simulate_login_refused(const QString &why) {
 		emit login_refused();
