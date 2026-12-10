@@ -13759,6 +13759,74 @@ void layout_test::two_windows_write_to_one_host_list() {
 	first.profile_store()->remove(beta);
 }
 
+void layout_test::a_servers_question_is_asked_in_its_own_words() {
+	const bssh_factory_reset_t factory_reset;
+	bssh_session_registry *shared = bssh_session_registry::shared();
+	while (shared->count() > 0) shared->close(shared->at(0));
+
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+
+	{
+		bssh_main_window window(named(QStringLiteral("coded")));
+		window.resize(900, 600);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		QCoreApplication::processEvents();
+		QVERIFY(fake);
+
+		/* Types an answer into whatever prompt comes up and accepts it. */
+		QString words, note, name;
+		bool hidden = false, offered_to_remember = true, plain = false;
+		QTimer typist;
+		typist.setInterval(0);
+		QObject::connect(&typist, &QTimer::timeout, [&] {
+			auto *prompt = qobject_cast<bssh_password_prompt *>(QApplication::activeModalWidget());
+			if (!prompt) return;
+			typist.stop();
+			const QLabel *asks = prompt->findChild<QLabel *>(QStringLiteral("password-prompt"));
+			const QLabel *says = prompt->findChild<QLabel *>(QStringLiteral("password-note"));
+			QLineEdit *field = prompt->findChild<QLineEdit *>();
+			words = asks->text();
+			note = says->text();
+			plain = asks->textFormat() == Qt::PlainText && says->textFormat() == Qt::PlainText;
+			name = field->accessibleName();
+			hidden = field->echoMode() == QLineEdit::Password;
+			offered_to_remember = prompt->findChild<QCheckBox *>()->isVisible();
+			field->setText(QStringLiteral("123456"));
+			prompt->accept();
+		});
+
+		/* Markup, an escape and a direction override: shown as the letters
+		 * they are, or not at all. */
+		typist.start();
+		fake->simulate_question(QStringLiteral("<b>Two</b>-factor\x1b login"),
+		                        QStringLiteral("Verification\u202e code: "));
+		QVERIFY2(!typist.isActive(), "no prompt came up");
+		QCOMPARE(fake->answers(), QList<QStringList>({ { QStringLiteral("123456") } }));
+		QVERIFY2(words.contains(QStringLiteral("coded")), "the prompt does not say which host asks");
+		QVERIFY(words.endsWith(QStringLiteral(" asks:\nVerification code:")));
+		QCOMPARE(note, QStringLiteral("<b>Two</b>-factor login"));
+		QVERIFY(plain);
+		QVERIFY(hidden);
+		QVERIFY2(!offered_to_remember, "a one-time code was offered to be remembered");
+		QCOMPARE(name, QStringLiteral("Verification code:"));
+
+		/* One the server lets be seen, after a refusal. */
+		typist.start();
+		fake->simulate_answers_rejected();
+		fake->simulate_question(QString(), QStringLiteral("Option (1-2):"), true);
+		QVERIFY(!hidden);
+		QVERIFY2(note.contains(QStringLiteral("did not accept")), qPrintable(note));
+		QCOMPARE(fake->answers().size(), 2);
+	}
+
+	while (shared->count() > 0) shared->close(shared->at(0));
+}
+
 void layout_test::a_moved_session_asks_the_window_it_is_in() {
 	const bssh_factory_reset_t factory_reset;
 	/*

@@ -1,0 +1,25 @@
+# Sabotages for sec 11's prompt asking a server's own question: its words
+# shown as what they are, and the answer never offered to be remembered.
+#   BSSH_SABOTAGE_SUITE="sh -c 'make build-tests/beerssh_test && QT_QPA_PLATFORM=offscreen
+#     BSSH_TEST_CLASSES=layout_test build-tests/beerssh_test a_servers_question_is_asked_in_its_own_words'"
+
+[[sabotage]]
+name = "a one-time code can be remembered"
+file = "src/ui/password_prompt.cpp"
+find = "\tm_remember->setEnabled(false);\n\tm_remember->hide();\n"
+replace = "\tm_remember->setEnabled(false);\n"
+expect = "a_servers_question_is_asked_in_its_own_words"
+
+[[sabotage]]
+name = "a server's markup is drawn as markup"
+file = "src/ui/password_prompt.cpp"
+find = "\tm_prompt->setTextFormat(Qt::PlainText);\n"
+replace = ""
+expect = "a_servers_question_is_asked_in_its_own_words"
+
+[[sabotage]]
+name = "a server's control characters reach the prompt"
+file = "src/ui/password_prompt.cpp"
+find = "\t\telse if (c.category() == QChar::Other_Control || c.category() == QChar::Other_Format) continue;\n"
+replace = ""
+expect = "a_servers_question_is_asked_in_its_own_words"

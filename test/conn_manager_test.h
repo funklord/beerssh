@@ -40,6 +40,10 @@ private slots:
 	void a_refused_password_is_not_reconnected();
 	void a_reconnect_offers_only_the_password_that_got_in();
 	void a_password_never_answered_is_not_replayed();
+
+	/* The server's own questions, a one-time code say (sec 11). */
+	void refused_answers_blame_no_password_and_are_not_dialled_again();
+	void a_login_with_no_way_in_is_not_dialled_again();
 	void a_search_cut_off_by_a_reconnect_is_answered();
 };
 

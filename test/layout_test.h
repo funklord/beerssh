@@ -310,6 +310,9 @@ private slots:
 	 * refused (sec 11), and gives the system keyboard back when it closes.
 	 */
 	void the_password_prompt_types_with_softkeys();
+
+	/* The server's own question, in the same prompt (sec 11). */
+	void a_servers_question_is_asked_in_its_own_words();
 	void a_column_shows_the_count_and_scrolls_to_the_rest();
 
 	/* The tab bar on the side it is set to, and a drop aimed at it there. */

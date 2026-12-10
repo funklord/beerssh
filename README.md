@@ -74,7 +74,9 @@ identities — so a key-authenticated session holds no credential at all and
 reconnects on its own after a network drop. If a key exists but does not
 get in unaided it offers to unlock it, because for a server that only
 accepts keys a password prompt is not a fallback but a prompt that cannot
-succeed. The passphrase is used and not kept.
+succeed. The passphrase is used and not kept. A server that asks questions
+of its own -- a one-time code, a choice of second factor -- has them put to
+you in its words, and the answers are never stored.
 
 **It takes xterm's and konsole's arguments**, because a terminal that opens a
 local shell has to answer to the vocabulary people already have:

@@ -21,6 +21,21 @@
 #include "softkeys/keyboard.h"
 #include "softkeys/keyboard_switch.h"
 
+QString bssh_server_words(const QString &text, int limit) {
+	QString words;
+	for (const QChar c : text) {
+		if (words.size() >= limit) {
+			words += QStringLiteral("...");
+			break;
+		}
+		if (c == QLatin1Char('\n')) words += c;
+		else if (c == QLatin1Char('\t')) words += QLatin1Char(' ');
+		else if (c.category() == QChar::Other_Control || c.category() == QChar::Other_Format) continue;
+		else words += c;
+	}
+	return words.trimmed();
+}
+
 bssh_password_prompt::bssh_password_prompt(const QString &target, bool allow_remember,
                                             QWidget *parent)
     : QDialog(parent),
@@ -38,10 +53,13 @@ bssh_password_prompt::bssh_password_prompt(const QString &target, bool allow_rem
 	 * nabbe@10.0.2.2:2299:" plus a field is wider than a phone, and the
 	 * parts that ran off the edge were the checkbox and the buttons.
 	 */
-	QLabel *prompt = bssh_wrapped_note(QStringLiteral("Password for %1").arg(target), this);
-	outer->addWidget(prompt);
+	m_prompt = bssh_wrapped_note(QStringLiteral("Password for %1").arg(target), this);
+	m_prompt->setObjectName(QStringLiteral("password-prompt"));
+	m_prompt->setTextFormat(Qt::PlainText);
+	outer->addWidget(m_prompt);
 
 	m_note = bssh_wrapped_note(QString(), this);
+	m_note->setTextFormat(Qt::PlainText);
 	m_note->setObjectName(QStringLiteral("password-note"));
 	m_note->hide();
 	outer->addWidget(m_note);
@@ -212,6 +230,16 @@ bssh_password_prompt::~bssh_password_prompt() {
 void bssh_password_prompt::set_note(const QString &note) {
 	m_note->setText(note);
 	m_note->setVisible(!note.isEmpty());
+}
+
+void bssh_password_prompt::ask_instead(const QString &target, const QString &question, bool shown) {
+	const QString words = question.isEmpty() ? QStringLiteral("An answer is needed") : question;
+	m_prompt->setText(QStringLiteral("%1 asks:\n%2").arg(target, words));
+	m_field->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
+	m_field->setAccessibleName(words);
+	m_field->setAccessibleDescription(QStringLiteral("Asked by %1").arg(target));
+	m_remember->setEnabled(false);
+	m_remember->hide();
 }
 
 void bssh_password_prompt::use_softkeys(bool use) {

@@ -51,6 +51,16 @@ enum bssh_auth_outcome_t {
 bssh_auth_outcome_t bssh_auth_outcome(int auth_result);
 
 /*
+ * Whether a server's question is plainly the account's password, as PAM
+ * and BSD auth ask it: "Password:", "Password for alice@host:", and
+ * OpenSSH's "(alice@host) Password:". Strict on purpose. A question taken
+ * for it is answered with a stored password without anybody seeing it, so
+ * "One-time password", "New password" and everything not recognised is
+ * put to the user instead.
+ */
+bool bssh_asks_for_password(const QString &prompt);
+
+/*
  * Append one line to a line-oriented file, starting it on a line of its
  * own (project.md sec 11).
  *
@@ -116,6 +126,7 @@ public:
 	void disconnect_from_host() override;
 	void accept_host_key() override;
 	void supply_key_passphrase(const QString &passphrase) override;
+	void answer_questions(const QStringList &answers) override;
 
 	QString kind() const override;
 	void run_on_the_side(const QString &command, int deadline_ms = 5000) override;

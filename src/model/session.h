@@ -151,6 +151,9 @@ public:
 
 	void supply_password(const QString &password);
 
+	/* The server's own questions answered, one per prompt of needs_answers. */
+	void supply_answers(const QStringList &answers);
+
 	/* Trust the host key that is being asked about, and carry on. */
 	void accept_host_key();
 
@@ -173,6 +176,22 @@ public:
 	 * blackholes the client. Cleared only by getting in.
 	 */
 	bool password_refused() const { return m_password_refused; }
+
+	/*
+	 * The last refusal was of answers to the server's questions, which
+	 * does not say which was wrong -- a code, or the password with it. No
+	 * password is remembered as refused for it, since the one typed may
+	 * have been right; but a kept or stored one is not offered again
+	 * either, or a wrong one could never be put right.
+	 */
+	bool answers_refused() const { return m_answers_refused; }
+
+	/*
+	 * Nothing to gain by dialling again by ourselves: the server refused
+	 * a password, or answers, or has no way in that we could offer. The
+	 * reconnect manager's question; cleared by getting in.
+	 */
+	bool login_refused() const { return m_password_refused || m_login_refused; }
 
 	/*
 	 * Whether this password is one the server has refused, so offering it
@@ -471,6 +490,13 @@ signals:
 
 	/* Keys did not get in; the window should ask. */
 	void needs_password();
+
+	/*
+	 * Questions of the server's own: a one-time code, say. `note` and the
+	 * prompts are its text, not ours; `echo` says which answers may be
+	 * shown as typed. Nothing answered here is kept or stored.
+	 */
+	void needs_answers(const QString &note, const QStringList &prompts, const QList<bool> &echo);
 	void needs_key_passphrase();
 
 	/* A host key needs a person's answer -- see bssh_ssh_session. */
@@ -502,6 +528,8 @@ private:
 	QByteArray m_refused_salt;
 	QSet<QByteArray> m_refused;
 	bool m_password_refused = false;
+	bool m_answers_refused = false;
+	bool m_login_refused = false;
 	QByteArray refused_key(const QString &password) const;
 	bool m_user_disconnected;
 

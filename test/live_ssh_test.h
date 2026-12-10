@@ -33,6 +33,9 @@ private slots:
 	void a_named_key_authenticates();
 	void the_same_key_works_through_a_tilde();
 	void without_the_key_it_does_not_get_in();
+
+	/* tool/check-login.sh: an sshd whose PAM wants a password and a code. */
+	void a_real_sshd_takes_a_password_and_a_code();
 	void a_missing_key_fails_rather_than_hangs();
 
 	/*

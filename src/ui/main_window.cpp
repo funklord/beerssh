@@ -3152,28 +3152,14 @@ void bssh_main_window::ask_for_password(bssh_session *session) {
 	 * forgotten what was typed.
 	 */
 	if (session->password_refused()) {
-		dialog.set_note(QStringLiteral("The server did not accept that password."));
+		dialog.set_note(session->answers_refused()
+		        ? QStringLiteral("The server did not accept those answers, and does not say "
+		                         "which was wrong.")
+		        : QStringLiteral("The server did not accept that password."));
 	}
-
-	/* The forms' choice of keyboard, and a switch made here is kept. */
-	dialog.use_softkeys(m_forms_use_softkeys);
-
-	/*
-	 * The terminal's keyboard goes while the prompt is open: the prompt
-	 * no longer fills the screen (2026-10-22), and with this one showing
-	 * below it, the prompt's own keyboard read as a second, smaller one.
-	 * Put back by the window's own rule afterwards.
-	 */
-	if (m_keyboard) m_keyboard->hide();
 
 	m_remember_once_in.remove(session);
-	const int answer = dialog.exec();
-	apply_key_row_visibility();
-	if (m_form_keyboard) {
-		m_forms_use_softkeys = dialog.uses_softkeys();
-		update_form_keyboard();
-	}
-	if (answer != QDialog::Accepted) {
+	if (!run_login_prompt(dialog)) {
 		session->disconnect_from_host();
 		return;
 	}
@@ -3186,6 +3172,60 @@ void bssh_main_window::ask_for_password(bssh_session *session) {
 	 */
 	if (dialog.remember()) m_remember_once_in.insert(session, password);
 	session->supply_password(password);
+}
+
+/*
+ * One prompt per question. A server asks one at a time as a rule -- PAM
+ * through OpenSSH always does -- so this is one dialog, and where there
+ * are more each still fits a phone with its keyboard up.
+ */
+void bssh_main_window::ask_questions(bssh_session *session, const QString &note,
+                                     const QStringList &prompts, const QList<bool> &echo) {
+	const QPointer<bssh_session> alive(session);
+	const QString target = session->profile().target();
+	QString said = bssh_server_words(note, 1000);
+	if (session->answers_refused()) {
+		const QString refused = QStringLiteral("The server did not accept the last answers.");
+		said = said.isEmpty() ? refused : refused + QLatin1Char('\n') + said;
+	}
+
+	QStringList answers;
+	for (int i = 0; i < prompts.size(); ++i) {
+		bssh_password_prompt dialog(target, false, this);
+		dialog.ask_instead(target, bssh_server_words(prompts.at(i), 300), echo.value(i, false));
+		dialog.set_note(said);
+		const bool answered = run_login_prompt(dialog);
+
+		/* The tab can be closed, or moved and closed, while this is up. */
+		if (!alive) return;
+		if (!answered) {
+			session->disconnect_from_host();
+			return;
+		}
+		answers.append(dialog.password());
+	}
+	session->supply_answers(answers);
+}
+
+bool bssh_main_window::run_login_prompt(bssh_password_prompt &dialog) {
+	/* The forms' choice of keyboard, and a switch made here is kept. */
+	dialog.use_softkeys(m_forms_use_softkeys);
+
+	/*
+	 * The terminal's keyboard goes while the prompt is open: the prompt
+	 * no longer fills the screen (2026-10-22), and with this one showing
+	 * below it, the prompt's own keyboard read as a second, smaller one.
+	 * Put back by the window's own rule afterwards.
+	 */
+	if (m_keyboard) m_keyboard->hide();
+
+	const int answer = dialog.exec();
+	apply_key_row_visibility();
+	if (m_form_keyboard) {
+		m_forms_use_softkeys = dialog.uses_softkeys();
+		update_form_keyboard();
+	}
+	return answer == QDialog::Accepted;
 }
 
 void bssh_main_window::wire_session(bssh_session *session) {
@@ -3386,6 +3426,13 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		 * than dropping the connection.
 		 */
 		session->supply_key_passphrase(ok ? passphrase : QString());
+	});
+
+	connect(session, &bssh_session::needs_answers, this,
+	        [this, session](const QString &note, const QStringList &prompts, const QList<bool> &echo) {
+		/* Only the window showing it may ask; see wire_session. */
+		if (!m_shown.contains(session)) return;
+		ask_questions(session, note, prompts, echo);
 	});
 
 	connect(session, &bssh_session::needs_password, this, [this, session] {

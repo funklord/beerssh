@@ -80,6 +80,9 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	connect(this, &bssh_session::needs_password, this, [this] {
 		note_asking(QStringLiteral("asks for a password"));
 	});
+	connect(this, &bssh_session::needs_answers, this, [this] {
+		note_asking(QStringLiteral("asks a question to log in"));
+	});
 	connect(this, &bssh_session::needs_key_passphrase, this, [this] {
 		note_asking(QStringLiteral("asks for the key's passphrase"));
 	});
@@ -364,8 +367,11 @@ void bssh_session::wire_transport() {
 		 * refusal (conn_manager), so the way on is the user's.
 		 */
 		if (m_password_refused) {
-			emit failed(QStringLiteral("The server refused the password and closed the "
-			                            "connection. Open the host again to try another."));
+			emit failed(m_answers_refused
+			        ? QStringLiteral("The server refused the answers and closed the "
+			                         "connection. Open the host again to try once more.")
+			        : QStringLiteral("The server refused the password and closed the "
+			                         "connection. Open the host again to try another."));
 			return;
 		}
 		emit failed(reason);
@@ -414,7 +420,26 @@ void bssh_session::wire_transport() {
 		if (m_offered == m_password) m_password.clear();
 		m_offered.clear();
 		m_password_refused = true;
+		m_answers_refused = false;
 		emit needs_password();
+	});
+
+	connect(m_transport, &bssh_ssh_session::questions_asked, this,
+	         [this](const QString &note, const QStringList &prompts, const QList<bool> &echo) {
+		m_password_requested = true;
+		emit needs_answers(note, prompts, echo);
+	});
+
+	/* See answers_refused(). The questions come again by themselves. */
+	connect(m_transport, &bssh_ssh_session::answers_rejected, this, [this] {
+		m_password.clear();
+		m_offered.clear();
+		m_password_refused = true;
+		m_answers_refused = true;
+	});
+
+	connect(m_transport, &bssh_ssh_session::login_refused, this, [this] {
+		m_login_refused = true;
 	});
 
 	/*
@@ -551,6 +576,8 @@ void bssh_session::wire_transport() {
 			if (!m_offered.isEmpty()) m_password = m_offered;
 			m_offered.clear();
 			m_password_refused = false;
+			m_answers_refused = false;
+			m_login_refused = false;
 
 			/*
 			 * The shell waits for the answer when the host may keep it:
@@ -952,6 +979,7 @@ void bssh_session::supply_password(const QString &password) {
 	note_answered();
 	if (was_refused(password)) {
 		m_password_refused = true;
+		m_answers_refused = false;
 		emit needs_password();
 		return;
 	}
@@ -968,6 +996,11 @@ bool bssh_session::was_refused(const QString &password) const {
 QByteArray bssh_session::refused_key(const QString &password) const {
 	return QCryptographicHash::hash(m_refused_salt + password.toUtf8(),
 	                                QCryptographicHash::Sha256);
+}
+
+void bssh_session::supply_answers(const QStringList &answers) {
+	note_answered();
+	if (m_transport) m_transport->answer_questions(answers);
 }
 
 void bssh_session::supply_key_passphrase(const QString &passphrase) {

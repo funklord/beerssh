@@ -345,6 +345,47 @@ void live_ssh_test::without_the_key_it_does_not_get_in()
 	QVERIFY2(!out.shell_replied, "no shell without authentication");
 }
 
+/*
+ * OpenSSH and PAM rather than the suite's scripted server (login_test): a
+ * wrong code first, then the right ones, on one connection, to a shell.
+ */
+void live_ssh_test::a_real_sshd_takes_a_password_and_a_code()
+{
+	const int port = qEnvironmentVariableIntValue("BSSH_TEST_LOGIN_PORT");
+	if (!port) QSKIP("needs an sshd asking for one-time codes; run make check-login");
+	const QStringList codes = qEnvironmentVariable("BSSH_TEST_LOGIN_CODES").split(QLatin1Char(','));
+	const QString password = qEnvironmentVariable("BSSH_TEST_LOGIN_PASSWORD");
+	QVERIFY(codes.size() >= 2);
+
+	std::unique_ptr<bssh_ssh_session> session(bssh_ssh_session::create());
+	QSignalSpy asked(session.get(), &bssh_ssh_session::password_required);
+	QSignalSpy questions(session.get(), &bssh_ssh_session::questions_asked);
+	QSignalSpy refused(session.get(), &bssh_ssh_session::answers_rejected);
+	QSignalSpy failed(session.get(), &bssh_ssh_session::failed);
+	QByteArray output;
+	connect(session.get(), &bssh_ssh_session::bytes_received, session.get(),
+	        [&output](const QByteArray &bytes) { output += bytes; });
+	connect(session.get(), &bssh_ssh_session::host_key_unknown, session.get(),
+	        [&session] { session->accept_host_key(); });
+	session->connect_to_host(QStringLiteral("127.0.0.1"), quint16(port), QStringLiteral("alice"));
+
+	for (int round = 1; round <= 2; ++round) {
+		QTRY_VERIFY_WITH_TIMEOUT(asked.count() == round || failed.count(), 20000);
+		QVERIFY2(!failed.count(), qPrintable(failed.value(0).value(0).toString()));
+		session->authenticate_password(password);
+		QTRY_VERIFY_WITH_TIMEOUT(questions.count() == round || failed.count(), 20000);
+		QVERIFY2(!failed.count(), qPrintable(failed.value(0).value(0).toString()));
+		qInfo("asked: %s", qPrintable(questions.last().at(1).toStringList().join(QLatin1Char('|'))));
+		session->answer_questions({ round == 1 ? QStringLiteral("00000000") : codes.at(round - 1) });
+		if (round == 1) QTRY_COMPARE_WITH_TIMEOUT(refused.count(), 1, 20000);
+	}
+	QTRY_COMPARE_WITH_TIMEOUT(session->state(), bssh_ssh_session::CONNECTED, 20000);
+	session->open_shell(80, 24);
+	QTest::qWait(600);
+	session->send(QByteArrayLiteral("echo BSSH_$((40+2))_IN\n"));
+	QTRY_VERIFY_WITH_TIMEOUT(output.contains("BSSH_42_IN"), 10000);
+}
+
 void live_ssh_test::a_missing_key_fails_rather_than_hangs()
 {
 	if (!server_available()) return;

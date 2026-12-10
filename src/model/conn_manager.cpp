@@ -105,7 +105,7 @@ void bssh_conn_manager::note_network_changed() {
 	if (m_session->exited_cleanly()) return;
 
 	/* Nor a refused password worth offering again; see above. */
-	if (m_session->password_refused()) return;
+	if (m_session->login_refused()) return;
 
 	/*
 	 * The network moved, so whatever the backoff was waiting for has
@@ -189,8 +189,10 @@ void bssh_conn_manager::on_session_state_changed() {
 	 * who may not be there, and a server counting failures blackholes the
 	 * address. Reported from a phone, retrying a wrong password until it
 	 * gave up. Opening the host again is a fresh attempt the user chose.
+	 * A one-time code refused, and a server that takes only a key we do not
+	 * have, are the same: another dial cannot change the answer.
 	 */
-	if (m_session->password_refused()) {
+	if (m_session->login_refused()) {
 		cancel();
 		return;
 	}

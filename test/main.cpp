@@ -41,6 +41,7 @@
 #include "emulator_bench.h"
 #ifndef _WIN32
 #include "live_ssh_test.h"
+#include "login_test.h"
 #endif
 #include "ui_shots.h"
 #include "emulator_test.h"
@@ -658,6 +659,7 @@ int main(int argc, char *argv[]) {
 	failures += run_test<ssh_config_test>(argc, argv);
 #ifndef _WIN32
 	failures += run_test<sshd_test>(argc, argv);
+	failures += run_test<login_test>(argc, argv);
 	failures += run_test<sshd_window_test>(argc, argv);
 #endif
 	failures += run_test<command_line_test>(argc, argv);

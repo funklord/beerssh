@@ -50,6 +50,7 @@ class sk_keyboard;
 class sk_keyboard_switch;
 class bssh_profile_store;
 class bssh_session_dialog;
+class bssh_password_prompt;
 class bssh_session;
 class bssh_session_registry;
 class bssh_terminal_view;
@@ -459,6 +460,14 @@ private:
 	 * stored, and one whose stored password was not unlocked (sec 11).
 	 */
 	void ask_for_password(bssh_session *session);
+
+	/* The server's own questions, one prompt after another (sec 11). */
+	void ask_questions(bssh_session *session, const QString &note, const QStringList &prompts,
+	                   const QList<bool> &echo);
+
+	/* Opens a login prompt with the window's keyboards out of its way;
+	 * whether it was answered. */
+	bool run_login_prompt(bssh_password_prompt &dialog);
 
 	void wire_session(bssh_session *session);
 

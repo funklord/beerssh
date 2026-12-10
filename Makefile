@@ -54,6 +54,8 @@
 #                        fail (tool/sabotage.py). Every spec by default,
 #                        which is hours; SPECS=tool/sabotage/x.toml for some
 #   make check-ssh    -- the SSH transport against a throwaway sshd
+#   make check-login  -- a password and a one-time code against OpenSSH
+#                        and PAM (needs docker; sec 11)
 #   make check-handoff -- can a live session move between processes
 #                        (needs sshd; sec 12.3)
 #   make check-keepalive -- dead-peer detection against a black-holed
@@ -1443,6 +1445,10 @@ check-ci:
 # the target could not run at all between 2026-08-25 and 2026-09-07.
 check-ssh: $(TEST_BIN) $(SESSION_BIN)
 	BSSH_TEST_BIN=$(TEST_BIN) BSSH_SESSION_BIN=$(SESSION_BIN) ./tool/check-ssh.sh
+
+.PHONY: check-login
+check-login: $(TEST_BIN)
+	BSSH_TEST_BIN=$(TEST_BIN) ./tool/check-login.sh
 
 # Sec 8.4's process migration, and the one part of it with no prior art to
 # copy: moving a LIVE connection between processes without the peer

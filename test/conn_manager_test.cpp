@@ -583,6 +583,96 @@ void conn_manager_test::a_password_never_answered_is_not_replayed() {
 	bssh_ssh_session::set_factory(nullptr);
 }
 
+/*
+ * A password and a code refused together: which was wrong is not said. So
+ * the password is not marked as refused -- typing the same one again has
+ * to be allowed -- and it is not answered for the user either, or a wrong
+ * one kept could never be put right.
+ */
+void conn_manager_test::refused_answers_blame_no_password_and_are_not_dialled_again() {
+	const bssh_factory_reset_t factory_reset;
+	QList<bssh_fake_ssh_session *> fakes;
+	bssh_ssh_session::set_factory([&fakes](QObject *parent) -> bssh_ssh_session * {
+		fakes.append(new bssh_fake_ssh_session(parent));
+		fakes.last()->set_answers_held(true);
+		return fakes.last();
+	});
+
+	bssh_session session(host(QStringLiteral("coded")));
+	bssh_conn_manager manager(&session);
+	QSignalSpy scheduled(&manager, &bssh_conn_manager::reconnect_scheduled);
+	QSignalSpy started(&manager, &bssh_conn_manager::reconnect_started);
+	QSignalSpy asked(&session, &bssh_session::needs_password);
+	QSignalSpy questions(&session, &bssh_session::needs_answers);
+	QSignalSpy failures(&session, &bssh_session::failed);
+	const QString code = QStringLiteral("Verification code:");
+
+	/* In once, so that there is a password kept for reconnects. */
+	session.connect_to_host();
+	fakes.last()->simulate_password_required();
+	session.supply_password(QStringLiteral("right"));
+	fakes.last()->simulate_question(QString(), code);
+	QCOMPARE(questions.count(), 1);
+	QVERIFY(session.asking());
+	session.supply_answers({ QStringLiteral("123456") });
+	QVERIFY(!session.asking());
+	QCOMPARE(fakes.last()->answers(), QList<QStringList>({ { QStringLiteral("123456") } }));
+	fakes.last()->simulate_key_auth_success();
+	QVERIFY(!session.used_key_auth());
+
+	/* Dropped: the password is answered by itself, the code is asked. */
+	fakes.last()->simulate_connection_lost();
+	QVERIFY(started.wait(5000));
+	const int scheduled_before = scheduled.count();
+	fakes.last()->simulate_password_required();
+	QCOMPARE(asked.count(), 1);
+	QCOMPARE(fakes.last()->passwords_offered(), QStringList({ QStringLiteral("right") }));
+	fakes.last()->simulate_question(QString(), code);
+	session.supply_answers({ QStringLiteral("000000") });
+	fakes.last()->simulate_answers_rejected();
+
+	fakes.last()->simulate_password_required();
+	QCOMPARE(asked.count(), 2);
+	QVERIFY(session.answers_refused());
+	QVERIFY2(!session.was_refused(QStringLiteral("right")), "the password took the blame for the code");
+	session.supply_password(QStringLiteral("right"));
+	QCOMPARE(fakes.last()->passwords_offered().size(), 2);
+
+	/* The server's patience ends: said as what it was, and left alone. */
+	fakes.last()->simulate_connection_lost();
+	QCOMPARE(scheduled.count(), scheduled_before);
+	manager.note_network_changed();
+	QCOMPARE(scheduled.count(), scheduled_before);
+	const QString why = failures.last().at(0).toString();
+	QVERIFY2(why.contains(QStringLiteral("refused the answers")), qPrintable(why));
+}
+
+void conn_manager_test::a_login_with_no_way_in_is_not_dialled_again() {
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+
+	bssh_session session(host(QStringLiteral("keys-only")));
+	bssh_conn_manager manager(&session);
+	QSignalSpy scheduled(&manager, &bssh_conn_manager::reconnect_scheduled);
+	QSignalSpy failures(&session, &bssh_session::failed);
+	session.connect_to_host();
+	fake->simulate_login_refused(QStringLiteral("a key only"));
+	QCOMPARE(scheduled.count(), 0);
+	manager.note_network_changed();
+	QCOMPARE(scheduled.count(), 0);
+	QCOMPARE(failures.last().at(0).toString(), QStringLiteral("a key only"));
+
+	/* Getting in is the answer having changed. */
+	session.reconnect();
+	fake->simulate_key_auth_success();
+	fake->simulate_connection_lost();
+	QCOMPARE(scheduled.count(), 1);
+}
+
 void conn_manager_test::a_network_change_does_not_dial_a_session_never_connected() {
 	const bssh_factory_reset_t factory_reset;
 	/*

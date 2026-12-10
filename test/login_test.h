@@ -1,0 +1,35 @@
+#ifndef BSSH_LOGIN_TEST_H
+#define BSSH_LOGIN_TEST_H
+
+#include <QObject>
+
+/*
+ * The ways in a person answers, over the real transport (project.md sec
+ * 11): keyboard-interactive, the password method, and the choice between
+ * them. Against a scripted server in this process, since an sshd that asks
+ * for a one-time code needs PAM configured as root. tool/check-ssh.sh is
+ * where a real one is.
+ */
+class login_test : public QObject {
+	Q_OBJECT
+
+private slots:
+	void initTestCase();
+	void cleanupTestCase();
+
+	void only_a_plain_password_question_is_a_password();
+	void a_code_is_asked_for_after_the_password();
+	void a_password_only_asked_as_a_question_gets_in();
+	void refused_answers_are_asked_for_again();
+	void questions_the_server_has_none_of_fall_back_to_the_password();
+	void a_password_can_be_half_of_it();
+	void a_server_that_takes_only_keys_says_so();
+	void a_server_that_wants_nothing_is_let_in();
+	void what_the_server_says_comes_with_the_question();
+	void a_tab_closes_while_the_server_thinks();
+
+private:
+	QByteArray m_agent;
+};
+
+#endif /* BSSH_LOGIN_TEST_H */

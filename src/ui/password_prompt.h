@@ -31,6 +31,13 @@ class sk_keyboard_switch;
  * So the destination goes on its own wrapped line and the field below it,
  * and a test can now ask this to fit.
  */
+/*
+ * A server's words made fit to show: no control or direction-changing
+ * characters, line breaks kept, and no longer than `limit`. They arrive
+ * before anybody has logged in, from whatever answered the connection.
+ */
+QString bssh_server_words(const QString &text, int limit);
+
 class bssh_password_prompt : public QDialog {
 	Q_OBJECT
 
@@ -49,6 +56,15 @@ public:
 
 	/* A line above the field saying why it is asked again; empty hides it. */
 	void set_note(const QString &note);
+
+	/*
+	 * A question of the server's own instead of the password (sec 11): a
+	 * one-time code, say. The words are the server's, so they stand under
+	 * a line naming who asks and are shown as plain text; `shown` is
+	 * whether it lets the answer be seen as it is typed. Never remembered,
+	 * so the checkbox goes.
+	 */
+	void ask_instead(const QString &target, const QString &question, bool shown);
 
 	/*
 	 * Softkeys instead of the system keyboard (sec 6.2), on a touch
@@ -71,6 +87,7 @@ private:
 	void fit_to_screen();
 	void place_remember(int wide);
 
+	QLabel *m_prompt;
 	QLineEdit *m_field;
 	QCheckBox *m_remember;
 	QDialogButtonBox *m_buttons = nullptr;

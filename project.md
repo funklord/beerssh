@@ -14752,9 +14752,47 @@ connection", where it used to pass on libssh's reading of the closed socket
 ("Socket error: No such file or directory", seen against beersshd on the
 phone). Held by
 four `conn_manager_test` cases and `tool/sabotage/password-refused.toml`.
-Not held by a test: the worker's mapping of `SSH_AUTH_DENIED` (a real
-server shows it), and the window skipping a refused stored password, which
-the session's own refusal stands behind.
+Not held by a test: the window skipping a refused stored password, which
+the session's own refusal stands behind. (The worker's mapping of
+`SSH_AUTH_DENIED` is, since `login_test`.)
+
+**The server's own questions, keyboard-interactive [BUILT 2026-12-10].**
+BeerSSH had only keys and the password method, so it could not log in at
+all where a server asks for a one-time code, nor to an sshd that takes a
+password only as a question -- FreeBSD's default, in a program shipping a
+BSD preset. What was decided, and why:
+
+- **"none" is asked first**, as ssh(1) does, for the list of methods; the
+  server's questions are then preferred to the password method where it
+  offers both, also as ssh(1), since a code can only be asked for there. A
+  method offered with nothing behind it (an sshd with neither PAM nor BSD
+  auth) falls back to the password method.
+- **A question that is plainly the account's password is asked as one**
+  (`bssh_asks_for_password`): alone, first, hidden, and exactly `Password:`
+  or `Password for ...:`. So a stored or kept password answers it, a
+  refusal is remembered, and a reconnect goes by itself. Strict because
+  anything let through is answered unseen: "One-time password" and "New
+  password" are put to the user, and so is a localised prompt, which costs
+  only the remembering.
+- **Everything else is shown in the server's words** under a line naming
+  who asks, as plain text with control and direction characters dropped,
+  since it comes from whatever answered, before anybody is in. Never
+  remembered. One dialog a question, the password prompt's own, so it
+  fits a phone and types with softkeys.
+- **Refused answers blame nothing**: a server does not say whether the
+  password or the code was wrong. No password is marked as refused, and
+  none is answered for the user again either, until one gets in. Nothing
+  is dialled again by itself, as after a refused password.
+- **The wait does not hold the thread.** A push is approved by a person,
+  up to two minutes; blocking for it would have frozen the window of
+  anybody who closed the tab meanwhile, so this one exchange polls.
+- **A server that takes only keys says so**, instead of a password prompt
+  that could not succeed, and is not dialled again by itself.
+
+`login_test` runs the real transport against a scripted server in the
+suite; `make check-login` runs it against OpenSSH and PAM in a container,
+a wrong code and then the right one; `tool/sabotage/login-questions.toml`.
+**Not for a jump host yet**, which is still keys only (sec 10.5).
 
 **The prompt types with softkeys too** (sec 6.2's step 4): it is a window of
 its own, so the forms' keyboard cannot reach it, and it could only be typed
@@ -14838,17 +14876,12 @@ reported as a rejected credential, sending the user to fix what was not
 broken.
 
 Three things are now deliberate rather than incidental. A partial
-acceptance says plainly that the server took the credential and wants a
-method this client cannot answer yet — no blame on what was typed. An
+acceptance blames nothing that was typed, and since 2026-12-10 goes on to
+the method the server wants next (the keyboard-interactive entry above). An
 error reports libssh's own message. And an error in the **key** paths now
 fails rather than prompting: asking for a credential after a fault asks
 somebody to answer for something that never reached a verdict, and their
 answer cannot help.
-
-Multi-factor itself is neither built nor promised — this document has
-never mentioned it — and this does not build it. Reporting accurately is
-not the same as supporting it, and saying "cannot answer yet" is the
-honest form of that.
 
 The test worth copying is the property one: of the six results, only
 `SSH_AUTH_DENIED` may map to "wrong credential". That is the claim the
@@ -20805,7 +20838,7 @@ unless started with `--sessions`, the first bullet.
   client with SSH_ASKPASS, and **not with `sftp -b`**, whose batch mode
   turns on ssh's BatchMode and refuses every password prompt: the first
   version's refusals passed because no password was ever sent. The attempt
-  limit itself has no test. No keyboard-interactive.
+  limit itself has no test. No keyboard-interactive in the server.
   **Guesses are counted across connections too, since 2026-11-05.** Three
   tries a connection, a second's pause each and four connections at once
   is twelve guesses a second for as long as the server is up -- and this

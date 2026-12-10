@@ -226,6 +226,12 @@ public:
 	virtual void supply_key_passphrase(const QString &passphrase) = 0;
 
 	/*
+	 * Answers questions_asked, one answer per prompt in its order. The
+	 * default does nothing: a transport that never asks is never answered.
+	 */
+	virtual void answer_questions(const QStringList &answers) { Q_UNUSED(answers); }
+
+	/*
 	 * Moving this live connection to another process (project.md sec 8.4).
 	 *
 	 * The giving side calls export_transport(), which stops the connection
@@ -395,6 +401,32 @@ signals:
 	 * failures -- the way to be blackholed (sec 11).
 	 */
 	void password_rejected();
+
+	/*
+	 * The server asks questions of its own (keyboard-interactive, RFC
+	 * 4256): a one-time code, a choice of second factor, a new password.
+	 * `note` is what it said around them, possibly empty; `echo` says
+	 * which answers may be shown as they are typed. All of it is the
+	 * server's text and nothing here vouches for it. A question that is
+	 * plainly the account's password is asked as password_required
+	 * instead, so a stored one answers it.
+	 */
+	void questions_asked(const QString &note, const QStringList &prompts, const QList<bool> &echo);
+
+	/*
+	 * The answers were refused, the password among them if one was asked
+	 * for, and the server does not say which was wrong. The questions
+	 * come again from the start, on this connection.
+	 */
+	void answers_rejected();
+
+	/*
+	 * No way in that anything here could offer, such as a server taking
+	 * only keys when none of ours is one it knows. Followed by failed()
+	 * with the words for it; said apart from it because dialling again
+	 * cannot change the answer.
+	 */
+	void login_refused();
 
 	/*
 	 * A private key exists but did not get us in unaided, which usually

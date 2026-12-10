@@ -41,6 +41,19 @@ public:
 	/* Keys were tried and did not get in. */
 	void simulate_password_required() { emit password_required(); }
 
+	/* The server asks for a one-time code, or refuses the one it got. */
+	void simulate_question(const QString &note, const QString &prompt, bool shown = false) {
+		emit questions_asked(note, { prompt }, { shown });
+	}
+	void simulate_answers_rejected() { emit answers_rejected(); }
+	void simulate_login_refused(const QString &why) {
+		emit login_refused();
+		set_state(FAILED);
+		emit failed(why);
+	}
+	void answer_questions(const QStringList &answers) override { m_answers.append(answers); }
+	QList<QStringList> answers() const { return m_answers; }
+
 	/* Keys got in; no password was ever asked for. */
 	void simulate_key_auth_success() { set_state(CONNECTED); }
 
@@ -182,6 +195,7 @@ public:
 	void simulate_host_key_changed(const QString &fingerprint) { emit host_key_changed(fingerprint); }
 
 private:
+	QList<QStringList> m_answers;
 	QString m_identity_file;
 	QString m_proxy_jump;
 	QList<QByteArray> m_script;

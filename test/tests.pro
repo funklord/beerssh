@@ -82,6 +82,7 @@ SOURCES += \
     fuzznet_session_test.cpp \
     emulator_bench.cpp \
     live_ssh_test.cpp \
+    login_test.cpp \
     handoff_test.cpp \
     emulator_test.cpp \
     conformance_test.cpp \
@@ -229,6 +230,7 @@ HEADERS += \
     fuzznet_session_test.h \
     emulator_bench.h \
     live_ssh_test.h \
+    login_test.h \
     handoff_test.h \
     emulator_test.h \
     conformance_test.h \
@@ -383,7 +385,7 @@ linux {
 win32 {
     CONFIG -= debug_and_release debug_and_release_target
     SOURCES -= \
-        session_host_test.cpp live_ssh_test.cpp handoff_test.cpp \
+        session_host_test.cpp live_ssh_test.cpp login_test.cpp handoff_test.cpp \
         pty_session_test.cpp sshd_test.cpp sshd_window_test.cpp \
         ../src/ssh/pty_session.cpp ../src/model/handoff_wire.cpp \
         ../src/session/session_host.c \
@@ -393,7 +395,7 @@ win32 {
         ../src/sshd/sshd_remote.cpp ../src/sshd/sshd_platform_desktop.cpp \
         ../src/sshd/sshd_window.cpp
     HEADERS -= \
-        session_host_test.h live_ssh_test.h handoff_test.h pty_host.h \
+        session_host_test.h live_ssh_test.h login_test.h handoff_test.h pty_host.h \
         pty_session_test.h sshd_test.h sshd_window_test.h \
         ../src/ssh/pty_session.h ../src/model/handoff_wire.h \
         ../src/session/session_host.h \

@@ -1,0 +1,417 @@
+#include "login_test.h"
+
+#include <QElapsedTimer>
+#include <QSignalSpy>
+#include <QTest>
+
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <thread>
+#include <vector>
+
+#include <netinet/in.h>
+#include <sys/socket.h>
+
+#include <libssh/libssh.h>
+#include <libssh/server.h>
+
+#include "ssh/ssh_session.h"
+#include "ssh/ssh_session_libssh.h"
+
+namespace {
+
+struct round_t {
+	std::vector<std::string> prompts;
+	std::vector<std::string> answers;
+	bool shown = false;
+	std::string name;
+	std::string instruction;
+};
+
+struct script_t {
+	int methods = SSH_AUTH_METHOD_INTERACTIVE;
+	std::vector<round_t> rounds;      /* empty: the method is refused unasked */
+	std::string password;             /* the password method's */
+	int methods_after_password = 0;   /* not 0: the password is only half */
+	bool open_to_all = false;
+	int verdict_delay_ms = 0;
+};
+
+/*
+ * One connection at a time, each served to its end: the script's answers
+ * let it in. Right or wrong, every round is asked before the verdict, as
+ * PAM does so as not to say which answer was wrong.
+ */
+class scripted_server {
+public:
+	explicit scripted_server(const script_t &script) : m_script(script) {
+		m_bind = ssh_bind_new();
+		ssh_key key = nullptr;
+		if (ssh_pki_generate(SSH_KEYTYPE_ED25519, 0, &key) != SSH_OK) return;
+		int port = 0;
+		ssh_bind_options_set(m_bind, SSH_BIND_OPTIONS_IMPORT_KEY, key);
+		ssh_bind_options_set(m_bind, SSH_BIND_OPTIONS_BINDADDR, "127.0.0.1");
+		ssh_bind_options_set(m_bind, SSH_BIND_OPTIONS_BINDPORT, &port);
+		if (ssh_bind_listen(m_bind) != SSH_OK) return;
+
+		struct sockaddr_in at;
+		socklen_t size = sizeof(at);
+		if (getsockname(ssh_bind_get_fd(m_bind), reinterpret_cast<struct sockaddr *>(&at), &size) != 0)
+			return;
+		m_port = ntohs(at.sin_port);
+		m_thread = std::thread([this] { run(); });
+	}
+
+	~scripted_server() {
+		m_stop = true;
+		if (m_thread.joinable()) m_thread.join();
+		ssh_bind_free(m_bind);
+	}
+
+	quint16 port() const { return m_port; }
+	int connections() const { return m_connections; }
+
+private:
+	void run() {
+		while (!m_stop) {
+			fd_set waiting;
+			FD_ZERO(&waiting);
+			FD_SET(ssh_bind_get_fd(m_bind), &waiting);
+			struct timeval tick = { 0, 100 * 1000 };
+			if (select(ssh_bind_get_fd(m_bind) + 1, &waiting, nullptr, nullptr, &tick) <= 0) continue;
+
+			ssh_session session = ssh_new();
+			if (ssh_bind_accept(m_bind, session) == SSH_OK) {
+				++m_connections;
+				serve(session);
+			}
+			ssh_disconnect(session);
+			ssh_free(session);
+		}
+	}
+
+	void serve(ssh_session session) {
+		ssh_set_auth_methods(session, m_script.methods);
+		if (ssh_handle_key_exchange(session) != SSH_OK) return;
+
+		size_t round = 0;
+		bool right = true;
+
+		/* So that a client sitting on a question does not hold the join. */
+		long seconds = 1;
+		ssh_options_set(session, SSH_OPTIONS_TIMEOUT, &seconds);
+
+		while (!m_stop) {
+			ssh_message message = ssh_message_get(session);
+			if (!message) {
+				if (!ssh_is_connected(session)) return;
+				continue;
+			}
+			if (ssh_message_type(message) == SSH_REQUEST_AUTH) {
+				answer(session, message, round, right);
+			} else {
+				ssh_message_reply_default(message);
+			}
+			ssh_message_free(message);
+		}
+	}
+
+	void ask(ssh_message message, const round_t &round) {
+		std::vector<const char *> prompts;
+		std::vector<char> echo;
+		for (const std::string &prompt : round.prompts) {
+			prompts.push_back(prompt.c_str());
+			echo.push_back(round.shown ? 1 : 0);
+		}
+		ssh_message_auth_interactive_request(message, round.name.c_str(), round.instruction.c_str(),
+		                                     (unsigned int)prompts.size(), prompts.data(), echo.data());
+	}
+
+	void answer(ssh_session session, ssh_message message, size_t &round, bool &right) {
+		switch (ssh_message_subtype(message)) {
+		case SSH_AUTH_METHOD_NONE:
+			if (m_script.open_to_all) ssh_message_auth_reply_success(message, 0);
+			else ssh_message_reply_default(message);
+			return;
+
+		case SSH_AUTH_METHOD_PASSWORD:
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+			/* The callback that replaces it answers for one connection; this
+			 * script answers message by message. */
+			if (m_script.password.empty() || m_script.password != ssh_message_auth_password(message)) {
+#pragma GCC diagnostic pop
+				ssh_message_reply_default(message);
+				return;
+			}
+			if (m_script.methods_after_password) {
+				ssh_set_auth_methods(session, m_script.methods_after_password);
+				ssh_message_auth_set_methods(message, m_script.methods_after_password);
+				ssh_message_auth_reply_success(message, 1);
+				return;
+			}
+			ssh_message_auth_reply_success(message, 0);
+			return;
+
+		case SSH_AUTH_METHOD_INTERACTIVE:
+			break;
+
+		default:
+			ssh_message_reply_default(message);
+			return;
+		}
+
+		if (!ssh_message_auth_kbdint_is_response(message)) {
+			round = 0;
+			right = true;
+			if (m_script.rounds.empty()) ssh_message_reply_default(message);
+			else ask(message, m_script.rounds.front());
+			return;
+		}
+
+		const round_t &asked = m_script.rounds.at(round);
+		const int count = ssh_userauth_kbdint_getnanswers(session);
+		if (count != int(asked.answers.size())) right = false;
+		for (int i = 0; i < count && right; ++i) {
+			const char *given = ssh_userauth_kbdint_getanswer(session, (unsigned int)i);
+			if (!given || asked.answers.at(size_t(i)) != given) right = false;
+		}
+		if (++round < m_script.rounds.size()) {
+			ask(message, m_script.rounds.at(round));
+			return;
+		}
+		for (int waited = 0; waited < m_script.verdict_delay_ms && !m_stop; waited += 20)
+			std::this_thread::sleep_for(std::chrono::milliseconds(20));
+		if (right) ssh_message_auth_reply_success(message, 0);
+		else ssh_message_reply_default(message);
+	}
+
+	script_t m_script;
+	ssh_bind m_bind = nullptr;
+	quint16 m_port = 0;
+	std::atomic<bool> m_stop{ false };
+	std::atomic<int> m_connections{ 0 };
+	std::thread m_thread;
+};
+
+/* The client's end, and what it was asked. */
+struct client_t {
+	std::unique_ptr<bssh_ssh_session> session{ bssh_ssh_session::create() };
+	QSignalSpy password{ session.get(), &bssh_ssh_session::password_required };
+	QSignalSpy refused{ session.get(), &bssh_ssh_session::password_rejected };
+	QSignalSpy questions{ session.get(), &bssh_ssh_session::questions_asked };
+	QSignalSpy answers_refused{ session.get(), &bssh_ssh_session::answers_rejected };
+	QSignalSpy login_refused{ session.get(), &bssh_ssh_session::login_refused };
+	QSignalSpy failed{ session.get(), &bssh_ssh_session::failed };
+
+	explicit client_t(const scripted_server &server) {
+		QObject::connect(session.get(), &bssh_ssh_session::host_key_unknown, session.get(),
+		                 [this] { session->accept_host_key(); });
+		session->connect_to_host(QStringLiteral("127.0.0.1"), server.port(), QStringLiteral("alice"));
+	}
+
+	bool in() const { return session->state() == bssh_ssh_session::CONNECTED; }
+	QStringList last_prompts() const { return questions.last().at(1).toStringList(); }
+};
+
+const round_t the_password{ { "Password: " }, { "sesame" }, false, "", "" };
+const round_t the_code{ { "Verification code: " }, { "123456" }, false, "", "" };
+
+} /* namespace */
+
+/*
+ * No agent and no keys: either would be offered first, and the agent of
+ * whoever runs the suite is theirs. The suite's own HOME has none.
+ */
+void login_test::initTestCase() {
+	m_agent = qgetenv("SSH_AUTH_SOCK");
+	qunsetenv("SSH_AUTH_SOCK");
+}
+
+void login_test::cleanupTestCase() {
+	if (!m_agent.isEmpty()) qputenv("SSH_AUTH_SOCK", m_agent);
+}
+
+void login_test::only_a_plain_password_question_is_a_password() {
+	const char *plain[] = { "Password:", "Password: ", "password", "Password for alice@box:",
+	                        "(alice@box.example) Password: " };
+	for (const char *prompt : plain)
+		QVERIFY2(bssh_asks_for_password(QString::fromUtf8(prompt)), prompt);
+
+	/* Each of these answered with a stored password would be a wrong
+	 * answer given without anybody seeing the question. */
+	const char *others[] = { "", "Verification code: ", "One-time password (OATH) for `alice': ",
+	                         "New password: ", "Current password: ", "Retype new password: ",
+	                         "Password or code:", "Passcode or option (1-3): ", "Password expired. New:",
+	                         "(alice@box) One-time password:" };
+	for (const char *prompt : others)
+		QVERIFY2(!bssh_asks_for_password(QString::fromUtf8(prompt)), prompt);
+}
+
+void login_test::a_code_is_asked_for_after_the_password() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_INTERACTIVE | SSH_AUTH_METHOD_PASSWORD;
+	script.rounds = { the_password, the_code };
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 1, 15000);
+	client.session->authenticate_password(QStringLiteral("sesame"));
+	QTRY_COMPARE_WITH_TIMEOUT(client.questions.count(), 1, 15000);
+	QCOMPARE(client.last_prompts(), QStringList({ QStringLiteral("Verification code: ") }));
+	QCOMPARE(client.questions.last().at(2).value<QList<bool>>(), QList<bool>({ false }));
+	QVERIFY(!client.in());
+	client.session->answer_questions({ QStringLiteral("123456") });
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.password.count(), 1);
+	QCOMPARE(client.refused.count(), 0);
+}
+
+/* FreeBSD's sshd as it ships: the password, and only as a question. */
+void login_test::a_password_only_asked_as_a_question_gets_in() {
+	script_t script;
+	script.rounds = { the_password };
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 1, 15000);
+	client.session->authenticate_password(QStringLiteral("wrong"));
+	QTRY_COMPARE_WITH_TIMEOUT(client.refused.count(), 1, 15000);
+
+	/* The next one is tried on the same connection, without being asked
+	 * for twice. */
+	client.session->authenticate_password(QStringLiteral("sesame"));
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.password.count(), 1);
+	QCOMPARE(client.questions.count(), 0);
+	QCOMPARE(server.connections(), 1);
+}
+
+void login_test::refused_answers_are_asked_for_again() {
+	script_t script;
+	script.rounds = { the_password, the_code };
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 1, 15000);
+	client.session->authenticate_password(QStringLiteral("sesame"));
+	QTRY_COMPARE_WITH_TIMEOUT(client.questions.count(), 1, 15000);
+	client.session->answer_questions({ QStringLiteral("000000") });
+
+	/* Not the password refused: nobody knows which of the two it was. */
+	QTRY_COMPARE_WITH_TIMEOUT(client.answers_refused.count(), 1, 15000);
+	QCOMPARE(client.refused.count(), 0);
+	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 2, 15000);
+	client.session->authenticate_password(QStringLiteral("sesame"));
+	QTRY_COMPARE_WITH_TIMEOUT(client.questions.count(), 2, 15000);
+	client.session->answer_questions({ QStringLiteral("123456") });
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(server.connections(), 1);
+}
+
+void login_test::questions_the_server_has_none_of_fall_back_to_the_password() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_INTERACTIVE | SSH_AUTH_METHOD_PASSWORD;
+	script.password = "sesame";
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 1, 15000);
+	client.session->authenticate_password(QStringLiteral("sesame"));
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.questions.count(), 0);
+}
+
+/* AuthenticationMethods password,keyboard-interactive. */
+void login_test::a_password_can_be_half_of_it() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PASSWORD;
+	script.password = "sesame";
+	script.methods_after_password = SSH_AUTH_METHOD_INTERACTIVE;
+	script.rounds = { the_code };
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.password.count(), 1, 15000);
+	client.session->authenticate_password(QStringLiteral("sesame"));
+	QTRY_COMPARE_WITH_TIMEOUT(client.questions.count(), 1, 15000);
+	client.session->answer_questions({ QStringLiteral("123456") });
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.failed.count(), 0);
+}
+
+void login_test::a_server_that_takes_only_keys_says_so() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PUBLICKEY;
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.failed.count(), 1, 15000);
+	QCOMPARE(client.password.count(), 0);
+	QCOMPARE(client.login_refused.count(), 1);
+	const QString why = client.failed.last().at(0).toString();
+	QVERIFY2(why.contains(QStringLiteral("with a key only")), qPrintable(why));
+}
+
+void login_test::a_server_that_wants_nothing_is_let_in() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PASSWORD;
+	script.open_to_all = true;
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(client.password.count(), 0);
+}
+
+void login_test::what_the_server_says_comes_with_the_question() {
+	script_t script;
+	const round_t notice{ {}, {}, false, "", "Your password expires in 3 days." };
+	const round_t choice{ { "Passcode or option (1-2): ", "Reason: " }, { "1", "work" }, true,
+	                      "Two-factor login", "1. Push to phone\n2. Call" };
+	script.rounds = { notice, choice };
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.questions.count(), 1, 15000);
+	QCOMPARE(client.questions.last().at(0).toString(),
+	         QStringLiteral("Your password expires in 3 days.\nTwo-factor login\n"
+	                        "1. Push to phone\n2. Call"));
+	QCOMPARE(client.last_prompts().size(), 2);
+	QCOMPARE(client.questions.last().at(2).value<QList<bool>>(), QList<bool>({ true, true }));
+	client.session->answer_questions({ QStringLiteral("1"), QStringLiteral("work") });
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+}
+
+/*
+ * A push waits for a person with a phone, and the tab can be closed
+ * meanwhile. Closing waits for the worker's thread, so a login that held
+ * it held the window: the bound is far under the server's delay.
+ */
+void login_test::a_tab_closes_while_the_server_thinks() {
+	script_t script;
+	script.rounds = { the_code };
+	script.verdict_delay_ms = 8000;
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server);
+	QTRY_COMPARE_WITH_TIMEOUT(client.questions.count(), 1, 15000);
+	client.session->answer_questions({ QStringLiteral("123456") });
+	QTest::qWait(300);
+	QVERIFY(!client.in());
+
+	QElapsedTimer closing;
+	closing.start();
+	client.session.reset();
+	QVERIFY2(closing.elapsed() < 3000, qPrintable(QString::number(closing.elapsed())));
+}
