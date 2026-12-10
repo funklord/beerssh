@@ -31,7 +31,7 @@ QString quoted(const QString &text) {
 QString bssh_key_install_command(const QString &public_line) {
 	const QString key = public_line.section(QLatin1Char(' '), 0, 1);
 	const QString script = QStringLiteral(
-	        "cd; umask 077; f=.ssh/authorized_keys; "
+	        "cd || exit 1; umask 077; f=.ssh/authorized_keys; "
 	        "[ -f /etc/openwrt_release ] && [ \"$(id -u)\" = 0 ] && f=/etc/dropbear/authorized_keys; "
 	        "d=$(dirname \"$f\"); mkdir -p \"$d\" || exit 1; "
 	        "if grep -qF %1 \"$f\" 2>/dev/null; then echo %3; exit 0; fi; "

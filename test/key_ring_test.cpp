@@ -406,17 +406,21 @@ void key_ring_test::a_server_that_cannot_take_a_key_says_so() {
 	QCOMPARE(bssh_key_install_answer("Welcome!\r\nBSSH-KEY-ADDED\r\n"), BSSH_KEY_ADDED);
 
 #ifndef Q_OS_WIN
-	/* A home that is a file: nothing can be made in it. */
+	/* A home that is a file: nothing is put anywhere else instead. */
 	const QString home = write_private(m_dir->filePath(QStringLiteral("not-a-home")), "x");
 	QProcess process;
 	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
 	environment.insert(QStringLiteral("HOME"), home);
 	process.setProcessEnvironment(environment);
-	process.setWorkingDirectory(QStringLiteral("/proc"));
+	const QString elsewhere = m_dir->filePath(QStringLiteral("elsewhere"));
+	QVERIFY(QDir().mkpath(elsewhere));
+	process.setWorkingDirectory(elsewhere);
 	process.start(QStringLiteral("/bin/sh"), { QStringLiteral("-c"),
 	              bssh_key_install_command(QStringLiteral("ssh-ed25519 AAAA x")) });
 	QVERIFY(process.waitForFinished(20000));
 	QCOMPARE(bssh_key_install_answer(process.readAllStandardOutput()), BSSH_KEY_NOT_ADDED);
+	QVERIFY2(QDir(elsewhere).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot),
+	         "the key went into the directory the command was started in");
 #endif
 }
 

@@ -18,8 +18,8 @@ expect = "a_key_is_added_to_a_server_once"
 [[sabotage]]
 name = "the file is made for everyone to read"
 file = "src/model/key_install.cpp"
-find = "cd; umask 077; f="
-replace = "cd; umask 022; f="
+find = "umask 077; f="
+replace = "umask 022; f="
 expect = "a_key_is_added_to_a_server_once"
 
 [[sabotage]]
@@ -57,3 +57,10 @@ file = "src/model/key_install.cpp"
 find = "QLatin1String(\"'\\\"'\\\"'\"))"
 replace = "QLatin1String(\"'\\\\''\"))"
 expect = "a_key_is_added_to_a_server_once"
+
+[[sabotage]]
+name = "a home that cannot be entered is passed over"
+file = "src/model/key_install.cpp"
+find = "\"cd || exit 1; umask"
+replace = "\"cd; umask"
+expect = "a_server_that_cannot_take_a_key_says_so"
