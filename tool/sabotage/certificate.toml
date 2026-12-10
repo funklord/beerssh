@@ -1,0 +1,31 @@
+# Sabotages for sec 11's certificates: offered with the key they are for,
+# and read as what a person picked rather than as what it should have been.
+# That a server lets one in is live_ssh_test's, by make check-ssh.
+
+[[sabotage]]
+name = "a certificate goes to the first key there is"
+file = "src/model/key_ring.cpp"
+find = "\t\tif (!bssh_certificate_fits(certificate, key.public_line)) continue;\n"
+replace = ""
+expect = "a_certificate_goes_to_its_own_key"
+
+[[sabotage]]
+name = "a key is offered without its certificate"
+file = "src/model/key_ring.cpp"
+find = "offered.append(bssh_with_certificate(text, key.certificate));"
+replace = "offered.append(text);"
+expect = "a_certificate_goes_to_its_own_key"
+
+[[sabotage]]
+name = "a server's certificate is taken to log in with"
+file = "src/ssh/key_material.cpp"
+find = "\tif (purpose != 1) return"
+replace = "\tif (purpose > 2) return"
+expect = "a_certificate_of_no_use_is_explained"
+
+[[sabotage]]
+name = "one that ran out is shown as good"
+file = "src/ui/key_page.cpp"
+find = "\tconst bool past = until < QDateTime::currentDateTime();\n"
+replace = "\tconst bool past = false;\n"
+expect = "the_page_says_until_when_a_certificate_lasts"

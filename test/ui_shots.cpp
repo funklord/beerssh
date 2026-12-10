@@ -276,7 +276,17 @@ void bssh_ui_shots::render_touch_surfaces() {
 			file.setValue(QStringLiteral("a/name"), QStringLiteral("This phone"));
 			file.setValue(QStringLiteral("a/public"), QStringLiteral("ssh-ed25519 AAAA This phone"));
 			file.setValue(QStringLiteral("b/name"), QStringLiteral("build server (europe)"));
-			file.setValue(QStringLiteral("b/public"), QStringLiteral("ecdsa-sha2-nistp256 AAAA build"));
+			file.setValue(QStringLiteral("b/public"), QStringLiteral("ssh-ed25519 AAAA build"));
+			/* Signed until 2036, by an authority made for this picture. */
+			file.setValue(QStringLiteral("b/certificate"), QString::fromLatin1(
+			               "ssh-ed25519-cert-v01@openssh.com AAAAIHNzaC1lZDI1NTE5LWNlcnQtdjAxQG9wZW5zc2guY29tAAA"
+			               "AIMoNx2u6dTiBgEm9JuYauvv5+DjkLnSFqH3hoI9HLXxfAAAAIP7aktNGGsnf6YncQ0NftU6IM74CeX7vafC"
+			               "2pxaF9szQAAAAAAAAAAAAAAABAAAAB2V4YW1wbGUAAAAJAAAABWFsaWNlAAAAAGsODgAAAAAAfe20WAAAAAA"
+			               "AAACCAAAAFXBlcm1pdC1YMTEtZm9yd2FyZGluZwAAAAAAAAAXcGVybWl0LWFnZW50LWZvcndhcmRpbmcAAAA"
+			               "AAAAAFnBlcm1pdC1wb3J0LWZvcndhcmRpbmcAAAAAAAAACnBlcm1pdC1wdHkAAAAAAAAADnBlcm1pdC11c2V"
+			               "yLXJjAAAAAAAAAAAAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIAmfoTKGeew0TjVFdeSZIQhJF9/RwN7K0dxdrFs"
+			               "Ix5c3AAAAUwAAAAtzc2gtZWQyNTUxOQAAAEDgJGCaG1jFCB+MYx3H+3nCXyEDNG0nOoVZSK0JOga4dgG8bwm"
+			               "8bjTZMBG/rdWAQLDvJqi7/TVKdKlydQbFvEYP"));
 		}
 		bssh_key_page keys([] { return true; });
 		keys.findChild<QListWidget *>()->setCurrentRow(0);

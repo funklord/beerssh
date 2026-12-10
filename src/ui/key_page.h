@@ -60,6 +60,9 @@ public:
 	 */
 	bool add_new_key(const QString &name);
 	bool import_text(const QByteArray &text, const QString &suggested_name);
+
+	/* What import_text() does with a certificate: it goes to its key. */
+	bool import_certificate(const QByteArray &text);
 	bool copy_public_key();
 	bool remove_key(const QString &name);
 	void add_to_server(bssh_session *session);

@@ -1,6 +1,7 @@
 #include "ui/key_page.h"
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -8,6 +9,7 @@
 #include <QGuiApplication>
 #include <QLabel>
 #include <QListWidget>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPointer>
@@ -25,6 +27,22 @@
 #include "ui/password_prompt.h"
 #include "ui/touch_metrics.h"
 #include "ui/wrapped_note.h"
+
+namespace {
+
+/* Until when, since one that ran out is why a server that took the key
+ * yesterday does not today. Empty for one that never does. */
+QString certificate_term(const QString &line, bool *over = nullptr) {
+	bssh_certificate_t certificate;
+	if (!bssh_read_certificate(line.toLatin1(), &certificate, nullptr) || !certificate.valid_until) return QString();
+	const QDateTime until = QDateTime::fromSecsSinceEpoch(certificate.valid_until);
+	const bool past = until < QDateTime::currentDateTime();
+	if (over) *over = past;
+	return (past ? QStringLiteral(" ran out %1") : QStringLiteral(" until %1"))
+	        .arg(QLocale().toString(until, QLocale::ShortFormat));
+}
+
+} /* namespace */
 
 bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
     : QWidget(parent),
@@ -48,6 +66,7 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 	        this));
 
 	m_list->setObjectName(QStringLiteral("key_list"));
+	m_list->setWordWrap(true);   /* a certificate's date is past a phone's width */
 	m_list->setAccessibleName(QStringLiteral("SSH keys"));
 	outer->addWidget(m_list, 1);
 
@@ -129,7 +148,10 @@ void bssh_key_page::reload() {
 	for (const bssh_ring_key_t &key : bssh_ring_keys()) {
 		/* The kind beside the name, since a server may refuse one. */
 		QListWidgetItem *item = new QListWidgetItem(
-		        QStringLiteral("%1  (%2)").arg(key.name, key.public_line.section(QLatin1Char(' '), 0, 0)),
+		        QStringLiteral("%1  (%2%3)").arg(key.name, key.public_line.section(QLatin1Char(' '), 0, 0),
+		                                         key.certificate.isEmpty() ? QString()
+		                                                 : QStringLiteral(", certificate")
+		                                                           + certificate_term(key.certificate)),
 		        m_list);
 		item->setData(Qt::UserRole, key.name);
 		item->setToolTip(key.public_line);
@@ -204,7 +226,7 @@ void bssh_key_page::import_from_file() {
 	/* As the font import's picker: a key has no type Android lists it
 	 * under, and no extension worth a filter on a desktop. */
 	const bssh_platform *platform = bssh_platform::instance();
-	QFileDialog dialog(this, QStringLiteral("Import a private key"));
+	QFileDialog dialog(this, QStringLiteral("Import a private key or its certificate"));
 	dialog.setAcceptMode(QFileDialog::AcceptOpen);
 	dialog.setFileMode(QFileDialog::ExistingFile);
 	if (platform && platform->is_touch_primary()) {
@@ -235,6 +257,8 @@ void bssh_key_page::import_from_clipboard() {
 }
 
 bool bssh_key_page::import_text(const QByteArray &text, const QString &suggested_name) {
+	if (bssh_is_certificate(text)) return import_certificate(text);
+
 	QByteArray key;
 	QString why;
 	QString passphrase;
@@ -255,6 +279,22 @@ bool bssh_key_page::import_text(const QByteArray &text, const QString &suggested
 	const QString name = ask_for_name(QStringLiteral("A name for the imported key"), suggested_name);
 	if (name.isNull() || !add(name, key)) return false;
 	say(QStringLiteral("%1 is imported.").arg(name));
+	return true;
+}
+
+bool bssh_key_page::import_certificate(const QByteArray &text) {
+	bssh_certificate_t certificate;
+	QString name;
+	QString why;
+	if (!bssh_read_certificate(text, &certificate, &why) || !bssh_ring_certify(certificate.line, &name, &why)) {
+		say(why);
+		return false;
+	}
+	reload();
+	bool over = false;
+	const QString term = certificate_term(certificate.line, &over);
+	say((over ? QStringLiteral("%1 has its certificate, but it%2. Servers will refuse it.")
+	          : QStringLiteral("%1 has its certificate%2.")).arg(name, term));
 	return true;
 }
 

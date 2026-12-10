@@ -44,4 +44,31 @@ bssh_key_read_t bssh_key_file_opens(const QString &path, const QString &passphra
  */
 QString bssh_public_key_line(const QByteArray &key, const QString &comment);
 
+/*
+ * A certificate for a key: an authority's signature saying who may log in
+ * with it, for servers that trust the authority and know no keys. It is the
+ * `-cert.pub` file beside a key, and nothing in it is secret.
+ */
+struct bssh_certificate_t {
+	QString line;             /* type and blob, without the comment */
+	qint64 valid_until = 0;   /* seconds since 1970; 0 for always */
+};
+
+/* Whether `text` is one, or means to be: by its first word. */
+bool bssh_is_certificate(const QByteArray &text);
+
+/* Reads one that is for logging in; `error` says why it is not. */
+bool bssh_read_certificate(const QByteArray &text, bssh_certificate_t *certificate, QString *error);
+
+/* Whether a certificate's line and a public key's are of one key. */
+bool bssh_certificate_fits(const QString &certificate, const QString &public_line);
+
+/*
+ * A private key and its certificate as one text, which is how a login is
+ * handed them, and the two apart again; `certificate` is empty where there
+ * is none.
+ */
+QByteArray bssh_with_certificate(const QByteArray &key, const QString &certificate);
+void bssh_split_certificate(const QByteArray &text, QByteArray *key, QByteArray *certificate);
+
 #endif /* BSSH_KEY_MATERIAL_H */

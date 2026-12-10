@@ -73,6 +73,16 @@ chmod 600 "$DIR/home/.ssh/id_test"
 cp "$DIR/home/.ssh/id_test.pub" "$DIR/authorized_keys"
 chmod 600 "$DIR/authorized_keys"
 
+# Keys the server does not know and an authority it trusts has signed: one
+# locked, and one of RSA, whose signatures go by other names than the key.
+ssh-keygen -q -t ed25519 -f "$DIR/ca" -N ''
+for signed in "id_signed:" "id_signed_locked:open sesame" "id_signed_rsa:"; do
+	kind=ed25519
+	case $signed in *rsa*) kind=rsa ;; esac
+	ssh-keygen -q -t $kind -f "$DIR/home/.ssh/${signed%%:*}" -N "${signed#*:}"
+	ssh-keygen -q -s "$DIR/ca" -I check-ssh -n "$(id -un)" "$DIR/home/.ssh/${signed%%:*}.pub"
+done
+
 # Loopback only, this key only, no passwords: the "without the key" test
 # is only meaningful if there is genuinely no other way in.
 cat > "$DIR/sshd_config" <<EOF
@@ -81,6 +91,7 @@ ListenAddress 127.0.0.1
 HostKey $DIR/hostkey
 PidFile $DIR/sshd.pid
 AuthorizedKeysFile $DIR/authorized_keys
+TrustedUserCAKeys $DIR/ca.pub
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
@@ -128,6 +139,7 @@ run_phase() {
 	shift
 	BSSH_TEST_SSH_PORT=$PORT \
 	BSSH_TEST_SSH_KEY="$DIR/home/.ssh/id_test" \
+	BSSH_TEST_SSH_SIGNED="$DIR/home/.ssh/id_signed" \
 	BSSH_TEST_SSH_PHASE="$phase" \
 	BSSH_TEST_SESSION_DIR="$DIR/run/beerssh-session" \
 	BSSH_TEST_SESSION_BIN="$DIR/bin/beerssh-session" \

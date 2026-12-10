@@ -21,6 +21,7 @@ struct bssh_ring_key_t {
 	QString name;
 	QString secret;        /* its id in the secret store */
 	QString public_line;   /* what a server's authorized_keys takes */
+	QString certificate;   /* an authority's signature on it, or empty */
 };
 
 /* By name, whether or not the store is locked. */
@@ -38,6 +39,13 @@ bool bssh_ring_name_ok(const QString &name, QString *error);
  * cannot be written the secret is taken back.
  */
 bool bssh_ring_add(const QString &name, const QByteArray &key, QString *error);
+
+/*
+ * Keeps a certificate (ssh/key_material.h) with the key it is for, in place
+ * of the one that key had, and says which in `name`. It is public, so the
+ * store stays as it is, locked or not.
+ */
+bool bssh_ring_certify(const QString &certificate, QString *name, QString *error);
 
 /* Forgets a key and erases its private half; the store must be unlocked. */
 bool bssh_ring_remove(const QString &name, QString *error);

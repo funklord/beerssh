@@ -57,15 +57,45 @@ bssh_auth_outcome_t bssh_auth_outcome(int auth_result) {
 
 /*
  * Asked first whether the server would take it, as ssh(1) does: a
- * signature is made only for a key that can work.
+ * signature is made only for a key that can work. And as there, a key with
+ * a certificate is offered with it and then without.
  */
 static bssh_auth_outcome_t offer_keys(ssh_session on, const QList<QByteArray> &keys) {
+	struct offer_t {
+		QByteArray key;
+		QByteArray certificate;
+	};
+	QList<offer_t> offers;
 	for (const QByteArray &text : keys) {
+		offer_t offer;
+		bssh_split_certificate(text, &offer.key, &offer.certificate);
+		if (!offer.certificate.isEmpty()) offers.append(offer);
+		offers.append({ offer.key, QByteArray() });
+	}
+
+	for (const offer_t &offer : offers) {
 		ssh_key key = nullptr;
-		if (ssh_pki_import_privkey_base64(text.constData(), nullptr, nullptr, nullptr, &key) != SSH_OK)
+		if (ssh_pki_import_privkey_base64(offer.key.constData(), nullptr, nullptr, nullptr, &key) != SSH_OK)
 			continue;
-		int rc = ssh_userauth_try_publickey(on, nullptr, key);
+		ssh_key certificate = nullptr;
+		if (!offer.certificate.isEmpty()) {
+			const QList<QByteArray> words = offer.certificate.split(' ');
+			if (ssh_pki_import_cert_base64(words.value(1).constData(),
+			                               ssh_key_type_from_name(words.first().constData()),
+			                               &certificate) != SSH_OK
+			    || ssh_pki_copy_cert_to_privkey(certificate, key) != SSH_OK) {
+				ssh_key_free(certificate);
+				ssh_key_free(key);
+				continue;
+			}
+		}
+
+		/* Asked with the certificate itself: of a private key that has one
+		 * libssh sends the certificate under the plain key's type, which
+		 * OpenSSH refuses. Signed with the key, which then names it right. */
+		int rc = ssh_userauth_try_publickey(on, nullptr, certificate ? certificate : key);
 		if (rc == SSH_AUTH_SUCCESS) rc = ssh_userauth_publickey(on, nullptr, key);
+		ssh_key_free(certificate);
 		ssh_key_free(key);
 
 		const bssh_auth_outcome_t outcome = bssh_auth_outcome(rc);

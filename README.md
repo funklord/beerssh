@@ -91,7 +91,8 @@ A phone has no `~/.ssh`, so BeerSSH keeps **keys of its own** there, and on
 the desktop if you like: *SSH Keys* makes one or imports one, and *Add to
 Server* puts its public half on any host you are connected to, the way
 `ssh-copy-id` does. The private half is in the credential store and in no
-file.
+file. Where the servers trust an authority that signs keys, import the
+certificate too: it goes to the key it is for.
 
 **It takes xterm's and konsole's arguments**, because a terminal that opens a
 local shell has to answer to the vocabulary people already have:

@@ -63,6 +63,7 @@ QList<bssh_ring_key_t> bssh_ring_keys() {
 		key.secret = QStringLiteral("ssh-key/") + group;
 		key.name = file.value(QStringLiteral("name")).toString();
 		key.public_line = file.value(QStringLiteral("public")).toString();
+		key.certificate = file.value(QStringLiteral("certificate")).toString();
 		file.endGroup();
 		if (!key.name.isEmpty()) keys.append(key);
 	}
@@ -112,6 +113,25 @@ bool bssh_ring_add(const QString &name, const QByteArray &key, QString *error) {
 		return refuse(error, QStringLiteral("The list of keys could not be written."));
 	}
 	return true;
+}
+
+bool bssh_ring_certify(const QString &certificate, QString *name, QString *error) {
+	const bssh_store_lock lock(lock_path(), "keys");
+	for (const bssh_ring_key_t &key : bssh_ring_keys()) {
+		if (!bssh_certificate_fits(certificate, key.public_line)) continue;
+
+		QSettings file(ring_path(), QSettings::IniFormat);
+		file.beginGroup(key.secret.section(QLatin1Char('/'), 1));
+		file.setValue(QStringLiteral("certificate"), certificate);
+		file.endGroup();
+		file.sync();
+		if (file.status() != QSettings::NoError)
+			return refuse(error, QStringLiteral("The list of keys could not be written."));
+		if (name) *name = key.name;
+		return true;
+	}
+	return refuse(error, QStringLiteral("This certificate is for a key that is not here. Import its "
+	                                    "private key first."));
 }
 
 bool bssh_ring_remove(const QString &name, QString *error) {
@@ -176,7 +196,7 @@ QList<QByteArray> bssh_ring_offer(const QString &identity, QString *problem) {
 	QList<QByteArray> offered;
 	for (const bssh_ring_key_t &key : keys) {
 		const QByteArray text = store->load(key.secret).toLatin1();
-		if (!text.isEmpty()) offered.append(text);
+		if (!text.isEmpty()) offered.append(bssh_with_certificate(text, key.certificate));
 		else refuse(problem, QStringLiteral("the key %1 could not be read from the credential store").arg(key.name));
 	}
 	return offered;

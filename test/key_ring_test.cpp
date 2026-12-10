@@ -15,6 +15,7 @@
 #include <QStandardPaths>
 #include <QTest>
 #include <QTimer>
+#include <QUuid>
 
 #include "fake_ssh_session.h"
 #include "model/key_install.h"
@@ -200,6 +201,109 @@ void key_ring_test::what_is_not_a_private_key_is_named() {
 		QString why;
 		QCOMPARE(bssh_read_private_key(each.text, QString(), &key, &why), BSSH_KEY_UNREADABLE);
 		QVERIFY2(why.contains(QString::fromUtf8(each.says)), qPrintable(why));
+	}
+}
+
+namespace {
+
+/* A key made and signed by an authority of this test's; its certificate's
+ * text. `how` is ssh-keygen's, for how long and for what. */
+QByteArray signed_key(const QString &dir, const char *type, const QStringList &how, QByteArray *key) {
+	const QString authority = dir + QStringLiteral("/authority");
+	const QString path = dir + QStringLiteral("/signed-") + QUuid::createUuid().toString(QUuid::Id128);
+	if (!QFile::exists(authority))
+		keygen({ QStringLiteral("-q"), QStringLiteral("-t"), QStringLiteral("ed25519"),
+		         QStringLiteral("-N"), QString(), QStringLiteral("-f"), authority });
+	keygen({ QStringLiteral("-q"), QStringLiteral("-t"), QString::fromLatin1(type), QStringLiteral("-N"),
+	         QString(), QStringLiteral("-f"), path });
+	keygen(QStringList({ QStringLiteral("-q"), QStringLiteral("-s"), authority, QStringLiteral("-I"),
+	                     QStringLiteral("test"), QStringLiteral("-n"), QStringLiteral("alice") })
+	       + how + QStringList(path + QStringLiteral(".pub")));
+	if (key) *key = contents(path);
+	return contents(path + QStringLiteral("-cert.pub"));
+}
+
+} /* namespace */
+
+void key_ring_test::a_certificate_goes_to_its_own_key() {
+	if (tool(QStringLiteral("ssh-keygen")).isEmpty()) QSKIP("no ssh-keygen here to sign one");
+	QVERIFY(bssh_ring_add(QStringLiteral("another"), bssh_make_private_key(), nullptr));
+
+	for (const char *type : { "ed25519", "ecdsa", "rsa" }) {
+		QByteArray key;
+		const QByteArray text = signed_key(m_dir->path(), type, {}, &key);
+		QVERIFY2(bssh_is_certificate(text), type);
+		bssh_certificate_t certificate;
+		QString why, name;
+		QVERIFY2(bssh_read_certificate(text, &certificate, &why), qPrintable(why));
+		QCOMPARE(certificate.valid_until, 0);
+
+		/* Not here yet: said, and given to nobody. */
+		QVERIFY(!bssh_ring_certify(certificate.line, &name, &why));
+		QVERIFY2(why.contains(QStringLiteral("not here")), qPrintable(why));
+
+		const QString mine = QString::fromLatin1(type);
+		QVERIFY(bssh_ring_add(mine, key, nullptr));
+		g_store->open = false;   /* nothing secret in it, so no need */
+		QVERIFY2(bssh_ring_certify(certificate.line, &name, &why), qPrintable(why));
+		g_store->open = true;
+		QCOMPARE(name, mine);
+
+		/* Offered as one, and apart again as the two it was. */
+		const QList<QByteArray> offered = bssh_ring_offer(bssh_ring_reference(mine), nullptr);
+		QCOMPARE(offered.size(), 1);
+		QByteArray alone, with;
+		bssh_split_certificate(offered.first(), &alone, &with);
+		QCOMPARE(QString::fromLatin1(with), certificate.line);
+		QCOMPARE(bssh_public_key_line(alone, QString()), bssh_public_key_line(key, QString()));
+	}
+	QVERIFY(bssh_ring_offer(bssh_ring_reference(QStringLiteral("another")), nullptr).first().trimmed()
+	                .endsWith("-----"));
+}
+
+void key_ring_test::a_certificate_of_no_use_is_explained() {
+	if (tool(QStringLiteral("ssh-keygen")).isEmpty()) QSKIP("no ssh-keygen here to sign one");
+	QString why;
+	const QByteArray server = signed_key(m_dir->path(), "ed25519", { QStringLiteral("-h") }, nullptr);
+	QVERIFY(!bssh_read_certificate(server, nullptr, &why));
+	QVERIFY2(why.contains(QStringLiteral("server's")), qPrintable(why));
+
+	/* Cut anywhere, which the file picker and the clipboard both allow: an
+	 * answer, and never a certificate. */
+	const QByteArray whole = signed_key(m_dir->path(), "ed25519", {}, nullptr);
+	const QList<QByteArray> words = whole.trimmed().split(' ');
+	const QByteArray blob = QByteArray::fromBase64(words.at(1));
+	for (qsizetype size = 0; size < blob.size(); size += 3) {
+		const QByteArray cut = words.first() + ' ' + blob.left(size).toBase64();
+		QVERIFY2(!bssh_read_certificate(cut, nullptr, nullptr), qPrintable(QString::number(size)));
+	}
+	QVERIFY(!bssh_read_certificate(words.first(), nullptr, nullptr));
+	QVERIFY(!bssh_is_certificate(QByteArray()));
+	QVERIFY(!bssh_is_certificate(bssh_public_key_line(bssh_make_private_key(), QString()).toLatin1()));
+}
+
+void key_ring_test::the_page_says_until_when_a_certificate_lasts() {
+	if (tool(QStringLiteral("ssh-keygen")).isEmpty()) QSKIP("no ssh-keygen here to sign one");
+	bssh_key_page page([] { return true; });
+	page.show();
+	const struct { const char *name; QStringList how; const char *says; } cases[] = {
+		{ "for ever", {}, "certificate)" },
+		{ "for now", { QStringLiteral("-V"), QStringLiteral("-1d:+400d") }, "certificate until " },
+		{ "over", { QStringLiteral("-V"), QStringLiteral("20200101:20200102") }, "certificate ran out " },
+	};
+	const QListWidget *list = page.findChild<QListWidget *>(QStringLiteral("key_list"));
+	const QLabel *said = page.findChild<QLabel *>(QStringLiteral("key_said"));
+	for (const auto &one : cases) {
+		QByteArray key;
+		const QByteArray text = signed_key(m_dir->path(), "ed25519", one.how, &key);
+		const QString name = QString::fromLatin1(one.name);
+		QVERIFY(bssh_ring_add(name, key, nullptr));
+		QVERIFY2(page.import_text(text, QString()), qPrintable(said->text()));
+		QVERIFY2(said->text().startsWith(name + QStringLiteral(" has its certificate")), qPrintable(said->text()));
+		QCOMPARE(said->text().contains(QStringLiteral("refuse")), name == QStringLiteral("over"));
+		const QList<QListWidgetItem *> rows = list->findItems(name + QStringLiteral("  ("), Qt::MatchStartsWith);
+		QCOMPARE(rows.size(), 1);
+		QVERIFY2(rows.first()->text().contains(QString::fromLatin1(one.says)), qPrintable(rows.first()->text()));
 	}
 }
 

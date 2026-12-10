@@ -14954,8 +14954,27 @@ public half and deletes it.
   `'\''` inside a quoted command is misread there, so an apostrophe in a
   key's name is written `'"'"'`.
 
+- **A certificate goes with its key [BUILT 2026-12-10].** Where an authority
+  signs people's keys, the servers trust the authority and know no key, so a
+  key without its `-cert.pub` gets nowhere. A key *file* already had it: libssh
+  looks beside the file, as ssh(1) does, measured with an open key and a
+  locked one. A key in the ring had nowhere to keep one, so such a server
+  could not be reached from a phone. *Import* takes one now, from a file or
+  the clipboard, and gives it to the key it is for, in place of an older one.
+  It is public, so it is in `keys.ini` beside the public line. The row says
+  until when it lasts, or when it ran out, since that is the usual reason a
+  server stops taking it. A server's certificate and one for a key not here
+  are refused in those words. Offered with the certificate and then without,
+  as ssh(1) does. **libssh has to be asked with the certificate and not with
+  the private key that carries it**: of that it sends the certificate under
+  the plain key's type, and OpenSSH refuses. Only the real server showed it
+  (`make check-ssh`, Ed25519 and RSA). **Not done:** a server's own
+  certificate (`@cert-authority` in known_hosts) is not read, so such a host
+  is asked about once like any other.
+
 `key_ring_test`, two cases of `login_test`,
-`tool/sabotage/key-ring.toml`, `tool/sabotage/key-install.toml`.
+`tool/sabotage/key-ring.toml`, `tool/sabotage/key-install.toml`,
+`tool/sabotage/certificate.toml`.
 
 `login_test` runs the real transport against a scripted server in the
 suite; `make check-login` runs it against OpenSSH and PAM in a container,

@@ -14,6 +14,7 @@
 #include <QtTest>
 
 #include "live_ssh_test.h"
+#include "ssh/key_material.h"
 #include "ssh/ssh_session.h"
 #include "model/session.h"
 #include "model/app_settings.h"
@@ -294,6 +295,54 @@ void live_ssh_test::a_named_key_authenticates()
 	QVERIFY2(!out.password_asked, "a key that works must not fall back to a password");
 	QVERIFY2(!out.passphrase_asked, "an unencrypted key must not ask for a passphrase");
 	QVERIFY2(out.shell_replied, "the shell behind the authenticated channel must answer");
+}
+
+/*
+ * The key alone is refused, by the server that takes it signed: as one of
+ * BeerSSH's own, and as a file with its certificate beside it, locked too.
+ */
+void live_ssh_test::a_certificate_lets_in_a_key_the_server_does_not_know()
+{
+	if (!server_available()) return;
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	const QString path = qEnvironmentVariable("BSSH_TEST_SSH_SIGNED");
+	if (path.isEmpty()) QSKIP("needs a key an authority signed; run make check-ssh");
+
+	const auto contents = [](const QString &name) {
+		QFile file(name);
+		return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+	};
+	const auto gets_in = [](const QList<QByteArray> &keys, const QString &identity) {
+		std::unique_ptr<bssh_ssh_session> session(bssh_ssh_session::create());
+		QObject::connect(session.get(), &bssh_ssh_session::host_key_unknown, session.get(),
+		                 [&session] { session->accept_host_key(); });
+		QObject::connect(session.get(), &bssh_ssh_session::key_passphrase_required, session.get(),
+		                 [&session] { session->supply_key_passphrase(QStringLiteral("open sesame")); });
+		QSignalSpy failed(session.get(), &bssh_ssh_session::failed);
+		session->set_offered_keys(keys);
+		session->set_identity_file(identity);
+		session->connect_to_host(QStringLiteral("127.0.0.1"), test_port(), qEnvironmentVariable("USER"));
+		return QTest::qWaitFor([&] {
+			return session->state() == bssh_ssh_session::CONNECTED || failed.count();
+		}, 20000) && session->state() == bssh_ssh_session::CONNECTED;
+	};
+
+	bssh_certificate_t certificate;
+	for (const QString &name : { path + QStringLiteral("_rsa"), path }) {
+		const QByteArray key = contents(name);
+		QString why;
+		QVERIFY2(bssh_read_certificate(contents(name + QStringLiteral("-cert.pub")), &certificate, &why),
+		         qPrintable(why));
+		QVERIFY2(!gets_in({ key }, QString()), "the server takes this key unsigned, so nothing here is shown");
+		QVERIFY2(gets_in({ bssh_with_certificate(key, certificate.line) }, QString()), qPrintable(name));
+	}
+
+	/* A key the server knows still gets in beside a certificate that does
+	 * not fit it. */
+	QVERIFY(gets_in({ bssh_with_certificate(contents(test_key()), certificate.line) }, QString()));
+
+	QVERIFY(gets_in({}, path));
+	QVERIFY(gets_in({}, path + QStringLiteral("_locked")));
 }
 
 void live_ssh_test::the_same_key_works_through_a_tilde()

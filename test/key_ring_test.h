@@ -23,6 +23,10 @@ private slots:
 	void an_encrypted_key_asks_for_its_passphrase();
 	void what_is_not_a_private_key_is_named();
 
+	void a_certificate_goes_to_its_own_key();
+	void a_certificate_of_no_use_is_explained();
+	void the_page_says_until_when_a_certificate_lasts();
+
 	void only_the_public_half_is_in_the_list();
 	void a_name_is_one_keys_only();
 	void a_deleted_key_takes_its_secret_with_it();
