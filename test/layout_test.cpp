@@ -3111,7 +3111,14 @@ void layout_test::no_control_is_narrower_than_the_text_it_shows() {
 	{
 		bssh_host_editor editor(&store);
 		editor.set_profile(profile);
-		check_free_form_fields_own_their_row(QStringLiteral("host editor"), &editor, 5);
+		/* Host, User, Name and Via, and a fuzznet host's device image
+		 * where that is built. The key is chosen, not typed. */
+#ifdef BSSH_FUZZNET
+		const int typed = 5;
+#else
+		const int typed = 4;
+#endif
+		check_free_form_fields_own_their_row(QStringLiteral("host editor"), &editor, typed);
 	}
 	{
 		/*
