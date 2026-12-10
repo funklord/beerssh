@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include <QDir>
+#include <QFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
@@ -145,7 +146,12 @@ QString bssh_ring_name_in(const QString &identity) {
 
 QList<QByteArray> bssh_ring_offer(const QString &identity, QString *problem) {
 	const QString wanted = bssh_ring_name_in(identity);
-	if (wanted.isEmpty() && !identity.isEmpty()) return {};
+	if (wanted.isEmpty() && !identity.isEmpty()) {
+		QString path = identity;
+		if (path.startsWith(QLatin1String("~/")))
+			path.replace(0, 1, QStandardPaths::writableLocation(QStandardPaths::HomeLocation));
+		if (QFile::exists(path)) return {};
+	}
 
 	QList<bssh_ring_key_t> keys = bssh_ring_keys();
 	if (!wanted.isEmpty()) {

@@ -49,7 +49,9 @@ QString bssh_ring_name_in(const QString &identity);
 
 /*
  * The private keys to offer a host whose key field says `identity`: that
- * one, or all of them where it says nothing, or none where it is a path.
+ * one, or all of them where it says nothing, or none where it is a file's
+ * path. A path to no file here counts as saying nothing: an OpenSSH config
+ * brought to a phone names keys that stayed on the desktop.
  * A key that cannot be had -- deleted here, or the store is locked -- is
  * explained in `problem`.
  */

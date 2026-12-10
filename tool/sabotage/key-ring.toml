@@ -79,3 +79,10 @@ file = "src/ui/main_window.cpp"
 find = "\tif (alive->keys_want_a_fingerprint()) {"
 replace = "\tif (false) {"
 expect = "a_key_waits_for_the_fingerprint_its_host_asks_for"
+
+[[sabotage]]
+name = "a key file that is not here keeps the keys that are from a host"
+file = "src/model/key_ring.cpp"
+find = "\t\tif (QFile::exists(path)) return {};\n"
+replace = "\t\treturn {};\n"
+expect = "a_host_is_offered_the_key_it_names_or_all_of_them"

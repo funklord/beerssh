@@ -665,9 +665,11 @@ void bssh_session::offer_keys() {
 bool bssh_session::keys_want_a_fingerprint() const {
 	const bssh_platform *platform = bssh_platform::instance();
 	const QString &identity = m_profile.identity_file;
-	return m_profile.require_biometric && !m_profile.local && platform && platform->has_biometric()
-	       && (identity.isEmpty() || !bssh_ring_name_in(identity).isEmpty())
-	       && !bssh_ring_keys().isEmpty();
+	if (!m_profile.require_biometric || m_profile.local || !platform || !platform->has_biometric()
+	    || bssh_ring_keys().isEmpty())
+		return false;
+	QString unused;
+	return !bssh_ring_offer(identity, &unused).isEmpty();
 }
 
 bool bssh_session::wants_resume() const {

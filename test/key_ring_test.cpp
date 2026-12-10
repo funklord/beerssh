@@ -271,7 +271,12 @@ void key_ring_test::a_host_is_offered_the_key_it_names_or_all_of_them() {
 	         QList<QByteArray>({ b }));
 
 	/* A host with a key file of its own is offered that, as before. */
-	QCOMPARE(bssh_ring_offer(QStringLiteral("~/.ssh/id_work"), &problem), QList<QByteArray>());
+	const QString file = write_private(m_dir->filePath(QStringLiteral("id_work")), bssh_make_private_key());
+	QCOMPARE(bssh_ring_offer(file, &problem), QList<QByteArray>());
+
+	/* One that stayed on the machine its config came from: what there is
+	 * here is offered, or an imported host could never use a phone's key. */
+	QCOMPARE(bssh_ring_offer(QStringLiteral("~/.ssh/not-on-this-device"), &problem), QList<QByteArray>({ a, b }));
 	QVERIFY2(problem.isEmpty(), qPrintable(problem));
 	QCOMPARE(bssh_ring_name_in(QStringLiteral("~/.ssh/id_work")), QString());
 }
