@@ -519,7 +519,9 @@ void ssh_config_test::exported_hosts_come_back_the_same() {
 void ssh_config_test::ssh_reads_an_exported_host_as_we_do() {
 	const QString ssh = QStandardPaths::findExecutable(QStringLiteral("ssh"));
 	if (ssh.isEmpty()) QSKIP("no ssh here to ask");
-	bssh_profile_t host = exported("build server", "fe80::1%eth0", "ci", 2222);
+	/* A percent sign in a name and not in an address: a Mac's ssh prints
+	 * fe80::1%eth0 without its zone, having no eth0 to find it on. */
+	bssh_profile_t host = exported("build server", "build%h.example.com", "ci", 2222);
 	host.proxy_jump = QStringLiteral("alice@bastion.example.com:2200");
 	host.identity_file = QStringLiteral("/keys/my work key");
 	QTemporaryDir dir;
@@ -531,7 +533,7 @@ void ssh_config_test::ssh_reads_an_exported_host_as_we_do() {
 	QVERIFY(asked.waitForFinished(20000));
 	const QStringList lines = QString::fromUtf8(asked.readAllStandardOutput()).split(QLatin1Char('\n'));
 	QVERIFY2(asked.exitCode() == 0, asked.readAllStandardError().constData());
-	for (const char *line : { "hostname fe80::1%eth0", "user ci", "port 2222",
+	for (const char *line : { "hostname build%h.example.com", "user ci", "port 2222",
 	                          "proxyjump alice@bastion.example.com:2200", "identityfile /keys/my work key" })
 		QVERIFY2(lines.contains(QString::fromUtf8(line)), qPrintable(QString::fromUtf8(line) + QStringLiteral(" not in:\n")
 		                                                             + lines.join(QLatin1Char('\n')).left(3000)));

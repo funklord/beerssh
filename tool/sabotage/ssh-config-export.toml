@@ -16,7 +16,7 @@ replace = ""
 expect = "exported_hosts_come_back_the_same"
 
 [[sabotage]]
-name = "an IPv6 zone is a token to ssh"
+name = "a percent sign in a host is a token to ssh"
 file = "src/model/ssh_config.cpp"
 find = "                .arg(QString(profile.host).replace(QLatin1Char('%'), QLatin1String(\"%%\")));"
 replace = "                .arg(profile.host);"
