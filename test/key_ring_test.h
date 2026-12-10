@@ -32,6 +32,10 @@ private slots:
 	void the_page_makes_copies_and_deletes_a_key();
 	void the_page_asks_for_an_imported_keys_passphrase();
 
+	void a_key_is_added_to_a_server_once();
+	void a_server_that_cannot_take_a_key_says_so();
+	void the_page_adds_a_key_over_a_connection_there_is();
+
 private:
 	std::unique_ptr<QTemporaryDir> m_dir;
 };

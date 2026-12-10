@@ -1,5 +1,6 @@
 #include "ui/session_dialog.h"
 #include "model/key_ring.h"
+#include "model/session_registry.h"
 #include "ui/key_page.h"
 #include "ui/password_prompt.h"
 
@@ -53,6 +54,7 @@ void bssh_session_dialog::choose_own_key() {
 	bssh_key_page *keys = new bssh_key_page([&dialog] { return bssh_unlock_secret_store(&dialog); },
 	                                        &dialog);
 	keys->set_choosing(true);
+	keys->set_registry(bssh_session_registry::shared());
 	column->addWidget(keys);
 	QDialogButtonBox *close = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
 	column->addWidget(close);

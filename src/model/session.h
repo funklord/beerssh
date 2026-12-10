@@ -215,6 +215,16 @@ public:
 	 */
 	void pair_over_fuzznet();
 
+	/*
+	 * Puts a public key into this host's authorized_keys over the
+	 * connection that is up (model/key_install.h); key_installed answers,
+	 * once, whatever happens to the connection meanwhile.
+	 */
+	void install_key(const QString &public_line);
+
+	/* Whether install_key() has somewhere to put one: a shell over SSH. */
+	bool can_install_key() const;
+
 	void disconnect_from_host();
 
 	/* True when the last disconnect was asked for rather than suffered. */
@@ -446,6 +456,9 @@ signals:
 	/* pair_over_fuzznet()'s answer: the device image, or empty and `why`. */
 	void fuzznet_paired(const QString &image, const QString &why);
 
+	/* install_key()'s answer: a bssh_key_install_t, or -1 and why it was not asked. */
+	void key_installed(int answer, const QString &why);
+
 	/*
 	 * The program rang the bell and this host wants bells (sec 5.5): every
 	 * pane showing the session flashes and its window asks for attention.
@@ -546,6 +559,7 @@ private:
 	bool m_mux_answered = false;
 	bool m_mux_listing = false;
 	bool m_fuzznet_pairing = false;
+	bool m_key_installing = false;
 
 	/* A session kept on the server (sec 5.6). */
 	enum resume_t { RESUME_NONE, RESUME_PROBING, RESUME_ACTIVE, RESUME_REFUSED };

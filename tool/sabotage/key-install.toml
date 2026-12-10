@@ -1,0 +1,59 @@
+# Sabotages for sec 11's Add to Server: the key line put once, after a line
+# that ends, into files nobody else can write, and an answer always given.
+
+[[sabotage]]
+name = "a key there already is added again"
+file = "src/model/key_install.cpp"
+find = "\t        \"if grep -qF %1 \\\"$f\\\" 2>/dev/null; then echo %3; exit 0; fi; \"\n"
+replace = "\t        \"if false; then echo %3 %1; exit 0; fi; \"\n"
+expect = "a_key_is_added_to_a_server_once"
+
+[[sabotage]]
+name = "a key is joined to a last line that never ended"
+file = "src/model/key_install.cpp"
+find = "\t        \"if [ -n \\\"$(tail -c 1 \\\"$f\\\" 2>/dev/null)\\\" ]; then echo >> \\\"$f\\\" || exit 1; fi; \"\n"
+replace = ""
+expect = "a_key_is_added_to_a_server_once"
+
+[[sabotage]]
+name = "the file is made for everyone to read"
+file = "src/model/key_install.cpp"
+find = "cd; umask 077; f="
+replace = "cd; umask 022; f="
+expect = "a_key_is_added_to_a_server_once"
+
+[[sabotage]]
+name = "a name with a quote in it breaks the command"
+file = "src/model/key_install.cpp"
+find = "inside.replace(QLatin1Char('\\''), QLatin1String(\"'\\\"'\\\"'\"))"
+replace = "inside"
+expect = "a_key_is_added_to_a_server_once"
+
+[[sabotage]]
+name = "silence is taken for done"
+file = "src/model/key_install.cpp"
+find = "\treturn BSSH_KEY_NOT_ADDED;\n"
+replace = "\treturn BSSH_KEY_ADDED;\n"
+expect = "a_server_that_cannot_take_a_key_says_so"
+
+[[sabotage]]
+name = "a connection that goes leaves the page waiting"
+file = "src/model/session.cpp"
+find = "\t\t\temit key_installed(-1, tr(\"the connection went before %1 answered\").arg(m_profile.host));\n"
+replace = ""
+expect = "the_page_adds_a_key_over_a_connection_there_is"
+
+[[sabotage]]
+name = "a host that is not connected is offered"
+file = "src/ui/key_page.cpp"
+find = "\t\tif (!session->can_install_key() || seen.contains(target)) continue;\n"
+replace = "\t\tif (seen.contains(target)) continue;\n"
+expect = "the_page_adds_a_key_over_a_connection_there_is"
+
+# fish is on no machine that runs the suite, so the test holds the shape.
+[[sabotage]]
+name = "an apostrophe is escaped in a way fish misreads"
+file = "src/model/key_install.cpp"
+find = "QLatin1String(\"'\\\"'\\\"'\"))"
+replace = "QLatin1String(\"'\\\\''\"))"
+expect = "a_key_is_added_to_a_server_once"

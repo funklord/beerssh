@@ -1211,6 +1211,7 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		/* BeerSSH's own keys (sec 11), the only ones a phone has. */
 		bssh_key_page *keys = new bssh_key_page([this] { return unlock_secret_store(); }, this);
 		keys->set_prompt_runner([this](bssh_password_prompt &prompt) { return run_login_prompt(prompt); });
+		keys->set_registry(m_registry);
 		m_pages->addWidget(keys);
 		connect(keys, &bssh_key_page::back_requested, this, [this] { go_back(); });
 		QListWidgetItem *keys_row = new QListWidgetItem(QStringLiteral("SSH keys"), sections);

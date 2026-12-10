@@ -2,22 +2,31 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QDir>
 #include <QDirIterator>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMap>
+#include <QMenu>
+#include <QScopeGuard>
 #include <QProcess>
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTest>
 #include <QTimer>
 
+#include "fake_ssh_session.h"
+#include "model/key_install.h"
 #include "model/key_ring.h"
+#include "model/session.h"
+#include "model/session_registry.h"
 #include "platform/secret_store.h"
 #include "ssh/key_material.h"
 #include "ui/key_page.h"
+#include "platform/platform.h"
 #include "ui/password_prompt.h"
+#include "ui/touch_metrics.h"
 
 namespace {
 
@@ -334,4 +343,135 @@ void key_ring_test::the_page_asks_for_an_imported_keys_passphrase() {
 	typist leaves((QStringList()));
 	QVERIFY(!page.import_text(contents(path), QString()));
 	QCOMPARE(bssh_ring_keys().size(), 1);
+}
+
+/*
+ * The command as a server runs it: handed to the account's own shell,
+ * whichever that is, with a home of this test's. Every shell there is here.
+ */
+void key_ring_test::a_key_is_added_to_a_server_once() {
+#ifdef Q_OS_WIN
+	QSKIP("the command is for a POSIX server");
+#else
+	const QString line = bssh_public_key_line(bssh_make_private_key(), QStringLiteral("it's a \"phone\" $HOME"));
+	const QString command = bssh_key_install_command(line);
+	QVERIFY2(!command.contains(QLatin1Char('\n')), "tcsh cannot take a line break inside quotes");
+	QVERIFY2(!command.contains(QStringLiteral("\\'")), "fish reads an escaped quote inside single quotes");
+
+	int shells = 0;
+	for (const char *name : { "sh", "bash", "dash", "zsh", "tcsh", "fish", "busybox" }) {
+		const QString shell = tool(QString::fromLatin1(name));
+		if (shell.isEmpty()) continue;
+		++shells;
+
+		const QString home = m_dir->filePath(QStringLiteral("home-") + QString::fromLatin1(name));
+		QVERIFY(QDir().mkpath(home));
+		const QString file = home + QStringLiteral("/.ssh/authorized_keys");
+		const auto run = [&] {
+			QProcess process;
+			QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+			environment.insert(QStringLiteral("HOME"), home);
+			process.setProcessEnvironment(environment);
+			QStringList args;
+			if (qstrcmp(name, "busybox") == 0) args << QStringLiteral("sh");
+			process.start(shell, args << QStringLiteral("-c") << command);
+			process.waitForFinished(20000);
+			return bssh_key_install_answer(process.readAllStandardOutput());
+		};
+
+		/* Nothing there yet, not even the directory. */
+		QVERIFY2(run() == BSSH_KEY_ADDED, name);
+		QCOMPARE(QString::fromUtf8(contents(file)), line + QLatin1Char('\n'));
+		QCOMPARE(QFile::permissions(file) & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther
+		                                     | QFile::WriteOther), QFile::Permissions());
+		QCOMPARE(QFile::permissions(home + QStringLiteral("/.ssh")) & (QFile::ReadGroup | QFile::WriteGroup
+		                                     | QFile::ReadOther | QFile::WriteOther), QFile::Permissions());
+
+		/* Twice is once. */
+		QVERIFY2(run() == BSSH_KEY_THERE, name);
+		QCOMPARE(QString::fromUtf8(contents(file)), line + QLatin1Char('\n'));
+
+		/* A file whose last line was never ended keeps that key whole. */
+		QVERIFY(!write_private(file, "ssh-rsa AAAAB3 other").isEmpty());
+		QVERIFY2(run() == BSSH_KEY_ADDED, name);
+		QCOMPARE(QString::fromUtf8(contents(file)), QStringLiteral("ssh-rsa AAAAB3 other\n") + line + QLatin1Char('\n'));
+	}
+	QVERIFY(shells >= 1);
+#endif
+}
+
+void key_ring_test::a_server_that_cannot_take_a_key_says_so() {
+	QCOMPARE(bssh_key_install_answer(""), BSSH_KEY_NOT_ADDED);
+	QCOMPARE(bssh_key_install_answer("sh: not found\n"), BSSH_KEY_NOT_ADDED);
+	QCOMPARE(bssh_key_install_answer("Welcome!\r\nBSSH-KEY-ADDED\r\n"), BSSH_KEY_ADDED);
+
+#ifndef Q_OS_WIN
+	/* A home that is a file: nothing can be made in it. */
+	const QString home = write_private(m_dir->filePath(QStringLiteral("not-a-home")), "x");
+	QProcess process;
+	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+	environment.insert(QStringLiteral("HOME"), home);
+	process.setProcessEnvironment(environment);
+	process.setWorkingDirectory(QStringLiteral("/proc"));
+	process.start(QStringLiteral("/bin/sh"), { QStringLiteral("-c"),
+	              bssh_key_install_command(QStringLiteral("ssh-ed25519 AAAA x")) });
+	QVERIFY(process.waitForFinished(20000));
+	QCOMPARE(bssh_key_install_answer(process.readAllStandardOutput()), BSSH_KEY_NOT_ADDED);
+#endif
+}
+
+void key_ring_test::the_page_adds_a_key_over_a_connection_there_is() {
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	const auto factory_back = qScopeGuard([] { bssh_ssh_session::set_factory(nullptr); });
+
+	bssh_session_registry registry;
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("box.example");
+	profile.user = QStringLiteral("alice");
+	bssh_session *session = registry.create(profile);
+
+	bssh_key_page page([] { return true; });
+	page.set_registry(&registry);
+	QVERIFY(page.add_new_key(QStringLiteral("phone")));
+	auto *button = page.findChild<QPushButton *>(QStringLiteral("key_server"));
+	auto *said = page.findChild<QLabel *>(QStringLiteral("key_said"));
+	QVERIFY(button->isEnabled());
+
+	/* Not connected: nowhere to put it, and the menu says what to do. */
+	emit button->menu()->aboutToShow();
+	QCOMPARE(button->menu()->actions().size(), 1);
+	QVERIFY(!button->menu()->actions().first()->isEnabled());
+
+	session->connect_to_host();
+	fake->simulate_key_auth_success();
+	fake->simulate_side_output(QByteArray());   /* the tmux listing asked on connect */
+	emit button->menu()->aboutToShow();
+	QCOMPARE(button->menu()->actions().size(), 1);
+	QVERIFY2(button->menu()->actions().first()->text().contains(QStringLiteral("alice@box.example")),
+	         qPrintable(button->menu()->actions().first()->text()));
+	{
+		/* A finger's height a row, with the host's name whole. */
+		bssh_platform::force_touch_primary(1);
+		const auto back = qScopeGuard([] { bssh_platform::force_touch_primary(-1); });
+		emit button->menu()->aboutToShow();
+		QMenu *menu = button->menu();
+		menu->ensurePolished();
+		const QRect row = menu->actionGeometry(menu->actions().first());
+		QVERIFY2(row.height() >= BSSH_TOUCH_TARGET_DP, qPrintable(QString::number(row.height())));
+		QVERIFY(row.width() >= menu->fontMetrics().horizontalAdvance(menu->actions().first()->text()));
+	}
+	button->menu()->actions().first()->trigger();
+	QCOMPARE(fake->side_commands().last(), bssh_key_install_command(bssh_ring_keys().first().public_line));
+	fake->simulate_side_output("BSSH-KEY-ADDED\n");
+	QVERIFY2(said->text().contains(QStringLiteral("is added to alice@box.example")), qPrintable(said->text()));
+
+	/* And one the connection did not live to answer is not left waiting. */
+	page.add_to_server(session);
+	QVERIFY(said->text().startsWith(QStringLiteral("Adding")));
+	fake->simulate_connection_lost();
+	QVERIFY2(said->text().contains(QStringLiteral("went before")), qPrintable(said->text()));
 }

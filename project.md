@@ -14821,9 +14821,21 @@ public half and deletes it.
   may not need; a server then refusing every key says that BeerSSH's own
   were locked.
 - A jump host is offered the same keys, so one works from a phone.
+- **Add to Server puts the public half in place [BUILT 2026-12-10]**, over
+  a connection that is up, as ssh-copy-id does (`model/key_install.h`): the
+  page lists the hosts connected over SSH, and the key's line goes into
+  `authorized_keys` by a command run beside the shell. Copying the line and
+  pasting it into an editor is the alternative, and on a phone that is most
+  of the work of using a key. Asked for a key at a time and never offered
+  unasked: it changes what can log in to somebody's server. A key already
+  there is not added again; a last line that was never ended is ended first,
+  or both keys would be lost; OpenWrt's root gets Dropbear's file. Run
+  through sh, bash, dash, zsh, busybox, tcsh and fish; fish found that
+  `'\''` inside a quoted command is misread there, so an apostrophe in a
+  key's name is written `'"'"'`.
 
 `key_ring_test`, two cases of `login_test`,
-`tool/sabotage/key-ring.toml`.
+`tool/sabotage/key-ring.toml`, `tool/sabotage/key-install.toml`.
 
 `login_test` runs the real transport against a scripted server in the
 suite; `make check-login` runs it against OpenSSH and PAM in a container,

@@ -9,6 +9,9 @@ class QLabel;
 class QListWidget;
 class QPushButton;
 class bssh_password_prompt;
+class bssh_session;
+class bssh_session_registry;
+class QMenu;
 
 /*
  * bssh_key_page -- BeerSSH's own private keys: made here, imported, their
@@ -40,6 +43,12 @@ public:
 	 */
 	void set_prompt_runner(std::function<bool(bssh_password_prompt &)> run) { m_run = std::move(run); }
 
+	/*
+	 * Whose connections "Add to Server" offers; without it the button is
+	 * not there.
+	 */
+	void set_registry(bssh_session_registry *registry);
+
 	/* Offers "Use for This Host" too, answered with key_chosen. */
 	void set_choosing(bool choosing);
 
@@ -53,6 +62,7 @@ public:
 	bool import_text(const QByteArray &text, const QString &suggested_name);
 	bool copy_public_key();
 	bool remove_key(const QString &name);
+	void add_to_server(bssh_session *session);
 
 signals:
 	void back_requested();
@@ -66,6 +76,7 @@ private:
 	void import_from_file();
 	void import_from_clipboard();
 	void ask_to_remove();
+	void fill_servers();
 	void update_buttons();
 	void say(const QString &what);
 
@@ -86,6 +97,9 @@ private:
 	QLabel *m_said;
 	QPushButton *m_copy;
 	QPushButton *m_remove;
+	QPushButton *m_server;
+	QMenu *m_servers;
+	bssh_session_registry *m_registry = nullptr;
 	QPushButton *m_use;
 };
 

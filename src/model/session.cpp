@@ -1,5 +1,6 @@
 #include "model/session.h"
 
+#include "model/key_install.h"
 #include "model/key_ring.h"
 #include "model/piece_map.h"
 
@@ -516,6 +517,11 @@ void bssh_session::wire_transport() {
 			answer_resume_probe(output);
 			return;
 		}
+		if (m_key_installing) {
+			m_key_installing = false;
+			emit key_installed(int(bssh_key_install_answer(output)), QString());
+			return;
+		}
 		if (m_fuzznet_pairing) {
 			m_fuzznet_pairing = false;
 			const QString line = QString::fromLatin1(output).trimmed();
@@ -562,6 +568,12 @@ void bssh_session::wire_transport() {
 		    && m_fuzznet_pairing) {
 			m_fuzznet_pairing = false;
 			emit fuzznet_paired(QString(), tr("the connection went before %1 answered").arg(m_profile.host));
+		}
+
+		if ((state == bssh_ssh_session::DISCONNECTED || state == bssh_ssh_session::FAILED)
+		    && m_key_installing) {
+			m_key_installing = false;
+			emit key_installed(-1, tr("the connection went before %1 answered").arg(m_profile.host));
 		}
 
 		if (state == bssh_ssh_session::CONNECTED) {
@@ -862,7 +874,7 @@ void bssh_session::pair_over_fuzznet() {
 		emit fuzznet_paired(QString(), tr("pairing over fuzznet needs this host connected over SSH"));
 		return;
 	}
-	if (m_fuzznet_pairing || m_mux_listing || m_resume == RESUME_PROBING) {
+	if (m_fuzznet_pairing || m_key_installing || m_mux_listing || m_resume == RESUME_PROBING) {
 		emit fuzznet_paired(QString(), tr("this connection is busy asking something else; try again"));
 		return;
 	}
@@ -870,6 +882,24 @@ void bssh_session::pair_over_fuzznet() {
 	/* A minute, not the listing's five seconds: a phone's beersshd stops its
 	 * host, runs fuzznet's four steps and starts it again. */
 	m_transport->run_on_the_side(QStringLiteral("beersshd --fuzznet-pair"), 60000);
+}
+
+bool bssh_session::can_install_key() const {
+	return m_transport && m_transport->state() == bssh_ssh_session::CONNECTED && !m_profile.local
+	       && !m_profile.fuzznet;
+}
+
+void bssh_session::install_key(const QString &public_line) {
+	if (!can_install_key()) {
+		emit key_installed(-1, tr("%1 is not connected over SSH").arg(m_profile.host));
+		return;
+	}
+	if (m_fuzznet_pairing || m_key_installing || m_mux_listing || m_resume == RESUME_PROBING) {
+		emit key_installed(-1, tr("this connection is busy asking something else; try again"));
+		return;
+	}
+	m_key_installing = true;
+	m_transport->run_on_the_side(bssh_key_install_command(public_line), 15000);
 }
 
 void bssh_session::disconnect_from_host() {

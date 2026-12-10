@@ -10,12 +10,16 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QPushButton>
 #include <QScroller>
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "model/key_install.h"
 #include "model/key_ring.h"
+#include "model/session.h"
+#include "model/session_registry.h"
 #include "platform/platform.h"
 #include "ssh/key_material.h"
 #include "ui/password_prompt.h"
@@ -36,6 +40,8 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
       m_said(bssh_wrapped_note(QString(), this)),
       m_copy(new QPushButton(QStringLiteral("Copy Public Key"), this)),
       m_remove(new QPushButton(QStringLiteral("Delete..."), this)),
+      m_server(new QPushButton(QStringLiteral("Add to Server"), this)),
+      m_servers(new QMenu(m_server)),
       m_use(new QPushButton(QStringLiteral("Use for This Host"), this)) {
 	const bssh_platform *platform = bssh_platform::instance();
 	const bool touch = platform && platform->is_touch_primary();
@@ -43,8 +49,8 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 	QVBoxLayout *outer = new QVBoxLayout(this);
 	if (touch) outer->addWidget(new QLabel(QStringLiteral("<b>SSH keys</b>"), this));
 	outer->addWidget(bssh_wrapped_note(
-	        QStringLiteral("A key logs you in without a password. Copy its public half into "
-	                       "~/.ssh/authorized_keys on each server. The private half stays in "
+	        QStringLiteral("A key logs you in without a password, on a server that has its "
+	                       "public half in ~/.ssh/authorized_keys. The private half stays in "
 	                       "this device's credential store."),
 	        this));
 
@@ -64,6 +70,7 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 	m_copy->setObjectName(QStringLiteral("key_copy"));
 	m_remove->setObjectName(QStringLiteral("key_remove"));
 	m_use->setObjectName(QStringLiteral("key_use"));
+	m_server->setObjectName(QStringLiteral("key_server"));
 
 	/* Two by two: four in a row is wider than a phone. */
 	QGridLayout *buttons = new QGridLayout();
@@ -72,6 +79,9 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 	buttons->addWidget(m_copy, 1, 0);
 	buttons->addWidget(m_remove, 1, 1);
 	outer->addLayout(buttons);
+	outer->addWidget(m_server);
+	m_server->setMenu(m_servers);
+	m_server->hide();
 	outer->addWidget(m_use);
 	m_use->hide();
 
@@ -79,12 +89,13 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 		QPushButton *back = new QPushButton(QStringLiteral("Back"), this);
 		connect(back, &QPushButton::clicked, this, &bssh_key_page::back_requested);
 		outer->addWidget(back);
-		for (QPushButton *button : { make, import, m_copy, m_remove, m_use, back })
+		for (QPushButton *button : { make, import, m_copy, m_remove, m_server, m_use, back })
 			button->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 		QScroller::grabGesture(m_list->viewport(), QScroller::LeftMouseButtonGesture);
 	}
 
 	connect(m_list, &QListWidget::itemSelectionChanged, this, &bssh_key_page::update_buttons);
+	connect(m_servers, &QMenu::aboutToShow, this, &bssh_key_page::fill_servers);
 	connect(make, &QPushButton::clicked, this, &bssh_key_page::ask_for_new_key);
 	connect(m_copy, &QPushButton::clicked, this, &bssh_key_page::copy_public_key);
 	connect(m_remove, &QPushButton::clicked, this, &bssh_key_page::ask_to_remove);
@@ -96,6 +107,8 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 	connect(from->addAction(QStringLiteral("From the &Clipboard")), &QAction::triggered,
 	        this, &bssh_key_page::import_from_clipboard);
 	import->setMenu(from);
+	bssh_apply_touch_menu(from, touch);
+	if (touch) from->setMinimumWidth(240);   /* or its entries are elided; see fill_servers() */
 
 	reload();
 }
@@ -137,6 +150,7 @@ void bssh_key_page::update_buttons() {
 	const bool chosen = !selected_key().isEmpty();
 	m_copy->setEnabled(chosen);
 	m_remove->setEnabled(chosen);
+	m_server->setEnabled(chosen);
 	m_use->setEnabled(chosen);
 }
 
@@ -195,7 +209,7 @@ bool bssh_key_page::add_new_key(const QString &name) {
 		return false;
 	}
 	if (!add(name, key)) return false;
-	say(QStringLiteral("%1 is ready. Copy its public half to the servers it is for.").arg(name));
+	say(QStringLiteral("%1 is ready. Add it to the servers it is for, or copy its public half.").arg(name));
 	return true;
 }
 
@@ -266,6 +280,59 @@ bool bssh_key_page::copy_public_key() {
 		return true;
 	}
 	return false;
+}
+
+void bssh_key_page::set_registry(bssh_session_registry *registry) {
+	m_registry = registry;
+	m_server->setVisible(registry != nullptr);
+}
+
+/* One entry a host: two tabs on it are the same file. */
+void bssh_key_page::fill_servers() {
+	m_servers->clear();
+	QStringList seen;
+	for (bssh_session *session : m_registry ? m_registry->sessions() : QList<bssh_session *>()) {
+		const QString target = session->profile().target();
+		if (!session->can_install_key() || seen.contains(target)) continue;
+		seen.append(target);
+
+		/* An ampersand in a name is a letter here, not an access key. */
+		QAction *entry = m_servers->addAction(QString(target).replace(QLatin1Char('&'), QLatin1String("&&")));
+		const QPointer<bssh_session> held(session);
+		connect(entry, &QAction::triggered, this, [this, held] {
+			if (held) add_to_server(held);
+		});
+	}
+	if (seen.isEmpty())
+		m_servers->addAction(QStringLiteral("Connect to the server first"))->setEnabled(false);
+
+	const bssh_platform *platform = bssh_platform::instance();
+	bssh_apply_touch_menu(m_servers, platform && platform->is_touch_primary());
+	/* As wide as its button: on Android a popup sizes itself narrower than
+	 * its entries and elides them, and here that is which server. */
+	m_servers->setMinimumWidth(m_server->width());
+}
+
+void bssh_key_page::add_to_server(bssh_session *session) {
+	const QString name = selected_key();
+	const QString target = session->profile().target();
+	for (const bssh_ring_key_t &key : bssh_ring_keys()) {
+		if (key.name != name) continue;
+		say(QStringLiteral("Adding %1 to %2...").arg(name, target));
+		connect(session, &bssh_session::key_installed, this,
+		        [this, name, target](int answer, const QString &why) {
+			if (answer == BSSH_KEY_ADDED)
+				say(QStringLiteral("%1 is added to %2. The next login there can use it.").arg(name, target));
+			else if (answer == BSSH_KEY_THERE)
+				say(QStringLiteral("%2 has %1 already.").arg(name, target));
+			else
+				say(why.isEmpty() ? QStringLiteral("%1 did not take the key: its ~/.ssh/authorized_keys "
+				                                   "could not be written.").arg(target)
+				                  : QStringLiteral("Not added: %1.").arg(why));
+		}, Qt::SingleShotConnection);
+		session->install_key(key.public_line);
+		return;
+	}
 }
 
 void bssh_key_page::ask_to_remove() {
