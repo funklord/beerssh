@@ -2,7 +2,7 @@
 
 Every app on Google Play needs a privacy policy URL, including one that
 collects nothing (the play-store skill). This is its source, written from
-what the code does as of 2026-11-02; each statement names where it can be
+what the code does as of 2026-12-10; each statement names where it can be
 checked, so a later change to the code can be checked against it. It is a
 statement in the holder's name and is published by the holder.
 
@@ -27,10 +27,14 @@ Nothing else. The app has no server of its own and contacts none.
 
 - **Your hosts and settings**: host names, user names, ports and per-host
   settings, in the app's private storage.
-- **Saved passwords**, only if you choose to save one: kept in the Android
-  Keystore, and released only after a fingerprint check if you ask for that.
-- **Private keys**: BeerSSH reads the key files you point it at and does not
-  copy them elsewhere.
+- **Saved passwords**, only if you choose to save one: encrypted with a key
+  held by the Android Keystore, and used only after a fingerprint check if you
+  ask for that.
+- **SSH keys** you make in BeerSSH or import into it: the private half is kept
+  the same way, and never leaves the device. The public half goes to a server
+  when you log in, or when you add it to one. Deleting a key erases it.
+- **One-time codes** and other answers you type while logging in are sent to
+  the server that asked and are not kept.
 - **Host keys** of the servers you have connected to, to warn you if one
   changes.
 - **Kept scrollback**, only for a host where you turn it on: the terminal's
@@ -46,8 +50,8 @@ Uninstalling BeerSSH removes all of it.
 - **Foreground service**: to keep your sessions running while the app is in
   the background.
 - **Notifications**: to show that sessions are running.
-- **Biometric**: only to check your fingerprint before using a saved password,
-  if you ask for that.
+- **Biometric**: only to check your fingerprint before using a saved password
+  or an SSH key, if you ask for that.
 
 ## Children
 

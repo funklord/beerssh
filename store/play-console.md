@@ -68,7 +68,8 @@ no permission needed) -- the fallback `BsshBattery.request` already uses.
   is locked, the next time it is unlocked (sec 11; `remove()` and
   `bssh_sweep_orphaned_secrets()` in profile_store.cpp).
 - Data that stays on the device and never reaches the developer -- hosts,
-  user names, saved passwords (Android Keystore), host keys, kept
+  user names, saved passwords and SSH private keys (encrypted under the
+  Android Keystore; `model/key_ring.h`), host keys, kept
   scrollback where the user turns it on -- is not "collected" in Play's
   sense, which counts only what leaves the device.
 
@@ -88,9 +89,9 @@ is not directed at children (privacy-policy.md says so).
 
 ## App access -- the holder's to provide
 
-On Android the app opens on its host list: there is no local shell (sec 1),
-so a reviewer can see the settings and the keyboard but nothing of a
-session without a host to connect to. Play asks for instructions to reach
+On Android the app opens on its host list. Its first row is a shell on the
+phone itself, which shows the terminal and the keyboard, but nothing of an
+SSH session without a host to connect to. Play asks for instructions to reach
 every feature. Provide a test host -- an address, a user and a password, on
 a machine set up for the purpose and holding nothing -- and say: "Tap +,
 enter the address, user and port, tap Add host, then tap the host and enter
