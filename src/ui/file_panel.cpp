@@ -682,6 +682,8 @@ void bssh_file_panel::show_menu(const QPoint &at) {
 	}
 	QAction *send = menu.addAction(tr("Send Files Here..."));
 	QAction *folder = menu.addAction(tr("New Folder..."));
+	/* Remove sits under Rename, so a finger needs its height a row. */
+	bssh_fit_menu_to_input(&menu);
 	const QAction *chosen = menu.exec(at);
 	if (!chosen) return;
 	if (chosen == send) {

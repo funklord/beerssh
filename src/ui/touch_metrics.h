@@ -103,4 +103,7 @@ void bssh_apply_touch_heights(QWidget *root, bool touch);
  */
 void bssh_apply_touch_menu(QMenu *menu, bool touch);
 
+/* The same, asked of the platform: for a menu about to be opened. */
+void bssh_fit_menu_to_input(QMenu *menu);
+
 #endif /* BSSH_TOUCH_METRICS_H */

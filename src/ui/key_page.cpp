@@ -299,8 +299,7 @@ void bssh_key_page::fill_servers() {
 	if (seen.isEmpty())
 		m_servers->addAction(QStringLiteral("Connect to the server first"))->setEnabled(false);
 
-	const bssh_platform *platform = bssh_platform::instance();
-	bssh_apply_touch_menu(m_servers, platform && platform->is_touch_primary());
+	bssh_fit_menu_to_input(m_servers);
 	/* As wide as its button: on Android a popup sizes itself narrower than
 	 * its entries and elides them, and here that is which server. */
 	m_servers->setMinimumWidth(m_server->width());

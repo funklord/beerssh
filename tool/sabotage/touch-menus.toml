@@ -8,3 +8,12 @@ file = "src/ui/touch_metrics.cpp"
 find = "\t                            .arg(BSSH_TOUCH_TARGET_DP - 16));"
 replace = "\t                            .arg(BSSH_TOUCH_TARGET_DP));"
 expect = "the_touch_layout_grows_the_rows_and_drops_the_chords"
+
+# The file panel's menu had pointer-high rows on a phone, Remove under
+# Rename (2026-12-10).
+[[sabotage]]
+name = "the file panel's menu is a pointer's"
+file = "src/ui/file_panel.cpp"
+find = "\tbssh_fit_menu_to_input(&menu);\n"
+replace = ""
+expect = "the_file_panels_menu_has_a_fingers_height_a_row"

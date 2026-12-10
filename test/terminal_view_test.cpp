@@ -33,6 +33,8 @@
 #include "ui/theme.h"
 #include <QContextMenuEvent>
 #include <QMenu>
+#include <QTreeWidget>
+#include <QScopeGuard>
 #include <QTimer>
 #include "ui/main_window.h"
 #include "model/session.h"
@@ -2068,6 +2070,57 @@ void terminal_view_test::the_file_panel_on_touch_covers_the_terminal_without_res
 	QVERIFY2(corner, "the view made no corner to stack against");
 	QVERIFY2(view.children().indexOf(panel) > view.children().indexOf(corner),
 	         "the pane's corner lies over the file panel");
+}
+
+void terminal_view_test::the_file_panels_menu_has_a_fingers_height_a_row() {
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	bssh_platform::force_touch_primary(1);
+	const auto back = qScopeGuard([] { bssh_platform::force_touch_primary(-1); });
+
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("files.example");
+	bssh_session session(profile);
+	session.connect_to_host();
+	fake->simulate_key_auth_success();
+
+	bssh_file_panel panel(&session);
+	panel.show();
+	panel.open_directory(QStringLiteral("/srv"));
+	bssh_remote_entry_t entry;
+	entry.name = QStringLiteral("notes.txt");
+	emit session.directory_listed(QStringLiteral("/srv"), { entry }, QString());
+	QTreeWidget *list = panel.findChild<QTreeWidget *>();
+	QVERIFY(list);
+	QCOMPARE(list->topLevelItemCount() >= 1, true);
+	for (int row = 0; row < list->topLevelItemCount(); ++row)
+		list->topLevelItem(row)->setSelected(list->topLevelItem(row)->text(0) == entry.name);
+
+	/* Measured while it is open: exec() holds the menu. */
+	QStringList low;
+	int rows = 0;
+	QTimer look;
+	look.setInterval(0);
+	connect(&look, &QTimer::timeout, this, [&] {
+		QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+		if (!menu) return;
+		look.stop();
+		for (QAction *action : menu->actions()) {
+			if (action->isSeparator()) continue;
+			++rows;
+			const int height = menu->actionGeometry(action).height();
+			if (height < BSSH_TOUCH_TARGET_DP) low << QStringLiteral("%1 %2px").arg(action->text()).arg(height);
+		}
+		menu->close();
+	});
+	look.start();
+	emit list->customContextMenuRequested(QPoint(5, 5));
+	QVERIFY2(rows >= 4, qPrintable(QStringLiteral("only %1 rows were measured").arg(rows)));
+	QVERIFY2(low.isEmpty(), qPrintable(low.join(QStringLiteral(", "))));
 }
 
 void terminal_view_test::the_terminal_reads_itself_to_assistive_technology() {

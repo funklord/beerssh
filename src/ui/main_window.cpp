@@ -5484,6 +5484,7 @@ void bssh_main_window::show_corner_tabs(bssh_session *front, const QPoint &globa
 			open_another_session(false);
 		}, Qt::QueuedConnection);
 	});
+	bssh_fit_menu_to_input(&menu);
 	menu.exec(global);
 }
 
@@ -5502,6 +5503,7 @@ void bssh_main_window::show_corner_menu(const QPoint &global) {
 		menu.addSeparator();
 		menu.addAction(m_menu_bar_action);
 	}
+	bssh_fit_menu_to_input(&menu);
 	menu.exec(global);
 }
 

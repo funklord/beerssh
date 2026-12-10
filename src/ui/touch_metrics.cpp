@@ -1,5 +1,7 @@
 #include "ui/touch_metrics.h"
 
+#include "platform/platform.h"
+
 #include <QFont>
 #include <QMenu>
 
@@ -140,4 +142,9 @@ void bssh_apply_touch_heights(QWidget *root, bool touch) {
 
 		if (!nested) control->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 	}
+}
+
+void bssh_fit_menu_to_input(QMenu *menu) {
+	const bssh_platform *platform = bssh_platform::instance();
+	bssh_apply_touch_menu(menu, platform && platform->is_touch_primary());
 }
