@@ -4,7 +4,9 @@
 #include <QScrollArea>
 #include <QTreeWidget>
 #include <QRegularExpression>
+#include <QListWidget>
 #include <QMenu>
+#include <QSettings>
 #include <QStackedWidget>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -23,6 +25,8 @@
 #include "softkeys/keyboard_layout.h"
 #include "ui/host_editor.h"
 #include "ui/host_list.h"
+#include "ui/key_page.h"
+#include "model/key_ring.h"
 #include "ui/licences_view.h"
 #include "ui/password_prompt.h"
 #include "ui/colour_editor.h"
@@ -262,6 +266,30 @@ void bssh_ui_shots::render_touch_surfaces() {
 	 * The whole page is still built, and still shot: it is the DESKTOP's
 	 * "This device" category, which desktop_pages() renders.
 	 */
+	{
+		/* Two keys as the list holds them: the public halves only. */
+		bssh_set_ring_directory(dir.path());
+		{
+			QSettings file(dir.filePath(QStringLiteral("keys.ini")), QSettings::IniFormat);
+			file.setValue(QStringLiteral("a/name"), QStringLiteral("This phone"));
+			file.setValue(QStringLiteral("a/public"), QStringLiteral("ssh-ed25519 AAAA This phone"));
+			file.setValue(QStringLiteral("b/name"), QStringLiteral("build server (europe)"));
+			file.setValue(QStringLiteral("b/public"), QStringLiteral("ecdsa-sha2-nistp256 AAAA build"));
+		}
+		bssh_key_page keys([] { return true; });
+		keys.findChild<QListWidget *>()->setCurrentRow(0);
+		keys.copy_public_key();
+		shoot(QStringLiteral("touch-ssh-keys"), &keys, BSSH_PHONE_DP, BSSH_PHONE_TALL_DP);
+		bssh_set_ring_directory(QString());
+
+		bssh_password_prompt asks(QString(), false);
+		asks.ask_instead(QStringLiteral("nabbe.testing@build.internal.example.com:2299 asks:\n"
+		                                "Verification code:"),
+		                 QStringLiteral("Verification code"), false);
+		asks.set_note(QStringLiteral("The server did not accept the last answers."));
+		shoot(QStringLiteral("touch-login-question"), &asks, BSSH_PHONE_DP, 300);
+	}
+
 	const struct { bssh_app_settings_view::section_t which; const char *name; } sections[] = {
 		{ bssh_app_settings_view::SECTION_KEYBOARD,   "touch-settings-keyboard" },
 		{ bssh_app_settings_view::SECTION_APPEARANCE, "touch-settings-appearance" },

@@ -107,6 +107,8 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "softkeys/keyboard_switch.h"
 #include "ui/app_settings_view.h"
 #include "ui/licences_view.h"
+#include "ui/key_page.h"
+#include "model/key_ring.h"
 #include "model/preset.h"
 #include "ui/preset_editor.h"
 #include "term/colour_scheme.h"
@@ -1206,6 +1208,15 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 			section_pages.append(page);
 		}
 
+		/* BeerSSH's own keys (sec 11), the only ones a phone has. */
+		bssh_key_page *keys = new bssh_key_page([this] { return unlock_secret_store(); }, this);
+		keys->set_prompt_runner([this](bssh_password_prompt &prompt) { return run_login_prompt(prompt); });
+		m_pages->addWidget(keys);
+		connect(keys, &bssh_key_page::back_requested, this, [this] { go_back(); });
+		QListWidgetItem *keys_row = new QListWidgetItem(QStringLiteral("SSH keys"), sections);
+		keys_row->setSizeHint(QSize(0, BSSH_TOUCH_TARGET_DP));
+		section_pages.append(keys);
+
 		/*
 		 * PRESETS IS A ROW HERE, not a sibling of this page (sec 8.7):
 		 * the holder asked for "exactly one config menu" with "the
@@ -1613,7 +1624,19 @@ bssh_session *bssh_main_window::prepare_profile(const bssh_profile_t &profile) {
 
 void bssh_main_window::open_profile(const bssh_profile_t &profile) {
 	bssh_session *session = prepare_profile(profile);
-	if (session) session->connect_to_host();
+	if (session) connect_session(session);
+}
+
+/*
+ * A host that names one of BeerSSH's own keys needs the credential store
+ * open to be offered it. Asked for here, on a connect the user made, and
+ * not for a host that names none: that one may well get in without.
+ */
+void bssh_main_window::connect_session(bssh_session *session) {
+	const bssh_profile_t profile = session->profile();
+	const QPointer<bssh_session> alive(session);
+	if (!profile.local && !bssh_ring_name_in(profile.identity_file).isEmpty()) unlock_secret_store();
+	if (alive) alive->connect_to_host();
 }
 
 void bssh_main_window::on_add_host() {
@@ -1748,7 +1771,7 @@ void bssh_main_window::split_beside_current() {
 
 	if (m_panes) m_panes->focus_session(session);
 
-	session->connect_to_host();
+	connect_session(session);
 	update_status();
 }
 
@@ -3192,7 +3215,10 @@ void bssh_main_window::ask_questions(bssh_session *session, const QString &note,
 	QStringList answers;
 	for (int i = 0; i < prompts.size(); ++i) {
 		bssh_password_prompt dialog(target, false, this);
-		dialog.ask_instead(target, bssh_server_words(prompts.at(i), 300), echo.value(i, false));
+		QString words = bssh_server_words(prompts.at(i), 300);
+		if (words.isEmpty()) words = QStringLiteral("An answer is needed");
+		dialog.ask_instead(QStringLiteral("%1 asks:\n%2").arg(target, words), words,
+		                   echo.value(i, false));
 		dialog.set_note(said);
 		const bool answered = run_login_prompt(dialog);
 
@@ -4824,7 +4850,7 @@ void bssh_main_window::open_grid(int cols, int rows) {
 	while (sessions.size() < cols * rows) {
 		bssh_session *session = prepare_profile(profile);
 		if (!session || sessions.contains(session)) break;
-		session->connect_to_host();
+		connect_session(session);
 		sessions.append(session);
 	}
 
@@ -7374,7 +7400,7 @@ void bssh_main_window::act_on_terminal_menu(QMenu *menu, const QAction *chosen,
 	const QAction *connect_now =
 	        menu->findChild<QAction *>(QStringLiteral("terminal_connect"));
 	if (connect_now && chosen == connect_now) {
-		if (m_current) m_current->connect_to_host();
+		if (m_current) connect_session(m_current);
 		return;
 	}
 
@@ -7569,7 +7595,7 @@ void bssh_main_window::hide_front_door() {
  * gestures reach it now and the alternative is the same menu built in two
  * places.
  */
-QMenu *bssh_main_window::build_tab_menu(bssh_session *session, QWidget *parent) const {
+QMenu *bssh_main_window::build_tab_menu(bssh_session *session, QWidget *parent) {
 	if (!session || !m_layout) return nullptr;
 
 	/* Where it sits in its own pane's bar (sec 8.3's bar per pane). */
@@ -7601,8 +7627,8 @@ QMenu *bssh_main_window::build_tab_menu(bssh_session *session, QWidget *parent) 
 	if (!session->is_live()) {
 		QAction *connect_now = menu->addAction(QStringLiteral("Co&nnect"));
 		connect_now->setObjectName(QStringLiteral("tab_connect"));
-		connect(connect_now, &QAction::triggered, this, [session] {
-			session->connect_to_host();
+		connect(connect_now, &QAction::triggered, this, [this, session] {
+			connect_session(session);
 		});
 	}
 
@@ -8273,43 +8299,7 @@ QString bssh_main_window::stored_password_for(const bssh_profile_t &profile) {
 }
 
 bool bssh_main_window::unlock_secret_store() {
-	bssh_secret_store *store = bssh_secret_store::instance();
-	if (store->is_unlocked()) {
-		bssh_sweep_orphaned_secrets();
-		return true;
-	}
-	if (!store->needs_passphrase()) return false;
-
-	bool ok = false;
-	const QString passphrase = QInputDialog::getText(
-	        this, QStringLiteral("Unlock saved passwords"),
-	        QStringLiteral("Passphrase for the credential store\n(%1):")
-	                .arg(store->backend_name()),
-	        QLineEdit::Password, QString(), &ok);
-	if (!ok) return false;
-
-	if (store->unlock(passphrase)) {
-		/*
-		 * sec 11: the moment a password left behind by a deleted host
-		 * can finally be erased. It is swept HERE rather than asked for
-		 * on its own, because this is the only place the store is
-		 * unlocked and the user came to do something else -- they are
-		 * releasing a password, not answering for a host they removed
-		 * weeks ago.
-		 */
-		bssh_sweep_orphaned_secrets();
-		return true;
-	}
-
-	/*
-	 * Said plainly rather than folded into a generic failure: a wrong
-	 * passphrase and a damaged store look the same to the user, and the
-	 * difference matters to what they do next.
-	 */
-	QMessageBox::warning(this, QStringLiteral("BeerSSH"),
-	                      QStringLiteral("That passphrase did not open the credential store.\n\n"
-	                                      "Either it is wrong, or the store has been modified."));
-	return false;
+	return bssh_unlock_secret_store(this);
 }
 
 void bssh_main_window::offer_to_remember(bssh_session *session, const QString &password) {

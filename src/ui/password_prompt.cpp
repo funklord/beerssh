@@ -4,11 +4,13 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QGuiApplication>
+#include <QInputDialog>
 #include <QInputMethod>
 #include <QKeyEvent>
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QLabel>
+#include <QMessageBox>
 
 #include "ui/wrapped_note.h"
 #include <QLineEdit>
@@ -17,7 +19,9 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
+#include "model/profile_store.h"
 #include "platform/platform.h"
+#include "platform/secret_store.h"
 #include "softkeys/keyboard.h"
 #include "softkeys/keyboard_switch.h"
 
@@ -232,14 +236,18 @@ void bssh_password_prompt::set_note(const QString &note) {
 	m_note->setVisible(!note.isEmpty());
 }
 
-void bssh_password_prompt::ask_instead(const QString &target, const QString &question, bool shown) {
-	const QString words = question.isEmpty() ? QStringLiteral("An answer is needed") : question;
-	m_prompt->setText(QStringLiteral("%1 asks:\n%2").arg(target, words));
+void bssh_password_prompt::ask_instead(const QString &words, const QString &field, bool shown) {
+	m_prompt->setText(words);
 	m_field->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
-	m_field->setAccessibleName(words);
-	m_field->setAccessibleDescription(QStringLiteral("Asked by %1").arg(target));
+	m_field->setAccessibleName(field);
+	m_field->setAccessibleDescription(words);
 	m_remember->setEnabled(false);
 	m_remember->hide();
+}
+
+void bssh_password_prompt::set_answer(const QString &answer) {
+	m_field->setText(answer);
+	m_field->selectAll();
 }
 
 void bssh_password_prompt::use_softkeys(bool use) {
@@ -425,4 +433,44 @@ QString bssh_password_prompt::password() const {
 
 bool bssh_password_prompt::remember() const {
 	return m_remember->isEnabled() && m_remember->isChecked();
+}
+
+bool bssh_unlock_secret_store(QWidget *parent) {
+	bssh_secret_store *store = bssh_secret_store::instance();
+	if (store->is_unlocked()) {
+		bssh_sweep_orphaned_secrets();
+		return true;
+	}
+	if (!store->needs_passphrase()) return false;
+
+	bool ok = false;
+	const QString passphrase = QInputDialog::getText(
+	        parent, QStringLiteral("Unlock saved passwords"),
+	        QStringLiteral("Passphrase for the credential store\n(%1):")
+	                .arg(store->backend_name()),
+	        QLineEdit::Password, QString(), &ok);
+	if (!ok) return false;
+
+	if (store->unlock(passphrase)) {
+		/*
+		 * sec 11: the moment a password left behind by a deleted host
+		 * can finally be erased. It is swept HERE rather than asked for
+		 * on its own, because this is the only place the store is
+		 * unlocked and the user came to do something else -- they are
+		 * releasing a password, not answering for a host they removed
+		 * weeks ago.
+		 */
+		bssh_sweep_orphaned_secrets();
+		return true;
+	}
+
+	/*
+	 * Said plainly rather than folded into a generic failure: a wrong
+	 * passphrase and a damaged store look the same to the user, and the
+	 * difference matters to what they do next.
+	 */
+	QMessageBox::warning(parent, QStringLiteral("BeerSSH"),
+	                      QStringLiteral("That passphrase did not open the credential store.\n\n"
+	                                      "Either it is wrong, or the store has been modified."));
+	return false;
 }

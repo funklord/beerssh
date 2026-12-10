@@ -88,6 +88,9 @@ SOURCES += \
     src/model/ssh_config.cpp \
     src/model/profile_store.cpp \
     src/model/store_lock.cpp \
+    src/model/key_ring.cpp \
+    src/ssh/key_material.cpp \
+    src/ui/key_page.cpp \
     src/model/settings_resolver.cpp \
     src/model/window_title.cpp \
     src/model/session.cpp \
@@ -181,6 +184,9 @@ HEADERS += \
     src/model/ssh_config.h \
     src/model/profile_store.h \
     src/model/store_lock.h \
+    src/model/key_ring.h \
+    src/ssh/key_material.h \
+    src/ui/key_page.h \
     src/model/settings_resolver.h \
     src/model/window_title.h \
     src/model/session.h \

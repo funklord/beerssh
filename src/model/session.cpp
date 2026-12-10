@@ -1,4 +1,6 @@
 #include "model/session.h"
+
+#include "model/key_ring.h"
 #include "model/piece_map.h"
 
 #include "session/session_client.h"
@@ -156,7 +158,7 @@ void bssh_session::set_settings(const QJsonObject &settings) {
 		m_emulator->set_term_name(m_settings.value(QStringLiteral("term")).toString());
 		m_transport->set_compression(
 		        m_settings.value(QStringLiteral("compression")).toBool());
-		m_transport->set_identity_file(m_profile.identity_file);
+		offer_keys();
 		m_transport->set_proxy_jump(m_profile.proxy_jump);
 	}
 
@@ -316,7 +318,7 @@ void bssh_session::connect_to_host() {
 	 * Set in both places for the reason above -- this is the one that
 	 * covers the first connection.
 	 */
-	m_transport->set_identity_file(m_profile.identity_file);
+	offer_keys();
 	m_transport->set_proxy_jump(m_profile.proxy_jump);
 
 	/*
@@ -374,7 +376,9 @@ void bssh_session::wire_transport() {
 			                         "connection. Open the host again to try another."));
 			return;
 		}
-		emit failed(reason);
+		emit failed(m_login_refused && !m_key_problem.isEmpty()
+		                    ? QStringLiteral("%1 (%2)").arg(reason, m_key_problem)
+		                    : reason);
 	});
 	connect(m_transport, &bssh_ssh_session::shell_exited,
 	         this, &bssh_session::note_remote_exit);
@@ -600,6 +604,19 @@ void bssh_session::wire_transport() {
 		emit state_changed();
 	});
 
+}
+
+/*
+ * The key this host names, a file's path or one of BeerSSH's own, or all
+ * of those where it names nothing (model/key_ring.h). Read from the store
+ * now, for this connection.
+ */
+void bssh_session::offer_keys() {
+	m_key_problem.clear();
+	const QString &identity = m_profile.identity_file;
+	m_transport->set_identity_file(bssh_ring_name_in(identity).isEmpty() ? identity : QString());
+	m_transport->set_offered_keys(m_profile.local ? QList<QByteArray>()
+	                                              : bssh_ring_offer(identity, &m_key_problem));
 }
 
 bool bssh_session::wants_resume() const {
@@ -1378,7 +1395,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	session->m_transport->set_keepalive(
 	        session->m_settings.value(QStringLiteral("keepalive_seconds")).toInt());
 	session->m_transport->set_term(session->m_settings.value(QStringLiteral("term")).toString());
-	session->m_transport->set_identity_file(profile.identity_file);
+	session->offer_keys();
 	session->m_transport->set_proxy_jump(profile.proxy_jump);
 	session->m_transport->set_command(profile.command);
 	session->m_asked_to_connect = true;

@@ -78,6 +78,11 @@ succeed. The passphrase is used and not kept. A server that asks questions
 of its own -- a one-time code, a choice of second factor -- has them put to
 you in its words, and the answers are never stored.
 
+A phone has no `~/.ssh`, so BeerSSH keeps **keys of its own** there, and on
+the desktop if you like: *SSH Keys* makes one or imports one, and copies the
+public half for the server. The private half is in the credential store and
+in no file.
+
 **It takes xterm's and konsole's arguments**, because a terminal that opens a
 local shell has to answer to the vocabulary people already have:
 

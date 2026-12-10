@@ -58,13 +58,16 @@ public:
 	void set_note(const QString &note);
 
 	/*
-	 * A question of the server's own instead of the password (sec 11): a
-	 * one-time code, say. The words are the server's, so they stand under
-	 * a line naming who asks and are shown as plain text; `shown` is
-	 * whether it lets the answer be seen as it is typed. Never remembered,
-	 * so the checkbox goes.
+	 * Another question instead of the password (sec 11): the server's
+	 * own, a one-time code say, or a key's name or passphrase. Plain text,
+	 * since the words may be the server's; `field` is what a screen reader
+	 * calls the answer, and `shown` whether it may be seen as it is typed.
+	 * Never remembered, so the checkbox goes.
 	 */
-	void ask_instead(const QString &target, const QString &question, bool shown);
+	void ask_instead(const QString &words, const QString &field, bool shown);
+
+	/* What the field starts with, selected, so typing replaces it. */
+	void set_answer(const QString &answer);
 
 	/*
 	 * Softkeys instead of the system keyboard (sec 6.2), on a touch
@@ -99,5 +102,11 @@ private:
 	sk_focus_target m_target;
 	bool m_softkeys = false;
 };
+
+/*
+ * Opens the credential store, asking for its passphrase where it has one
+ * and is locked (sec 11). Whether it is open.
+ */
+bool bssh_unlock_secret_store(QWidget *parent);
 
 #endif /* BSSH_PASSWORD_PROMPT_H */

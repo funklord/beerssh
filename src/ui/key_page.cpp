@@ -1,0 +1,300 @@
+#include "ui/key_page.h"
+
+#include <QClipboard>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QGridLayout>
+#include <QGuiApplication>
+#include <QLabel>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QScroller>
+#include <QUrl>
+#include <QVBoxLayout>
+
+#include "model/key_ring.h"
+#include "platform/platform.h"
+#include "ssh/key_material.h"
+#include "ui/password_prompt.h"
+#include "ui/touch_metrics.h"
+#include "ui/wrapped_note.h"
+
+namespace {
+
+/* The largest key anybody has, a 16384-bit RSA one, is 13 KB as text. */
+const qint64 BSSH_KEY_FILE_LIMIT = 64 * 1024;
+
+} /* namespace */
+
+bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
+    : QWidget(parent),
+      m_unlock(std::move(unlock)),
+      m_list(new QListWidget(this)),
+      m_said(bssh_wrapped_note(QString(), this)),
+      m_copy(new QPushButton(QStringLiteral("Copy Public Key"), this)),
+      m_remove(new QPushButton(QStringLiteral("Delete..."), this)),
+      m_use(new QPushButton(QStringLiteral("Use for This Host"), this)) {
+	const bssh_platform *platform = bssh_platform::instance();
+	const bool touch = platform && platform->is_touch_primary();
+
+	QVBoxLayout *outer = new QVBoxLayout(this);
+	if (touch) outer->addWidget(new QLabel(QStringLiteral("<b>SSH keys</b>"), this));
+	outer->addWidget(bssh_wrapped_note(
+	        QStringLiteral("A key logs you in without a password. Copy its public half into "
+	                       "~/.ssh/authorized_keys on each server. The private half stays in "
+	                       "this device's credential store."),
+	        this));
+
+	m_list->setObjectName(QStringLiteral("key_list"));
+	m_list->setAccessibleName(QStringLiteral("SSH keys"));
+	outer->addWidget(m_list, 1);
+
+	m_said->setObjectName(QStringLiteral("key_said"));
+	m_said->setTextFormat(Qt::PlainText);
+	m_said->hide();
+	outer->addWidget(m_said);
+
+	QPushButton *make = new QPushButton(QStringLiteral("New Key..."), this);
+	QPushButton *import = new QPushButton(QStringLiteral("Import..."), this);
+	make->setObjectName(QStringLiteral("key_new"));
+	import->setObjectName(QStringLiteral("key_import"));
+	m_copy->setObjectName(QStringLiteral("key_copy"));
+	m_remove->setObjectName(QStringLiteral("key_remove"));
+	m_use->setObjectName(QStringLiteral("key_use"));
+
+	/* Two by two: four in a row is wider than a phone. */
+	QGridLayout *buttons = new QGridLayout();
+	buttons->addWidget(make, 0, 0);
+	buttons->addWidget(import, 0, 1);
+	buttons->addWidget(m_copy, 1, 0);
+	buttons->addWidget(m_remove, 1, 1);
+	outer->addLayout(buttons);
+	outer->addWidget(m_use);
+	m_use->hide();
+
+	if (touch) {
+		QPushButton *back = new QPushButton(QStringLiteral("Back"), this);
+		connect(back, &QPushButton::clicked, this, &bssh_key_page::back_requested);
+		outer->addWidget(back);
+		for (QPushButton *button : { make, import, m_copy, m_remove, m_use, back })
+			button->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
+		QScroller::grabGesture(m_list->viewport(), QScroller::LeftMouseButtonGesture);
+	}
+
+	connect(m_list, &QListWidget::itemSelectionChanged, this, &bssh_key_page::update_buttons);
+	connect(make, &QPushButton::clicked, this, &bssh_key_page::ask_for_new_key);
+	connect(m_copy, &QPushButton::clicked, this, &bssh_key_page::copy_public_key);
+	connect(m_remove, &QPushButton::clicked, this, &bssh_key_page::ask_to_remove);
+	connect(m_use, &QPushButton::clicked, this, [this] { emit key_chosen(selected_key()); });
+
+	QMenu *from = new QMenu(import);
+	connect(from->addAction(QStringLiteral("From a &File...")), &QAction::triggered,
+	        this, &bssh_key_page::import_from_file);
+	connect(from->addAction(QStringLiteral("From the &Clipboard")), &QAction::triggered,
+	        this, &bssh_key_page::import_from_clipboard);
+	import->setMenu(from);
+
+	reload();
+}
+
+void bssh_key_page::set_choosing(bool choosing) {
+	m_use->setVisible(choosing);
+}
+
+void bssh_key_page::showEvent(QShowEvent *event) {
+	QWidget::showEvent(event);
+	reload();
+}
+
+QString bssh_key_page::selected_key() const {
+	const QListWidgetItem *item = m_list->currentItem();
+	return item && item->isSelected() ? item->data(Qt::UserRole).toString() : QString();
+}
+
+void bssh_key_page::reload() {
+	const QString before = selected_key();
+	const bssh_platform *platform = bssh_platform::instance();
+	const bool touch = platform && platform->is_touch_primary();
+
+	m_list->clear();
+	for (const bssh_ring_key_t &key : bssh_ring_keys()) {
+		/* The kind beside the name, since a server may refuse one. */
+		QListWidgetItem *item = new QListWidgetItem(
+		        QStringLiteral("%1  (%2)").arg(key.name, key.public_line.section(QLatin1Char(' '), 0, 0)),
+		        m_list);
+		item->setData(Qt::UserRole, key.name);
+		item->setToolTip(key.public_line);
+		if (touch) item->setSizeHint(QSize(0, BSSH_TOUCH_TARGET_DP));
+		if (key.name == before) m_list->setCurrentItem(item);
+	}
+	update_buttons();
+}
+
+void bssh_key_page::update_buttons() {
+	const bool chosen = !selected_key().isEmpty();
+	m_copy->setEnabled(chosen);
+	m_remove->setEnabled(chosen);
+	m_use->setEnabled(chosen);
+}
+
+void bssh_key_page::say(const QString &what) {
+	m_said->setText(what);
+	m_said->setVisible(!what.isEmpty());
+}
+
+QString bssh_key_page::ask(const QString &question, const QString &field, const QString &answer,
+                           bool shown, const QString &note) {
+	bssh_password_prompt prompt(QString(), false, this);
+	prompt.ask_instead(question, field, shown);
+	prompt.set_answer(answer);
+	prompt.set_note(note);
+	if (!(m_run ? m_run(prompt) : prompt.exec() == QDialog::Accepted)) return QString();
+	const QString text = prompt.password();
+	return text.isNull() ? QStringLiteral("") : text;
+}
+
+QString bssh_key_page::ask_for_name(const QString &question, const QString &suggested) {
+	QString name = suggested;
+	QString why;
+	for (;;) {
+		name = ask(question, QStringLiteral("Key name"), name, true, why);
+		if (name.isNull()) return name;
+		name = name.trimmed();
+		if (bssh_ring_name_ok(name, &why)) return name;
+	}
+}
+
+bool bssh_key_page::add(const QString &name, const QByteArray &key) {
+	if (!m_unlock || !m_unlock()) {
+		say(QStringLiteral("The key was not kept: the credential store is locked."));
+		return false;
+	}
+	QString why;
+	if (!bssh_ring_add(name, key, &why)) {
+		say(why);
+		return false;
+	}
+	reload();
+	for (int row = 0; row < m_list->count(); ++row)
+		if (m_list->item(row)->data(Qt::UserRole).toString() == name) m_list->setCurrentRow(row);
+	return true;
+}
+
+void bssh_key_page::ask_for_new_key() {
+	const QString name = ask_for_name(QStringLiteral("A name for the new key"), QString());
+	if (!name.isNull()) add_new_key(name);
+}
+
+bool bssh_key_page::add_new_key(const QString &name) {
+	const QByteArray key = bssh_make_private_key();
+	if (key.isEmpty()) {
+		say(QStringLiteral("No key could be made."));
+		return false;
+	}
+	if (!add(name, key)) return false;
+	say(QStringLiteral("%1 is ready. Copy its public half to the servers it is for.").arg(name));
+	return true;
+}
+
+void bssh_key_page::import_from_file() {
+	/* As the font import's picker: a key has no type Android lists it
+	 * under, and no extension worth a filter on a desktop. */
+	const bssh_platform *platform = bssh_platform::instance();
+	QFileDialog dialog(this, QStringLiteral("Import a private key"));
+	dialog.setAcceptMode(QFileDialog::AcceptOpen);
+	dialog.setFileMode(QFileDialog::ExistingFile);
+	if (platform && platform->is_touch_primary()) {
+		dialog.setMimeTypeFilters({ QStringLiteral("*/*") });
+	} else {
+		dialog.setDirectory(platform && !platform->openssh_directory().isEmpty()
+		                            ? platform->openssh_directory()
+		                            : QDir::homePath());
+	}
+	if (dialog.exec() != QDialog::Accepted || dialog.selectedUrls().isEmpty()) return;
+
+	const QUrl url = dialog.selectedUrls().first();
+	QFile file(url.isLocalFile() ? url.toLocalFile() : url.toString());
+	if (!file.open(QIODevice::ReadOnly)) {
+		say(QStringLiteral("The file could not be opened."));
+		return;
+	}
+	const QByteArray text = file.read(BSSH_KEY_FILE_LIMIT + 1);
+	if (text.size() > BSSH_KEY_FILE_LIMIT) {
+		say(QStringLiteral("This is not a private key."));
+		return;
+	}
+	import_text(text, url.isLocalFile() ? QFileInfo(file).fileName() : QString());
+}
+
+void bssh_key_page::import_from_clipboard() {
+	import_text(QGuiApplication::clipboard()->text().toUtf8(), QString());
+}
+
+bool bssh_key_page::import_text(const QByteArray &text, const QString &suggested_name) {
+	QByteArray key;
+	QString why;
+	QString passphrase;
+	QString note;
+	for (;;) {
+		const bssh_key_read_t read = bssh_read_private_key(text, passphrase, &key, &why);
+		if (read == BSSH_KEY_READ) break;
+		if (read == BSSH_KEY_UNREADABLE) {
+			say(why);
+			return false;
+		}
+		passphrase = ask(QStringLiteral("This key is encrypted"), QStringLiteral("Key passphrase"),
+		                 QString(), false, note);
+		if (passphrase.isNull()) return false;
+		note = QStringLiteral("That passphrase did not open the key.");
+	}
+
+	const QString name = ask_for_name(QStringLiteral("A name for the imported key"), suggested_name);
+	if (name.isNull() || !add(name, key)) return false;
+	say(QStringLiteral("%1 is imported.").arg(name));
+	return true;
+}
+
+bool bssh_key_page::copy_public_key() {
+	const QString name = selected_key();
+	for (const bssh_ring_key_t &key : bssh_ring_keys()) {
+		if (key.name != name) continue;
+		QGuiApplication::clipboard()->setText(key.public_line);
+		say(QStringLiteral("Copied. On the server, add it as a line of ~/.ssh/authorized_keys."));
+		return true;
+	}
+	return false;
+}
+
+void bssh_key_page::ask_to_remove() {
+	const QString name = selected_key();
+	if (name.isEmpty()) return;
+
+	QMessageBox box(this);
+	box.setIcon(QMessageBox::Warning);
+	box.setWindowTitle(QStringLiteral("Delete key"));
+	box.setTextFormat(Qt::PlainText);
+	box.setText(QStringLiteral("Delete the key %1?").arg(name));
+	box.setInformativeText(QStringLiteral("There is no copy of it anywhere else unless you made "
+	                                      "one, and a server that lets you in with this key "
+	                                      "alone will not any more."));
+	QPushButton *remove = box.addButton(QStringLiteral("Delete"), QMessageBox::DestructiveRole);
+	box.addButton(QMessageBox::Cancel);
+	box.setDefaultButton(QMessageBox::Cancel);
+	box.exec();
+	if (box.clickedButton() == remove) remove_key(name);
+}
+
+bool bssh_key_page::remove_key(const QString &name) {
+	QString why;
+	if (!m_unlock || !m_unlock()) why = QStringLiteral("The credential store is locked.");
+	else if (bssh_ring_remove(name, &why)) {
+		reload();
+		say(QStringLiteral("%1 is deleted.").arg(name));
+		return true;
+	}
+	say(why);
+	return false;
+}

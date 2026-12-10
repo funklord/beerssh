@@ -95,6 +95,7 @@ SOURCES += \
     session_registry_test.cpp \
     tab_status_test.cpp \
     host_key_test.cpp \
+    key_ring_test.cpp \
     input_router_test.cpp \
     pty_session_test.cpp \
     layout_test.cpp \
@@ -160,6 +161,9 @@ SOURCES += \
     ../src/model/ssh_config.cpp \
     ../src/model/profile_store.cpp \
     ../src/model/store_lock.cpp \
+    ../src/model/key_ring.cpp \
+    ../src/ssh/key_material.cpp \
+    ../src/ui/key_page.cpp \
     ../src/model/settings_resolver.cpp \
     ../src/model/window_title.cpp \
     ../src/model/session.cpp \
@@ -245,6 +249,7 @@ HEADERS += \
     session_registry_test.h \
     tab_status_test.h \
     host_key_test.h \
+    key_ring_test.h \
     input_router_test.h \
     pty_session_test.h \
     layout_test.h \
@@ -302,6 +307,9 @@ HEADERS += \
     ../src/model/ssh_config.h \
     ../src/model/profile_store.h \
     ../src/model/store_lock.h \
+    ../src/model/key_ring.h \
+    ../src/ssh/key_material.h \
+    ../src/ui/key_page.h \
     ../src/model/settings_resolver.h \
     ../src/model/window_title.h \
     ../src/model/session.h \

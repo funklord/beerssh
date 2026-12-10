@@ -61,6 +61,13 @@ bssh_auth_outcome_t bssh_auth_outcome(int auth_result);
 bool bssh_asks_for_password(const QString &prompt);
 
 /*
+ * Each of these keys offered to `session` until one gets in, or is taken
+ * as half of it. The target's login and a jump host's are the same here.
+ * The library's session as a void pointer, for the header promise above.
+ */
+bssh_auth_outcome_t bssh_offer_keys(void *session, const QList<QByteArray> &keys);
+
+/*
  * Append one line to a line-oriented file, starting it on a line of its
  * own (project.md sec 11).
  *
@@ -122,6 +129,7 @@ public:
 	void set_raw_channel(bool raw) override;
 	void set_compression(bool compression) override;
 	void set_identity_file(const QString &path) override;
+	void set_offered_keys(const QList<QByteArray> &keys) override;
 	void set_proxy_jump(const QString &spec) override;
 	void disconnect_from_host() override;
 	void accept_host_key() override;

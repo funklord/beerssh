@@ -16,6 +16,7 @@
 #include <libssh/libssh.h>
 #include <libssh/server.h>
 
+#include "ssh/key_material.h"
 #include "ssh/ssh_session.h"
 #include "ssh/ssh_session_libssh.h"
 
@@ -34,6 +35,8 @@ struct script_t {
 	std::vector<round_t> rounds;      /* empty: the method is refused unasked */
 	std::string password;             /* the password method's */
 	int methods_after_password = 0;   /* not 0: the password is only half */
+	QByteArray key;                   /* a private key whose public half gets in */
+	int methods_after_key = 0;        /* not 0: the key is only half */
 	bool open_to_all = false;
 	int verdict_delay_ms = 0;
 };
@@ -71,6 +74,7 @@ public:
 
 	quint16 port() const { return m_port; }
 	int connections() const { return m_connections; }
+	int refused_keys() const { return m_refused_keys; }
 
 private:
 	void run() {
@@ -154,6 +158,10 @@ private:
 			ssh_message_auth_reply_success(message, 0);
 			return;
 
+		case SSH_AUTH_METHOD_PUBLICKEY:
+			take_key(session, message);
+			return;
+
 		case SSH_AUTH_METHOD_INTERACTIVE:
 			break;
 
@@ -187,11 +195,39 @@ private:
 		else ssh_message_reply_default(message);
 	}
 
+	/* Offered first and signed for only if wanted, as a client does. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+	void take_key(ssh_session session, ssh_message message) {
+		ssh_key mine = nullptr;
+		if (!m_script.key.isEmpty())
+			ssh_pki_import_privkey_base64(m_script.key.constData(), nullptr, nullptr, nullptr, &mine);
+		const bool same = mine && ssh_key_cmp(mine, ssh_message_auth_pubkey(message), SSH_KEY_CMP_PUBLIC) == 0;
+		ssh_key_free(mine);
+		if (!same) {
+			++m_refused_keys;
+			ssh_message_reply_default(message);
+			return;
+		}
+		if (ssh_message_auth_publickey_state(message) == SSH_PUBLICKEY_STATE_NONE) {
+			ssh_message_auth_reply_pk_ok_simple(message);
+			return;
+		}
+		if (ssh_message_auth_publickey_state(message) != SSH_PUBLICKEY_STATE_VALID) {
+			ssh_message_reply_default(message);
+			return;
+		}
+		if (m_script.methods_after_key) ssh_set_auth_methods(session, m_script.methods_after_key);
+		ssh_message_auth_reply_success(message, m_script.methods_after_key ? 1 : 0);
+	}
+#pragma GCC diagnostic pop
+
 	script_t m_script;
 	ssh_bind m_bind = nullptr;
 	quint16 m_port = 0;
 	std::atomic<bool> m_stop{ false };
 	std::atomic<int> m_connections{ 0 };
+	std::atomic<int> m_refused_keys{ 0 };
 	std::thread m_thread;
 };
 
@@ -205,7 +241,8 @@ struct client_t {
 	QSignalSpy login_refused{ session.get(), &bssh_ssh_session::login_refused };
 	QSignalSpy failed{ session.get(), &bssh_ssh_session::failed };
 
-	explicit client_t(const scripted_server &server) {
+	explicit client_t(const scripted_server &server, const QList<QByteArray> &keys = {}) {
+		session->set_offered_keys(keys);
 		QObject::connect(session.get(), &bssh_ssh_session::host_key_unknown, session.get(),
 		                 [this] { session->accept_host_key(); });
 		session->connect_to_host(QStringLiteral("127.0.0.1"), server.port(), QStringLiteral("alice"));
@@ -414,4 +451,41 @@ void login_test::a_tab_closes_while_the_server_thinks() {
 	closing.start();
 	client.session.reset();
 	QVERIFY2(closing.elapsed() < 3000, qPrintable(QString::number(closing.elapsed())));
+}
+
+void login_test::a_key_of_beersshs_own_gets_in() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PUBLICKEY | SSH_AUTH_METHOD_PASSWORD;
+	script.key = bssh_make_private_key();
+	QVERIFY(!script.key.isEmpty());
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	/* The second of two, after one the server does not know. */
+	client_t client(server, { bssh_make_private_key(), script.key });
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
+	QCOMPARE(server.refused_keys(), 1);
+	QCOMPARE(client.password.count(), 0);
+
+	/* And a wrong one is no way in: the password is asked for. */
+	client_t stranger(server, { bssh_make_private_key() });
+	client.session.reset();
+	QTRY_COMPARE_WITH_TIMEOUT(stranger.password.count(), 1, 15000);
+	QVERIFY(!stranger.in());
+}
+
+/* AuthenticationMethods publickey,keyboard-interactive. */
+void login_test::a_key_can_be_half_of_it() {
+	script_t script;
+	script.methods = SSH_AUTH_METHOD_PUBLICKEY;
+	script.key = bssh_make_private_key();
+	script.methods_after_key = SSH_AUTH_METHOD_INTERACTIVE;
+	script.rounds = { the_code };
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	client_t client(server, { script.key });
+	QTRY_COMPARE_WITH_TIMEOUT(client.questions.count(), 1, 15000);
+	client.session->answer_questions({ QStringLiteral("123456") });
+	QTRY_VERIFY_WITH_TIMEOUT(client.in(), 15000);
 }

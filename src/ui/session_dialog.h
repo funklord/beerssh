@@ -148,6 +148,8 @@ private:
 	QLineEdit *m_host;
 	QSpinBox *m_port;
 	QLineEdit *m_user;
+	/* The SSH Keys dialog, for m_identity. */
+	void choose_own_key();
 	QLineEdit *m_identity;
 	QLineEdit *m_jump;
 	QCheckBox *m_keep_scrollback = nullptr;

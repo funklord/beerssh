@@ -1,0 +1,66 @@
+# Sabotages for sec 11's keys of BeerSSH's own: the private half only in the
+# secret store, the right keys offered to the right host, and a key that
+# cannot be had said so.
+
+[[sabotage]]
+name = "the private key is written to the list"
+file = "src/model/key_ring.cpp"
+find = "\tfile.setValue(QStringLiteral(\"public\"), public_line);\n"
+replace = "\tfile.setValue(QStringLiteral(\"public\"), public_line);\n\tfile.setValue(QStringLiteral(\"private\"), QString::fromLatin1(key));\n"
+expect = "only_the_public_half_is_in_the_list"
+
+[[sabotage]]
+name = "a deleted key keeps its secret"
+file = "src/model/key_ring.cpp"
+find = "\t\tif (!store->erase(key.secret))"
+replace = "\t\tif (false)"
+expect = "a_deleted_key_takes_its_secret_with_it"
+
+[[sabotage]]
+name = "two keys can share a name"
+file = "src/model/key_ring.cpp"
+find = "\t\tif (key.name.compare(name, Qt::CaseInsensitive) == 0)\n"
+replace = "\t\tif (false)\n"
+expect = "a_name_is_one_keys_only"
+
+[[sabotage]]
+name = "a host naming one key is offered all"
+file = "src/model/key_ring.cpp"
+find = "\t\t\treturn key.name != wanted;\n"
+replace = "\t\t\treturn false;\n"
+expect = "a_host_is_offered_the_key_it_names_or_all_of_them"
+
+[[sabotage]]
+name = "the store is asked for with no key to fetch"
+file = "src/model/key_ring.cpp"
+find = "\tif (keys.isEmpty()) return {};\n\tconst bssh_secret_store"
+replace = "\tconst bssh_secret_store"
+expect = "a_key_that_cannot_be_had_is_explained"
+
+[[sabotage]]
+name = "a wrong passphrase reads as a damaged key"
+file = "src/ssh/key_material.cpp"
+find = "\t\tif (given.asked) return BSSH_KEY_NEEDS_PASSPHRASE;\n"
+replace = ""
+expect = "an_encrypted_key_asks_for_its_passphrase"
+
+[[sabotage]]
+name = "a paste without its last line end is refused"
+file = "src/ssh/key_material.cpp"
+find = "\tconst QByteArray whole = start + '\\n';\n"
+replace = "\tconst QByteArray whole = start.chopped(1);\n"
+expect = "an_imported_key_is_the_same_key"
+
+[[sabotage]]
+name = "the keys never reach the server"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\t\tkey_outcome = bssh_offer_keys(m_session, m_offered_keys);\n"
+replace = "\t\tkey_outcome = BSSH_AUTH_REJECTED;\n"
+expect = "a_key_of_beersshs_own_gets_in"
+
+[[sabotage]]
+name = "the first key refused ends the offer"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\t\tif (outcome != BSSH_AUTH_REJECTED) return outcome;\n"
+replace = "\t\treturn outcome;\n"
+expect = "a_key_of_beersshs_own_gets_in"

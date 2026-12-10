@@ -251,6 +251,7 @@ public slots:
 	void do_restart_shell(const QStringList &command);
 	void do_set_compression(bool compression);
 	void do_set_identity_file(const QString &path);
+	void do_set_offered_keys(const QList<QByteArray> &keys) { m_offered_keys = keys; }
 	void do_set_proxy_jump(const QString &spec);
 	void apply_identity_file();
 	void drain();
@@ -500,6 +501,9 @@ private:
 	std::unique_ptr<removal_job> m_removal;
 	void step_removal();
 	void finish_removal(const QString &why);
+
+	/* BeerSSH's own, tried first; see set_offered_keys. */
+	QList<QByteArray> m_offered_keys;
 
 	/* Empty means the default identities; see set_identity_file. */
 	QString m_identity_file;
@@ -1195,7 +1199,7 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 		const bssh_jump_tunnel::hop_t hop =
 		        bssh_jump_tunnel::parse(m_proxy_jump, user);
 		const int fd = m_jump->open(hop, host, port, primary_known_hosts_path(),
-		                             m_identity_file);
+		                             m_identity_file, m_offered_keys);
 		if (fd < 0) {
 			const QString why = m_jump->why();
 			delete m_jump;
@@ -1267,8 +1271,12 @@ void bssh_libssh_worker::authenticate() {
 	 * a passphrase prompt is its own piece of UI. Such a key simply falls
 	 * through to the password path rather than silently failing.
 	 */
-	const bssh_auth_outcome_t key_outcome =
-	        bssh_auth_outcome(ssh_userauth_publickey_auto(m_session, nullptr, nullptr));
+	const int taken = ssh_userauth_list(m_session, nullptr);
+	bssh_auth_outcome_t key_outcome = BSSH_AUTH_REJECTED;
+	if (taken == 0 || (taken & SSH_AUTH_METHOD_PUBLICKEY))
+		key_outcome = bssh_offer_keys(m_session, m_offered_keys);
+	if (key_outcome == BSSH_AUTH_REJECTED)
+		key_outcome = bssh_auth_outcome(ssh_userauth_publickey_auto(m_session, nullptr, nullptr));
 	if (key_outcome == BSSH_AUTH_ACCEPTED) {
 		emit state_changed(bssh_ssh_session::CONNECTED);
 		return;
@@ -1500,6 +1508,26 @@ void bssh_libssh_worker::do_answer_questions(const QStringList &answers) {
 	}
 	m_questions.since.start();
 	step_questions();
+}
+
+/*
+ * Asked first whether the server would take it, as ssh(1) does: a
+ * signature is made only for a key that can work.
+ */
+bssh_auth_outcome_t bssh_offer_keys(void *session, const QList<QByteArray> &keys) {
+	ssh_session on = static_cast<ssh_session>(session);
+	for (const QByteArray &text : keys) {
+		ssh_key key = nullptr;
+		if (ssh_pki_import_privkey_base64(text.constData(), nullptr, nullptr, nullptr, &key) != SSH_OK)
+			continue;
+		int rc = ssh_userauth_try_publickey(on, nullptr, key);
+		if (rc == SSH_AUTH_SUCCESS) rc = ssh_userauth_publickey(on, nullptr, key);
+		ssh_key_free(key);
+
+		const bssh_auth_outcome_t outcome = bssh_auth_outcome(rc);
+		if (outcome != BSSH_AUTH_REJECTED) return outcome;
+	}
+	return BSSH_AUTH_REJECTED;
 }
 
 bool bssh_asks_for_password(const QString &prompt) {
@@ -3187,6 +3215,11 @@ void bssh_ssh_session_libssh::run_on_the_side(const QString &command, int deadli
 	QMetaObject::invokeMethod(m_worker, [this, command, deadline_ms] {
 		m_worker->do_run_on_the_side(command, deadline_ms);
 	}, Qt::QueuedConnection);
+}
+
+void bssh_ssh_session_libssh::set_offered_keys(const QList<QByteArray> &keys) {
+	QMetaObject::invokeMethod(m_worker, [this, keys] { m_worker->do_set_offered_keys(keys); },
+	                          Qt::QueuedConnection);
 }
 
 void bssh_ssh_session_libssh::set_raw_channel(bool raw) {

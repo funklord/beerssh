@@ -530,6 +530,10 @@ private:
 	bool m_password_refused = false;
 	bool m_answers_refused = false;
 	bool m_login_refused = false;
+
+	/* Why a key of BeerSSH's own could not be offered; see bssh_ring_offer. */
+	QString m_key_problem;
+	void offer_keys();
 	QByteArray refused_key(const QString &password) const;
 	bool m_user_disconnected;
 

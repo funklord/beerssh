@@ -205,6 +205,13 @@ public:
 	virtual void set_identity_file(const QString &path) = 0;
 
 	/*
+	 * BeerSSH's own private keys to offer (sec 11, model/key_ring.h), as
+	 * text, before any file or agent and in this order. Set before
+	 * connecting. The default offers none.
+	 */
+	virtual void set_offered_keys(const QList<QByteArray> &keys) { Q_UNUSED(keys); }
+
+	/*
 	 * The bastion to reach the host through, as OpenSSH's ProxyJump
 	 * writes it, or empty for a direct connection (sec 10.5). Set before
 	 * connecting -- the route to a host is chosen when the connection is

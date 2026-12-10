@@ -584,6 +584,9 @@ private:
 	void offer_to_remember(bssh_session *session, const QString &password);
 	bool unlock_secret_store();
 
+	/* Connects, with the credential store open if the host's key needs it. */
+	void connect_session(bssh_session *session);
+
 	/*
 	 * What this window is called (sec 8.3), from the format the device
 	 * setting carries and whatever session is on screen.
@@ -1172,7 +1175,7 @@ public:
 	 * next door had both pinned. Returns null for an index with no
 	 * session behind it.
 	 */
-	QMenu *build_tab_menu(bssh_session *session, QWidget *parent) const;
+	QMenu *build_tab_menu(bssh_session *session, QWidget *parent);
 
 	/*
 	 * The touch metrics, applied to any of this window's context menus.

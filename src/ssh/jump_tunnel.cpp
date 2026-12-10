@@ -201,7 +201,7 @@ bssh_jump_tunnel::hop_t bssh_jump_tunnel::parse(const QString &spec,
 	return hop;
 }
 
-bool bssh_jump_tunnel::authenticate() {
+bool bssh_jump_tunnel::authenticate(const QList<QByteArray> &offered_keys) {
 	/*
 	 * Keys and the agent only, deliberately.
 	 *
@@ -212,6 +212,7 @@ bool bssh_jump_tunnel::authenticate() {
 	 * password past first use). Saying so plainly beats a prompt that
 	 * cannot work on reconnect.
 	 */
+	if (bssh_offer_keys(m_session, offered_keys) == BSSH_AUTH_ACCEPTED) return true;
 	const int rc = ssh_userauth_publickey_auto(m_session, nullptr, nullptr);
 	if (rc == SSH_AUTH_SUCCESS) return true;
 
@@ -220,7 +221,8 @@ bool bssh_jump_tunnel::authenticate() {
 }
 
 int bssh_jump_tunnel::open(const hop_t &hop, const QString &target_host, quint16 target_port,
-                            const QString &known_hosts, const QString &identity_file) {
+                            const QString &known_hosts, const QString &identity_file,
+                            const QList<QByteArray> &offered_keys) {
 	if (!hop.valid) {
 		m_why = QStringLiteral("the jump host could not be understood "
 		                        "(one hop only, as [user@]host[:port])");
@@ -298,7 +300,7 @@ int bssh_jump_tunnel::open(const hop_t &hop, const QString &target_host, quint16
 		return -1;
 	}
 
-	if (!authenticate()) {
+	if (!authenticate(offered_keys)) {
 		close();
 		return -1;
 	}

@@ -54,6 +54,7 @@
 #include "session_registry_test.h"
 #include "tab_status_test.h"
 #include "host_key_test.h"
+#include "key_ring_test.h"
 #include "input_router_test.h"
 #ifndef _WIN32
 #include "pty_session_test.h"
@@ -681,6 +682,7 @@ int main(int argc, char *argv[]) {
 	failures += run_test<session_registry_test>(argc, argv);
 	failures += run_test<tab_status_test>(argc, argv);
 	failures += run_test<host_key_test>(argc, argv);
+	failures += run_test<key_ring_test>(argc, argv);
 #ifndef _WIN32
 	failures += run_test<pty_session_test>(argc, argv);
 	failures += run_test<handoff_test>(argc, argv);

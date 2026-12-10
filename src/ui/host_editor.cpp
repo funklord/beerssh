@@ -1,5 +1,6 @@
 #include "ui/touch_metrics.h"
 #include "ui/host_editor.h"
+#include "model/key_ring.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -122,16 +123,16 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	 * placeholder says that rather than leaving an empty box looking like
 	 * something unfinished.
 	 *
-	 * A path, typed, and no Browse button -- unlike the desktop dialog,
-	 * where the key really is a file on the machine the dialog is running
-	 * on. There is no way to GET a key onto a phone through this app yet:
-	 * nothing imports one, and sec 11's key story stops at the default
-	 * identities and the agent. So on touch this field is mostly for
-	 * reading and correcting what an OpenSSH import (sec 10.5) put there,
-	 * and a file picker would promise a workflow that does not exist.
+	 * Chosen, not typed: a phone has no key file to name. What there is
+	 * are BeerSSH's own keys (sec 11), made or imported under Settings,
+	 * SSH keys -- and a path, where an OpenSSH import (sec 10.5) put one
+	 * here, kept as a row of its own so that editing the host does not
+	 * lose it.
 	 */
-	m_identity = new QLineEdit(this);
-	m_identity->setPlaceholderText(QStringLiteral("default keys"));
+	m_identity = new QComboBox(this);
+	m_identity->setObjectName(QStringLiteral("host_key"));
+	m_identity->setAccessibleName(QStringLiteral("Key"));
+	m_identity->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 	m_identity->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 
 	/*
@@ -173,7 +174,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	m_folder->lineEdit()->setAccessibleName(QStringLiteral("Folder"));
 	m_folder->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 	form->addRow(QStringLiteral("Folder"), m_folder);
-	form->addRow(QStringLiteral("Key file"), m_identity);
+	form->addRow(QStringLiteral("Key"), m_identity);
 	form->addRow(QStringLiteral("Via"), m_jump);
 
 #ifdef BSSH_FUZZNET
@@ -428,7 +429,7 @@ void bssh_host_editor::set_profile(const bssh_profile_t &profile) {
 	m_folder->addItem(QString());
 	if (m_store) m_folder->addItems(m_store->folders());
 	m_folder->setCurrentText(profile.folder);
-	m_identity->setText(profile.identity_file);
+	fill_keys(profile.identity_file);
 	m_jump->setText(profile.proxy_jump);
 	if (m_fuzznet) {
 		m_fuzznet->setChecked(profile.fuzznet);
@@ -568,6 +569,23 @@ void bssh_host_editor::revert_font_to_preset() {
 	update_override_badge();
 }
 
+void bssh_host_editor::fill_keys(const QString &identity) {
+	m_identity->clear();
+	m_identity->addItem(QStringLiteral("Any of your keys"), QString());
+	for (const bssh_ring_key_t &key : bssh_ring_keys())
+		m_identity->addItem(key.name, bssh_ring_reference(key.name));
+
+	int at = m_identity->findData(identity);
+	if (at < 0) {
+		const QString name = bssh_ring_name_in(identity);
+		m_identity->addItem(name.isEmpty() ? identity
+		                                   : QStringLiteral("%1 (not on this device)").arg(name),
+		                    identity);
+		at = m_identity->count() - 1;
+	}
+	m_identity->setCurrentIndex(at);
+}
+
 QString bssh_host_editor::fuzznet_image() const {
 	if (!m_fuzznet || !m_fuzznet->isChecked()) return QString();
 	const QString image = m_fuzznet_image->text().trimmed();
@@ -582,7 +600,7 @@ bssh_profile_t bssh_host_editor::profile() const {
 	edited.port = static_cast<quint16>(m_port->value());
 	edited.name = m_name->text().trimmed();
 	edited.folder = m_folder->currentText().trimmed();
-	edited.identity_file = m_identity->text().trimmed();
+	edited.identity_file = m_identity->currentData().toString();
 	edited.proxy_jump = m_jump->text().trimmed();
 	/* Over fuzznet only with a device to speak as: one kept, or one pasted now. */
 	if (m_fuzznet)

@@ -101,7 +101,10 @@ private:
 	QPushButton *m_save;
 	QLineEdit *m_name;
 	QComboBox *m_folder = nullptr;
-	QLineEdit *m_identity;
+	/* The key: the default ones, one of BeerSSH's own, or a file an
+	 * import named. */
+	QComboBox *m_identity;
+	void fill_keys(const QString &identity);
 	QLineEdit *m_jump;
 	/* Reached over fuzznet, and the device image pasted; null where fuzznet is not built. */
 	QCheckBox *m_fuzznet = nullptr;

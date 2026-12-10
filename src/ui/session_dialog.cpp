@@ -1,4 +1,7 @@
 #include "ui/session_dialog.h"
+#include "model/key_ring.h"
+#include "ui/key_page.h"
+#include "ui/password_prompt.h"
 
 #include "ui/host_editor.h"
 
@@ -21,6 +24,8 @@
 #include "ui/form_wrap.h"
 
 #include <QDir>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -40,6 +45,25 @@
 #include <QVBoxLayout>
 
 #include "model/profile_store.h"
+
+void bssh_session_dialog::choose_own_key() {
+	QDialog dialog(this);
+	dialog.setWindowTitle(QStringLiteral("SSH Keys"));
+	QVBoxLayout *column = new QVBoxLayout(&dialog);
+	bssh_key_page *keys = new bssh_key_page([&dialog] { return bssh_unlock_secret_store(&dialog); },
+	                                        &dialog);
+	keys->set_choosing(true);
+	column->addWidget(keys);
+	QDialogButtonBox *close = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+	column->addWidget(close);
+	connect(close, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+	connect(keys, &bssh_key_page::key_chosen, &dialog, [this, &dialog](const QString &name) {
+		m_identity->setText(bssh_ring_reference(name));
+		dialog.accept();
+	});
+	dialog.resize(480, 360);
+	dialog.exec();
+}
 
 bssh_session_dialog::bssh_session_dialog(bssh_profile_store *store, QWidget *parent)
     : QWidget(parent),
@@ -281,6 +305,12 @@ QWidget *bssh_session_dialog::build_session_page() {
 	QPushButton *browse_key = new QPushButton(QStringLiteral("Browse..."), page);
 	identity_row->addWidget(browse_key);
 
+	/* BeerSSH's own keys (sec 11), named in the same field as `key:<name>`. */
+	QPushButton *own_keys = new QPushButton(QStringLiteral("SSH Keys..."), page);
+	own_keys->setObjectName(QStringLiteral("own_keys"));
+	identity_row->addWidget(own_keys);
+	connect(own_keys, &QPushButton::clicked, this, &bssh_session_dialog::choose_own_key);
+
 	destination->addRow(QStringLiteral("Private key file"), identity_row);
 
 	/*
@@ -290,9 +320,9 @@ QWidget *bssh_session_dialog::build_session_page() {
 	 * from the control it explains.
 	 */
 	QLabel *keys_note = bssh_wrapped_note(
-	        QStringLiteral("Keys are offered before any password is asked for: the agent "
-	                        "first, then your default identities. Name a file above only "
-	                        "if this host needs a particular key. Host keys are trusted "
+	        QStringLiteral("Keys are offered before any password is asked for: BeerSSH's "
+	                        "own, the agent's, your default files. Name a file or a key above "
+	                        "only if this host needs a particular one. Host keys are trusted "
 	                        "on first use and checked every time after."),
 	        page);
 	destination->addRow(keys_note);

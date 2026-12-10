@@ -77,6 +77,7 @@
 #include "ui/app_settings_view.h"
 #include "ui/licences_view.h"
 #include "ui/font_picker.h"
+#include "ui/key_page.h"
 #include "ui/password_prompt.h"
 #include "ui/session_dialog.h"
 #include "ui/ssh_config_import.h"
@@ -3460,6 +3461,8 @@ void layout_test::every_config_page_sits_on_the_one_index() {
 			arrived = QStringLiteral("Presets");
 		} else if (qobject_cast<bssh_licences_view *>(page)) {
 			arrived = QStringLiteral("Licences");
+		} else if (qobject_cast<bssh_key_page *>(page)) {
+			arrived = QStringLiteral("SSH keys");
 		} else if (bssh_app_settings_view *view =
 		                   qobject_cast<bssh_app_settings_view *>(page)) {
 			arrived = bssh_app_settings_view::section_name(view->section());
@@ -15933,6 +15936,12 @@ void layout_test::every_touch_surface_names_its_controls() {
 		bssh_app_settings_view settings;
 		complaint = unnamed_controls(QStringLiteral("settings"), &settings, &counted);
 		QVERIFY2(complaint.isEmpty(), qPrintable(complaint));
+	}
+	{
+		bssh_key_page keys([] { return false; });
+		complaint = unnamed_controls(QStringLiteral("SSH keys"), &keys, &counted);
+		QVERIFY2(complaint.isEmpty(), qPrintable(complaint));
+		check_fits(QStringLiteral("SSH keys"), &keys);
 	}
 	{
 		bssh_font_picker picker;

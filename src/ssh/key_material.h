@@ -1,0 +1,41 @@
+#ifndef BSSH_KEY_MATERIAL_H
+#define BSSH_KEY_MATERIAL_H
+
+#include <QByteArray>
+#include <QString>
+
+/*
+ * A private key as text, and what can be read from it (project.md sec 11,
+ * *Keys of BeerSSH's own*). Here and not in the key ring because this is
+ * the SSH library's work, and only src/ssh knows which library that is.
+ */
+
+/* What became of a file offered as a private key. */
+enum bssh_key_read_t {
+	BSSH_KEY_READ,
+	BSSH_KEY_NEEDS_PASSPHRASE,   /* encrypted, and none or a wrong one given */
+	BSSH_KEY_UNREADABLE          /* see `error` for what it is instead */
+};
+
+/*
+ * A new Ed25519 key in OpenSSH's format, unencrypted: it goes into the
+ * secret store, which is what encrypts it. Empty on failure. Ed25519 alone
+ * because every sshd since 2014 takes it and its public half is one short
+ * line, which on a phone somebody may have to send by hand.
+ */
+QByteArray bssh_make_private_key();
+
+/*
+ * Reads `text` -- OpenSSH's format or PEM -- and gives it back unencrypted
+ * in OpenSSH's, whatever it was. `passphrase` is for an encrypted one.
+ */
+bssh_key_read_t bssh_read_private_key(const QByteArray &text, const QString &passphrase,
+                                      QByteArray *key, QString *error);
+
+/*
+ * The line a server's authorized_keys takes: type, key and `comment`.
+ * Empty when `key` is not one.
+ */
+QString bssh_public_key_line(const QByteArray &key, const QString &comment);
+
+#endif /* BSSH_KEY_MATERIAL_H */

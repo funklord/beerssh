@@ -14534,12 +14534,11 @@ followed a retired one follows none.
   **Editable on both front doors** (§8.5, §14): "Private key file" beside the
   destination in the PuTTY-shaped dialog, with a Browse button starting in
   `~/.ssh` and no name filter, since a private key has no extension and
-  filtering by one would hide every file worth choosing; "Key file" on the touch
-  form, typed, with no Browse — nothing in the app can get a key onto a phone
-  yet, so a picker there would promise a workflow that does not exist, and what
-  the field is really for on touch is reading and correcting what an import put
-  there. Blank means the default identities on both, and both say so in the
-  placeholder rather than leaving an empty box looking unfinished. It is filed
+  filtering by one would hide every file worth choosing, and an SSH Keys
+  button for BeerSSH's own; "Key" on the touch form, a choice among those
+  (§11, *Keys of BeerSSH's own*, since 2026-12-10), with a path an import put
+  there kept as a row. Blank means every key there is on both, and both say
+  so rather than leaving an empty box looking unfinished. It is filed
   with the destination rather than under PuTTY's Connection → SSH → Auth because
   that page is still a placeholder, and a field nobody can find may as well not
   exist.
@@ -14788,6 +14787,43 @@ BSD preset. What was decided, and why:
   anybody who closed the tab meanwhile, so this one exchange polls.
 - **A server that takes only keys says so**, instead of a password prompt
   that could not succeed, and is not dialled again by itself.
+
+**Keys of BeerSSH's own [BUILT 2026-12-10].** Public-key login is a v1
+goal on both platforms and no phone could use it: nothing made a key there
+or got one in, and the host page's "Key file" was a path to type, in a
+sandbox with no files to name. Now SSH Keys -- a page of the phone's
+settings, a dialog beside the desktop's key field (`ui/key_page.h`) --
+makes an Ed25519 key, imports one from a file or the clipboard, copies its
+public half and deletes it.
+
+- **The private half is in the secret store and nowhere else**
+  (`ssh-key/<id>`); `keys.ini` in the app's config holds the name and the
+  public line, so the list shows with the store locked and no file of ours
+  has a private key in it (sec 11's rule, asserted by a test that reads
+  every file written).
+- **A host names one as `key:<name>`** in the field that otherwise holds a
+  path (`model/key_ring.h`), the way `system:<family>` names an installed
+  font. By name and not by id, so the desktop's field can be read and
+  typed, and there is no rename: it would break the hosts silently. A host
+  that names nothing is offered all of them, then the agent and the
+  default files, as ssh(1) offers every key it has. A server that counts
+  each as a failure (MaxAuthTries, six by default) is the reason to name
+  one.
+- **An imported key's own passphrase is asked for once**, at the import,
+  and the key kept without it: the store encrypts it, with a Keystore key
+  on Android, and asking at every connect would end the reconnects that
+  need nobody. Rejected: keeping the passphrase beside the key, which
+  protects nothing.
+- **Named for what it is when refused**: a PuTTY file, the .pub half, a
+  damaged key.
+- **The store is opened for a host that names one of these**, on a connect
+  the user made. A host that names none is not asked for a passphrase it
+  may not need; a server then refusing every key says that BeerSSH's own
+  were locked.
+- A jump host is offered the same keys, so one works from a phone.
+
+`key_ring_test`, two cases of `login_test`,
+`tool/sabotage/key-ring.toml`.
 
 `login_test` runs the real transport against a scripted server in the
 suite; `make check-login` runs it against OpenSSH and PAM in a container,

@@ -66,7 +66,8 @@ public:
 	 * bastion is a host like any other and gets the same scrutiny.
 	 */
 	int open(const hop_t &hop, const QString &target_host, quint16 target_port,
-	          const QString &known_hosts, const QString &identity_file);
+	          const QString &known_hosts, const QString &identity_file,
+	          const QList<QByteArray> &offered_keys);
 
 	void close();
 
@@ -103,7 +104,7 @@ protected:
 	void run() override;
 
 private:
-	bool authenticate();
+	bool authenticate(const QList<QByteArray> &offered_keys);
 	bool write_to_channel(const char *data, int size);
 	bool drain_channel(char *buffer, int size);
 

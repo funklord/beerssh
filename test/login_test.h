@@ -27,6 +27,8 @@ private slots:
 	void a_server_that_wants_nothing_is_let_in();
 	void what_the_server_says_comes_with_the_question();
 	void a_tab_closes_while_the_server_thinks();
+	void a_key_of_beersshs_own_gets_in();
+	void a_key_can_be_half_of_it();
 
 private:
 	QByteArray m_agent;
