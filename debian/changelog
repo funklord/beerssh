@@ -1,3 +1,12 @@
+beerssh (1.02-001) unstable; urgency=medium
+
+  * A kept shell reaches your SSH agent again after the connection drops.
+  * Android: a split keyboard chosen for a narrow screen held upright is
+    shown whole beneath the terminal, which kept only a strip between its
+    halves; turned or unfolded, it splits again.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 11 Dec 2026 20:41:41 +0100
+
 beerssh (1.02) unstable; urgency=medium
 
   * Older switches and routers are reached where their host is told to allow
