@@ -43,6 +43,7 @@ private slots:
 	void what_was_typed_or_saved_beats_the_ssh_config();
 	void an_address_that_does_not_answer_does_not_cost_the_host();
 	void what_nobody_gave_is_the_ssh_configs_to_say();
+	void what_the_ssh_config_set_is_shown();
 	void a_banner_comes_before_the_login_is_refused();
 
 private:

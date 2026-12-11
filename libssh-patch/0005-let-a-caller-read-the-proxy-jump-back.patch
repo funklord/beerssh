@@ -1,0 +1,42 @@
+Subject: [PATCH] options: let a caller read the proxy jump back
+
+ssh_options_get() answers for ProxyCommand and not for ProxyJump, so a
+program that has libssh read ssh_config cannot tell its user that the
+connection goes through another host.
+
+Give the first hop as [user@]host:port.
+
+--- a/src/options.c
++++ b/src/options.c
+@@ -1555,6 +1555,31 @@ int ssh_options_get(ssh_session session, enum ssh_options_e type, char** value)
+             src = session->opts.ProxyCommand;
+             break;
+ 
++        case SSH_OPTIONS_PROXYJUMP: {
++            struct ssh_iterator *it = NULL;
++            struct ssh_jump_info_struct *jump = NULL;
++            char hop[1024] = {0};
++
++            it = ssh_list_get_iterator(session->opts.proxy_jumps);
++            if (it == NULL) {
++                return SSH_ERROR;
++            }
++            jump = ssh_iterator_value(struct ssh_jump_info_struct *, it);
++            snprintf(hop,
++                     sizeof(hop),
++                     "%s%s%s:%d",
++                     jump->username != NULL ? jump->username : "",
++                     jump->username != NULL ? "@" : "",
++                     jump->hostname,
++                     jump->port);
++            *value = strdup(hop);
++            if (*value == NULL) {
++                ssh_set_error_oom(session);
++                return SSH_ERROR;
++            }
++            return SSH_OK;
++        }
++
+         case SSH_OPTIONS_KNOWNHOSTS:
+             src = session->opts.knownhosts;
+             break;

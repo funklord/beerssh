@@ -14764,11 +14764,17 @@ followed a retired one follows none.
   too. What nobody said is the file's: `beerssh nickname` is who and where the
   file says, as with ssh, and the 22 a form always has is nobody's word for a
   name the file makes an address of. `tool/sabotage/ssh-config-live.toml`.
+- **`~/.ssh/config` is read when connecting, and shown [DECIDED by the holder,
+  2026-12-11; BUILT].** Never reading it was the rule here, "with nothing on
+  screen to explain why", and it never was what happened, since libssh reads it
+  and `/etc/ssh/ssh_config`. Kept, for `beerssh nickname` and for hosts behind a
+  `ProxyCommand`, which has no setting here; and explained: Connection Details
+  has "Set by your SSH config files: ..." with what they changed, on a failed
+  connection too (`src/ssh/config_used.cpp`). It compares libssh's options before
+  and after, so it cannot show what has none to read: `PasswordAuthentication`
+  and its kin, `IdentityAgent`. Nor a jump host's own.
 - **OpenSSH `~/.ssh/config` import — built** (`bssh_ssh_config`). An explicit
-  import and never a live read: following the file at connect time would mean
-  BeerSSH's behaviour changed when a different tool's configuration did, with
-  nothing on screen to explain why. Hosts are copied in once and are this app's
-  to edit afterwards. Reached from the saved-sessions buttons on desktop and the
+  import: hosts are copied in once and are this app's to edit afterwards. Reached from the saved-sessions buttons on desktop and the
   overflow menu on touch; the file is chosen, parsed, and offered as a ticklist,
   because a real config accumulates dead machines and aliases for git forges that
   are not shells, and importing all of it is the rude version of the feature.
@@ -14779,7 +14785,7 @@ followed a retired one follows none.
   matching `!negation` vetoes its whole block); and **`Match` cannot be evaluated
   statically**, so its contents are skipped rather than attributed to the `Host`
   above it. `Include` is not followed — reaching into files nobody pointed at is
-  the live-read behaviour this feature exists to avoid. **It is said, since
+  more than was asked for. **It is said, since
   2026-12-11**: the dialog names what was included and not read, and a file of
   nothing but `Include` lines is no longer called one of wildcards. A host
   that would be allowed old algorithms (sec 4.1) says so in its row.
@@ -20693,19 +20699,8 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   under its own name; an unknown host key stays a refusal -- and BUILT**
   (§10.5).
 
-- **Should `~/.ssh/config` be read when connecting? [OPEN, found
-  2026-12-11.]** §10.5 settled that it is not, "with nothing on screen to
-  explain why", and it always has been: libssh reads it, and
-  `/etc/ssh/ssh_config`, inside `ssh_connect()`. Measured on the desktop with
-  one line under `Host *` at a time: `HostName`, `ProxyCommand`, `ProxyJump`,
-  `KexAlgorithms` and the like take effect, and a `Match exec` runs its
-  command. `User` and `Port` did too, over what was saved here, which was a
-  fault on any reading and is fixed. What is left can be switched off
-  (`SSH_OPTIONS_PROCESS_CONFIG`), kept, or kept and shown, in Connection
-  Details say. Off is what was decided, and it would take `beerssh nickname`
-  from anybody who uses it, and every host behind a `ProxyCommand`, which
-  BeerSSH has no setting of its own for. Best guess: keep it and show it, and
-  say so in §10.5. The holder's call. Android has no such file.
+- ~~**Should `~/.ssh/config` be read when connecting?**~~ **DECIDED 2026-12-11
+  by the holder: yes, and shown in Connection Details -- and BUILT** (§10.5).
 - **Is agent forwarding wanted (`ssh -A`)? [OPEN, 2026-12-11.]** A shell on
   a server that can use the keys here, for `git` over ssh from there. Not
   built and not mentioned before; it stands next to port forwarding, which is

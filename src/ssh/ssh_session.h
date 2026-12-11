@@ -377,6 +377,10 @@ public:
 	virtual void change_remote(change_t change, const QString &path, const QString &to = QString());
 
 signals:
+	/* What the SSH config files set on the connection being made, each as
+	 * OpenSSH writes it; empty when nothing (sec 10.5). */
+	void config_used(const QStringList &used);
+
 	void working_directory_found(const bssh_working_directory_t &found);
 	void upload_progress(qint64 done, qint64 total);
 	void upload_finished(bool ok, const QString &directory, const QStringList &written,

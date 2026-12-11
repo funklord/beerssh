@@ -121,6 +121,7 @@ SOURCES += \
     src/ssh/ssh_session.cpp \
     src/ssh/jump_tunnel.cpp \
     src/ssh/login.cpp \
+    src/ssh/config_used.cpp \
     src/ssh/old_algorithms.cpp \
     src/ssh/shell_environment.cpp \
     src/ssh/ssh_session_libssh.cpp \
@@ -218,6 +219,7 @@ HEADERS += \
     src/ssh/ssh_session.h \
     src/ssh/jump_tunnel.h \
     src/ssh/login.h \
+    src/ssh/config_used.h \
     src/ssh/old_algorithms.h \
     src/ssh/shell_environment.h \
     src/ssh/ssh_session_libssh.h \

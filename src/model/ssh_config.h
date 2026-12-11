@@ -11,11 +11,10 @@
  * bssh_ssh_config -- reading OpenSSH's client config into host profiles
  * (project.md sec 10.5).
  *
- * An explicit IMPORT and never a live read. The user's `~/.ssh/config` is
- * OpenSSH's file, not this app's: following it at connect time would mean
- * BeerSSH's behaviour changed when a different tool's configuration did,
- * with nothing on screen to explain why. Hosts are copied in once, and
- * from then on they are this app's to edit.
+ * An explicit IMPORT: hosts are copied in once, and from then on they are
+ * this app's to edit. The file is read at the connect as well, by libssh, for
+ * what nobody said here; Connection Details shows what it set
+ * (ssh/config_used.h).
  *
  * Nothing here reads a key, a password or a known_hosts entry. The parser
  * is handed text and returns structs; it opens exactly one file, the one

@@ -507,6 +507,8 @@ void bssh_session::wire_transport() {
 	});
 
 	/* Where a dropped file goes, and the copy (sec 6.4). */
+	connect(m_transport, &bssh_ssh_session::config_used, this,
+	         [this](const QStringList &used) { m_config_used = used; });
 	connect(m_transport, &bssh_ssh_session::working_directory_found, this,
 	         [this](bssh_working_directory_t found) {
 		m_finding_directory = false;
@@ -1298,6 +1300,8 @@ QString bssh_session::details(const QDateTime &now) const {
 	                 .arg(m_bytes_in).arg(ago(m_last_in, now));
 	lines << QStringLiteral("Sent: %1 bytes, last %2")
 	                 .arg(m_bytes_out).arg(ago(m_last_out, now));
+	if (!m_config_used.isEmpty())
+		lines << QStringLiteral("Set by your SSH config files: %1").arg(m_config_used.join(QStringLiteral(", ")));
 	if (is_kept()) {
 		lines << QStringLiteral("Shell: kept on the server");
 	} else if (m_shell_not_kept) {

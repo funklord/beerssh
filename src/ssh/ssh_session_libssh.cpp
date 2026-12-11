@@ -1,4 +1,5 @@
 #include "ssh/ssh_session_libssh.h"
+#include "ssh/config_used.h"
 #include "ssh/old_algorithms.h"
 #include "ssh/shell_environment.h"
 #include "ssh/key_material.h"
@@ -11,6 +12,7 @@
 #include "platform/platform.h"
 #include "model/piece_map.h"
 
+#include <QRegularExpression>
 #include <QDataStream>
 #include <QDir>
 #include <QIODevice>
@@ -262,6 +264,7 @@ signals:
 	void state_changed(int state);
 	void bytes_received(const QByteArray &bytes);
 	void side_output_ready(const QByteArray &output);
+	void config_used(const QStringList &used);
 	void working_directory_found(const bssh_working_directory_t &found);
 	void upload_progress(qint64 done, qint64 total);
 	void upload_finished(bool ok, const QString &directory, const QStringList &written,
@@ -1072,8 +1075,9 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 	 * host saved here as alice logged in as that one. A setting given to
 	 * ssh beats the file, and what this program shows does so here. What
 	 * nobody gave is left to it, so `beerssh nickname` is who and where the
-	 * file says. Whether to read it at all is open (project.md sec 16).
+	 * file says, and Connection Details says what it said (sec 10.5).
 	 */
+	const bssh_config_options_t unread = bssh_read_config_options(m_session);
 	if (ssh_options_parse_config(m_session, nullptr) != SSH_OK) {
 		fail(QStringLiteral("the SSH configuration file could not be read"));
 		return;
@@ -1088,6 +1092,12 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 	    (!user.isEmpty() && !m_user_assumed && !set_option(SSH_OPTIONS_USER, user_utf8.constData(), "the user"))) {
 		return;
 	}
+	/* As it now stands, so not what was said over it just above; nor a way
+	 * there, where this host has one of its own. */
+	QStringList used = bssh_config_used(unread, bssh_read_config_options(m_session));
+	if (!m_proxy_jump.isEmpty()) used = used.filter(QRegularExpression(QStringLiteral("^(?!Proxy)")));
+	emit config_used(used);
+
 	/*
 	 * The user's own file where it is reachable, so one decision serves
 	 * both clients (sec 11); this app's store otherwise.
@@ -2770,6 +2780,8 @@ bssh_ssh_session_libssh::bssh_ssh_session_libssh(QObject *parent)
 	connect(m_worker, &bssh_libssh_worker::side_output_ready,
 	         this, &bssh_ssh_session::side_output_ready);
 	qRegisterMetaType<bssh_working_directory_t>();
+	connect(m_worker, &bssh_libssh_worker::config_used,
+	         this, &bssh_ssh_session::config_used);
 	connect(m_worker, &bssh_libssh_worker::working_directory_found,
 	         this, &bssh_ssh_session::working_directory_found);
 	connect(m_worker, &bssh_libssh_worker::upload_progress,

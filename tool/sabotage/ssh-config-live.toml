@@ -28,3 +28,10 @@ file = "src/ssh/ssh_session_libssh.cpp"
 find = "!m_port_assumed && !(nickname && port == 22);"
 replace = "!m_port_assumed;"
 expect = "what_nobody_gave_is_the_ssh_configs_to_say"
+
+[[sabotage]]
+name = "nothing says that the files sent a connection elsewhere"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\temit config_used(used);\n"
+replace = ""
+expect = "what_the_ssh_config_set_is_shown"

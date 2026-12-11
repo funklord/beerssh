@@ -698,6 +698,7 @@ private:
 	QDateTime m_last_out;
 	QDateTime m_connected_at;
 	int m_connections = 0;
+	QStringList m_config_used;   /* of the connection being made, or the last */
 	bool m_asked_to_connect = false;
 
 	/* A move in progress (export_handoff): output held, not sent. */
