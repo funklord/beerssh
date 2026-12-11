@@ -8327,6 +8327,36 @@ on a short timer, not on every pixel, or a window drag becomes a storm of
 
 ### 8.2 Collapse & restore (the part that must not lose work)
 
+**[BUILT 2026-12-11] No change of Android's settings ends a session, and a
+monitor does not either.** Found by a start that came up white on the emulator:
+
+- **A new wallpaper ended every session.** Its colours are a configuration
+  change (`assetsPaths`) that Qt's template manifest does not list, so Android
+  made the activity again, which Qt answers with `exit(0)` and a new start. The
+  same for bold text and the other late additions. Both manifests list all of
+  them now, and `tool/check-config-changes.py` holds them to the SDK's list at
+  every build.
+- **"Display size" was drawn one change late**, half the keyboard off the
+  screen: Qt reads the density before the activity has the new one and tells
+  nobody. `BsshLifecycle.scale_watch()` has it read again.
+- **Going to a monitor crashed, in our code**: the column of a phone becomes
+  tiles, and taking it out of its scroll area with the keyboard focus inside
+  sent Qt looking through a scroll area without a widget. The focus is put down
+  first, and the terminal typed in gets it back after any rebuild.
+- **Coming back crashed, in Qt**, about every second time: the density is a
+  plain global that Android's thread writes and a paint reads several times, and
+  a monitor's scale of exactly 1 takes another path than any other. `pin_scale()`
+  gives each screen a factor of its own, set on Qt's thread only. Delaying the
+  resize instead was tried, and only made it rarer.
+- **A keyboard that is not on the screen was dead after the monitor went**: a
+  late "focus lost" from the display that is gone. `ask_for_focus()`.
+
+Seen on API 36 with a simulated 1920x1080 monitor (`settings put global
+overlay_display_devices 1920x1080/160`, `am display move-stack`): 26 trips in
+one run, then four with typing on both sides and five with the monitor taken
+away under it, one process and one shell throughout each. Not on the Fold, whose
+desktop mode is Samsung's own.
+
 **[BUILT] The terminal declares a minimum, so a window cannot be all chrome.**
 It declared none, Qt gave it zero, and the window inherited a floor made
 entirely of furniture: rendered at its own claimed minimum of 214x77 it held a
@@ -19575,8 +19605,8 @@ Folded at 99 per cent of the weekly window; what the next session picks up.
 - **Android's mksh blanks its own prompt line** on its first width change
   (sec 8's split entry) and reprints it only on Enter; not BeerSSH's.
 - **Still the holder's:** the Play release, a first tagged desktop release,
-  the Fold unplugged (do timers stall in deep sleep), a second monitor,
-  grids under the holder's window manager.
+  the Fold unplugged (do timers stall in deep sleep), a real second monitor
+  (a simulated one works since 2026-12-11, sec 8.2), grids under the holder's window manager.
 
 ### 12.4 CI
 
@@ -20157,6 +20187,7 @@ background).
    multi-monitor DPI check. Put to the code one at a time, one of the
    three was stale. The other two are true and need a Play account and a
    second monitor respectively, which is why they are still written down.
+   **On Android it is seen too, 2026-12-11**, on a simulated one (sec 8.2).
    The store IS wired
    in: a password can be remembered per host (off by default), the profile
    row carries a non-secret `has_password` flag so the app knows whether

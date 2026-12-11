@@ -1772,6 +1772,21 @@ ANDROID_CLIENT_QMAKE = $(if $(ANDROID_FUZZNET_CLIENT),BSSH_FUZZNET_LIB=$(abspath
 # file anybody can execute. qmake has no variable for it (CMake has
 # QT_ANDROID_LEGACY_PACKAGING); androiddeployqt reads the key from this file
 # and nowhere else, and qmake rewrites the file only when this rule runs.
+#
+# First, that neither manifest leaves a configuration change to Android, which
+# would end every session on it (project.md sec 8.2). The SDK says which there
+# are; one without the list is said, not passed over.
+ANDROID_ATTRIBUTES = $(ANDROID_SDK_ROOT)/platforms/$(ANDROID_PLATFORM)/data/res/values/attrs_manifest.xml
+.PHONY: android-config-changes
+android-config-changes:
+	@if [ -f "$(ANDROID_ATTRIBUTES)" ]; then \
+		python3 tool/check-config-changes.py "$(ANDROID_ATTRIBUTES)" \
+		        android/AndroidManifest.xml android-sshd/AndroidManifest.xml; \
+	else \
+		echo "android: no $(ANDROID_ATTRIBUTES); configChanges not checked"; \
+	fi
+
+$(ANDROID_BUILD_DIR)/Makefile: android-check | android-config-changes
 $(ANDROID_BUILD_DIR)/Makefile: android-check $(ANDROID_KIT_SOURCE) $(VTERM_ANDROID_LIB) $(ANDROID_PRO) $(ANDROID_MEDIA_DEPS) $(ANDROID_SESSION_DEPS) \
                               $(ANDROID_CLIENT_DEPS) $(ANDROID_CONFIG_SOURCE) fuzznet.pri
 	mkdir -p $(ANDROID_BUILD_DIR)

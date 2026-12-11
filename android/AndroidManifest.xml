@@ -110,7 +110,11 @@
 			configChanges is load-bearing, not boilerplate: handling these
 			in-process rather than letting Android recreate the activity is
 			what stops a rotation or a fold tearing down the view tree
-			under live sessions (sec 8.2).
+			under live sessions (sec 8.2). Qt does not survive it: it ends
+			the program and starts it again. So every change Android has is
+			here, past Qt's own list, which lacks the one that a new
+			wallpaper's colours are; tool/check-config-changes.py holds it
+			to the SDK's.
 
 			windowSoftInputMode is ours, not the template's: without
 			adjustResize the soft keyboard covers the terminal and the
@@ -123,7 +127,7 @@
 		          android:launchMode="singleTop"
 		          android:screenOrientation="unspecified"
 		          android:windowSoftInputMode="adjustResize"
-		          android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density">
+		          android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density|touchscreen|colorMode|grammaticalGender|fontWeightAdjustment|assetsPaths|resourcesUnused">
 
 			<intent-filter>
 				<action android:name="android.intent.action.MAIN"/>

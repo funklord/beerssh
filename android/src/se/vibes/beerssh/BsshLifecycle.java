@@ -3,14 +3,21 @@ package se.vibes.beerssh;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
 import android.media.Image;
 import android.media.ImageReader;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 
+import org.qtproject.qt.android.BsshDisplayScale;
 import org.qtproject.qt.android.BsshSurfaceFeed;
 
 /*
@@ -35,6 +42,12 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 
 	/* Registered from C++ before watch() is called. */
 	private static native void nativeForeground(boolean foreground);
+	private static native void nativeScaleChanged();
+
+	/* How long a display may take to go, and how long a window has to be
+	 * unfocusable for Android to notice. */
+	private static final int BSSH_FOCUS_SETTLE_MS = 1000;
+	private static final int BSSH_FOCUS_OUT_MS = 200;
 
 	/* The activity while it is stopped, and null otherwise. */
 	private static volatile Activity stopped;
@@ -50,6 +63,65 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 	public static void watch(Context context) {
 		Application application = (Application) context.getApplicationContext();
 		application.registerActivityLifecycleCallbacks(new BsshLifecycle());
+		final Activity activity = BsshDisplayScale.activity();
+		if (activity != null) activity.runOnUiThread(() -> scale_watch(activity));
+	}
+
+	/*
+	 * Tells Qt when the display's scale changes: "Display size" in the
+	 * settings, or a monitor with a scale of its own (project.md sec 8.2).
+	 * Qt reads the density when a DISPLAY changes, which can be before the
+	 * activity has the new one, and tells nobody. So it went on in the old
+	 * scale, and drew in that of one change before at the next, with half
+	 * the keyboard off the screen.
+	 *
+	 * A view, since the activity is Qt's and its configuration reaches what
+	 * is in its window. It has no size and draws nothing.
+	 */
+	private static void scale_watch(final Activity activity) {
+		final View watcher = new View(activity) {
+			private int density = getResources().getConfiguration().densityDpi;
+
+			@Override
+			protected void onConfigurationChanged(Configuration now) {
+				super.onConfigurationChanged(now);
+				if (now.densityDpi == density) return;
+				density = now.densityDpi;
+				/* Once the rest of the window has heard of it too. */
+				post(() -> nativeScaleChanged());
+			}
+		};
+		((ViewGroup) activity.getWindow().getDecorView()).addView(watcher, 0, 0);
+
+		final DisplayManager displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
+		displays.registerDisplayListener(new DisplayManager.DisplayListener() {
+			@Override
+			public void onDisplayAdded(int id) {}
+
+			@Override
+			public void onDisplayChanged(int id) {}
+
+			@Override
+			public void onDisplayRemoved(int id) {
+				watcher.postDelayed(() -> ask_for_focus(activity), BSSH_FOCUS_SETTLE_MS);
+			}
+		}, null);
+	}
+
+	/*
+	 * When a monitor goes that the window had been on, Android tells the
+	 * window it lost the focus there, after it got it on the phone, and goes
+	 * on counting it as the focused one. So it dropped every key of a
+	 * keyboard that is not on the screen, until the app was left and opened
+	 * again. Out of the running for a moment, it is chosen anew and told.
+	 * Nothing is taken from another window by it.
+	 */
+	private static void ask_for_focus(final Activity activity) {
+		final Window window = activity.getWindow();
+		if (stopped != null || window.getDecorView().hasWindowFocus()) return;
+		window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+		window.getDecorView().postDelayed(
+			() -> window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE), BSSH_FOCUS_OUT_MS);
 	}
 
 	/*

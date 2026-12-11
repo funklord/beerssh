@@ -12,6 +12,11 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QtCore/private/qjnihelpers_p.h>
+#include <QWindow>
+#include <private/qhighdpiscaling_p.h>
+#include <qpa/qplatformscreen.h>
+#include <qpa/qplatformwindow.h>
+#include <qpa/qwindowsysteminterface.h>
 #include <QHash>
 #include <QMutex>
 #include <QMutexLocker>
@@ -146,6 +151,56 @@ bool biometric_bridge_ready() {
  * atomics, which is what makes calling straight through safe.
  */
 std::function<void(bool)> g_foreground_changed;
+
+/*
+ * Gives a screen the scale its density asks for, as a number of its own.
+ *
+ * Qt would work it out from the density each time it needs it, and that is a
+ * plain variable Android's thread writes when a display changes. Qt needs it
+ * several times in one paint, and at a monitor's scale, often exactly 1, it
+ * paints without a scaled surface: changed in the middle, it painted into
+ * nothing and crashed, on one trip to a monitor and back in three. A factor
+ * set for the screen is used before the density, and only this sets it, on
+ * Qt's thread.
+ */
+void pin_scale(QScreen *screen) {
+	const QPlatformScreen *handle = screen->handle();
+	if (!handle) return;
+	const qreal scale = handle->logicalDpi().first / handle->logicalBaseDpi().first;
+
+	/* Factors are not looked at until one that is not 1 has been set, which
+	 * a program started on the monitor would never do. */
+	static bool looked_at = false;
+	if (!looked_at && qFuzzyCompare(scale, qreal(1))) QHighDpiScaling::setScreenFactor(screen, 2);
+	looked_at = true;
+	QHighDpiScaling::setScreenFactor(screen, scale);
+}
+
+/*
+ * The display's scale is another one (BsshLifecycle.scale_watch()). Qt reads
+ * it again, its screens are told, and then every window that it is as many
+ * pixels as it was, which is a new size in the new scale.
+ */
+void scale_changed(JNIEnv *, jclass) {
+	if (!qApp) return;
+	QMetaObject::invokeMethod(qApp, [] {
+		QJniObject::callStaticMethod<void>("org/qtproject/qt/android/BsshDisplayScale", "read_again", "()V");
+		QJniEnvironment env;
+		if (env.checkAndClearExceptions()) return;
+
+		for (QScreen *screen : QGuiApplication::screens()) {
+			const QPlatformScreen *handle = screen->handle();
+			if (!handle) continue;
+			pin_scale(screen);
+			const QDpi dpi = handle->logicalDpi();
+			QWindowSystemInterface::handleScreenLogicalDotsPerInchChange(screen, dpi.first, dpi.second);
+		}
+		QWindowSystemInterface::flushWindowSystemEvents();
+		for (QWindow *window : QGuiApplication::topLevelWindows())
+			if (window->handle())
+				QWindowSystemInterface::handleGeometryChange(window, window->handle()->geometry());
+	}, Qt::QueuedConnection);
+}
 
 void foreground_changed(JNIEnv *, jclass, jboolean foreground) {
 	if (g_foreground_changed) g_foreground_changed(foreground == JNI_TRUE);
@@ -440,11 +495,15 @@ public:
 
 		g_foreground_changed = std::move(changed);
 
-		const JNINativeMethod method = {
-			"nativeForeground", "(Z)V", reinterpret_cast<void *>(foreground_changed)
+		for (QScreen *screen : QGuiApplication::screens()) pin_scale(screen);
+		QObject::connect(qApp, &QGuiApplication::screenAdded, qApp, pin_scale);
+
+		const JNINativeMethod methods[] = {
+			{ "nativeForeground", "(Z)V", reinterpret_cast<void *>(foreground_changed) },
+			{ "nativeScaleChanged", "()V", reinterpret_cast<void *>(scale_changed) }
 		};
 		QJniEnvironment env;
-		if (!env.registerNativeMethods("se/vibes/beerssh/BsshLifecycle", &method, 1)) {
+		if (!env.registerNativeMethods("se/vibes/beerssh/BsshLifecycle", methods, 2)) {
 			g_foreground_changed = nullptr;
 			return false;
 		}

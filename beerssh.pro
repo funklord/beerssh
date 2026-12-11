@@ -35,7 +35,8 @@ LIBS += -lz
 # light/dark preference, and Qt does not always read it for us (sec 6.2).
 !android: QT += dbus
 # The new-intent listener: Qt has no public way to hear one (sec 8.6).
-android: QT += core-private
+# gui-private to tell Qt that a display's scale changed (platform_android.cpp).
+android: QT += core-private gui-private
 CONFIG += c++17
 CONFIG -= app_bundle
 
