@@ -146,6 +146,13 @@ struct bssh_profile_t {
 	bool old_algorithms;
 
 	/*
+	 * Whether a shell there may use the keys of this computer's agent, as
+	 * ssh -A does (ssh/agent_forward.h). Off, and never a preset's: root on
+	 * the server can use them while connected.
+	 */
+	bool forward_agent;
+
+	/*
 	 * Typed without a user or a port, which are this account's and 22 then
 	 * and may be said by ~/.ssh/config instead, as with ssh. What was typed
 	 * or saved is not for that file to change. Never stored.
@@ -227,7 +234,7 @@ struct bssh_profile_t {
 
 	bssh_profile_t()
 	    : id(0), port(22), has_stored_password(false), fuzznet(false), require_biometric(false),
-	      font_zoom(0), keep_scrollback(false), keep_awake(false), old_algorithms(false), resume_choice(RESUME_FOLLOW_DEFAULT), preset_id(0), local(false),
+	      font_zoom(0), keep_scrollback(false), keep_awake(false), old_algorithms(false), forward_agent(false), resume_choice(RESUME_FOLLOW_DEFAULT), preset_id(0), local(false),
 	      hold(false) {}
 
 	/*

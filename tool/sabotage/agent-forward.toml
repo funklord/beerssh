@@ -1,0 +1,24 @@
+# Sabotages for sec 11's agent forwarding: off unless the host says so, and
+# never a preset's. That the server's shell reaches the agent is
+# live_ssh_test's, in agent-forward-live.toml.
+
+[[sabotage]]
+name = "the agent is forwarded unasked"
+file = "src/model/profile.h"
+find = "forward_agent(false)"
+replace = "forward_agent(true)"
+expect = "the_agent_is_forwarded_by_the_host_alone"
+
+[[sabotage]]
+name = "a preset can forward it"
+file = "src/model/session.cpp"
+find = "\n\tm_transport->set_forward_agent(m_profile.forward_agent);\n"
+replace = "\n\tm_transport->set_forward_agent(m_profile.forward_agent || m_settings.value(QStringLiteral(\"forward_agent\")).toBool());\n"
+expect = "the_agent_is_forwarded_by_the_host_alone"
+
+[[sabotage]]
+name = "a socket named in ForwardAgent is taken for this agent"
+file = "src/model/ssh_config.cpp"
+find = "host.forward_agent = directive.value.compare(QStringLiteral(\"yes\"), Qt::CaseInsensitive) == 0;"
+replace = "host.forward_agent = directive.value.compare(QStringLiteral(\"no\"), Qt::CaseInsensitive) != 0;"
+expect = "a_host_that_forwards_the_agent_says_so"

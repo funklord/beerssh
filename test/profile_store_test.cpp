@@ -271,6 +271,7 @@ void profile_store_test::a_hosts_choices_are_written_to_disk() {
 		host.font_zoom = -4;
 		host.keep_awake = true;
 		host.old_algorithms = true;
+		host.forward_agent = true;
 		host.resume_choice = bssh_profile_t::RESUME_ALWAYS;
 		host.keep_scrollback = true;
 		host.folder = QStringLiteral("Work");
@@ -283,6 +284,7 @@ void profile_store_test::a_hosts_choices_are_written_to_disk() {
 	QCOMPARE(reopened.profile(id).font_zoom, -4);
 	QVERIFY(reopened.profile(id).keep_awake);
 	QVERIFY(reopened.profile(id).old_algorithms);
+	QVERIFY(reopened.profile(id).forward_agent);
 	QCOMPARE(reopened.profile(id).resume_choice, bssh_profile_t::RESUME_ALWAYS);
 	QVERIFY(reopened.profile(id).keep_scrollback);
 	QCOMPARE(reopened.profile(id).folder, QStringLiteral("Work"));
@@ -1103,6 +1105,49 @@ void profile_store_test::old_algorithms_are_allowed_by_the_host_alone() {
 	bssh_session allowed(host);
 	allowed.connect_to_host();
 	QVERIFY(fake->old_algorithms());
+}
+
+void profile_store_test::the_agent_is_forwarded_by_the_host_alone() {
+	QTemporaryDir dir;
+	bssh_profile_store store(dir.filePath(QStringLiteral("test.db")));
+	bssh_profile_t host = make_profile(QStringLiteral("build"), QStringLiteral("build.example"));
+	QVERIFY2(!host.forward_agent, "the agent is forwarded unasked");
+
+	/* The desktop's dialog offers it; the touch form, on a phone with no
+	 * agent, does not, and keeps what it was given. */
+	bssh_session_dialog dialog(&store);
+	dialog.set_current_profile(host);
+	QCheckBox *desktop = dialog.findChild<QCheckBox *>(QStringLiteral("forward_agent"));
+#if !defined(Q_OS_ANDROID) && !defined(_WIN32)
+	QVERIFY(desktop && !desktop->isChecked());
+	desktop->setChecked(true);
+	QVERIFY(dialog.current_profile().forward_agent);
+#else
+	QVERIFY(!desktop);
+#endif
+	bssh_host_editor editor;
+	QVERIFY(!editor.findChild<QCheckBox *>(QStringLiteral("forward_agent")));
+	host.forward_agent = true;
+	editor.set_profile(host);
+	QVERIFY(editor.profile().forward_agent);
+	host.forward_agent = false;
+
+	/* A preset is shared, so one that says it forwards nobody's agent. */
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	bssh_session session(host);
+	session.set_settings({ { QStringLiteral("forward_agent"), true } });
+	session.connect_to_host();
+	QVERIFY(fake && !fake->forward_agent());
+
+	host.forward_agent = true;
+	bssh_session forwarded(host);
+	forwarded.connect_to_host();
+	QVERIFY(fake->forward_agent());
 }
 
 void profile_store_test::keeping_the_shell_is_offered_by_both_editors() {

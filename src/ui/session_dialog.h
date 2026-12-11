@@ -155,6 +155,7 @@ private:
 	QCheckBox *m_keep_scrollback = nullptr;
 	QCheckBox *m_keep_awake = nullptr;
 	QCheckBox *m_old_algorithms = nullptr;
+	QCheckBox *m_forward_agent = nullptr;
 	QComboBox *m_resume_session = nullptr;
 	QLineEdit *m_session_name;
 	QListWidget *m_sessions;

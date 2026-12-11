@@ -189,6 +189,8 @@ public:
 	bool compression() const { return m_compression; }
 	void set_old_algorithms(bool allowed) override { m_old_algorithms = allowed; }
 	bool old_algorithms() const { return m_old_algorithms; }
+	void set_forward_agent(bool forward) override { m_forward_agent = forward; }
+	bool forward_agent() const { return m_forward_agent; }
 
 	void set_identity_file(const QString &path) override { m_identity_file = path; }
 	void set_proxy_jump(const QString &spec) override { m_proxy_jump = spec; }
@@ -244,6 +246,7 @@ private:
 	QStringList m_command;
 	bool m_compression = false;
 	bool m_old_algorithms = false;
+	bool m_forward_agent = false;
 	QString m_passphrase;
 	QStringList m_changes;
 	QString m_accepted_password;

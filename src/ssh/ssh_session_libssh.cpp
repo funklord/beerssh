@@ -1,4 +1,5 @@
 #include "ssh/ssh_session_libssh.h"
+#include "ssh/agent_forward.h"
 #include "ssh/config_used.h"
 #include "ssh/old_algorithms.h"
 #include "ssh/shell_environment.h"
@@ -24,6 +25,10 @@
 #include <QStandardPaths>
 #include <QElapsedTimer>
 #include <QTimer>
+
+#include <cstring>
+
+#include <libssh/callbacks.h>
 
 #ifdef _WIN32
 #include <winsock2.h>
@@ -198,6 +203,9 @@ public:
 	bssh_libssh_worker() : m_session(nullptr), m_channel(nullptr), m_notifier(nullptr), m_poll(nullptr),
 	                       m_keepalive(nullptr), m_keepalive_seconds(0),
 	                       m_term(QString::fromLatin1(BSSH_TERM)), m_compression(false) {
+		/* A child, so that it moves to the worker's thread with it. */
+		m_agent = new bssh_agent_forward(this);
+		connect(m_agent, &bssh_agent_forward::readable, this, &bssh_libssh_worker::drain);
 	}
 
 	~bssh_libssh_worker() override {
@@ -235,6 +243,10 @@ public slots:
 	void do_restart_shell(const QStringList &command);
 	void do_set_compression(bool compression);
 	void do_set_old_algorithms(bool allowed);
+	void do_set_forward_agent(bool forward) {
+		m_forward_agent = forward;
+		m_agent->set_allowed(forward);
+	}
 	void do_set_assumed(bool user, bool port) {
 		m_user_assumed = user;
 		m_port_assumed = port;
@@ -496,6 +508,14 @@ private:
 	/* ProxyJump, and the tunnel it needs while a session is up. */
 	QString m_proxy_jump;
 	bool m_old_algorithms = false;
+
+	/* Agent forwarding (ssh/agent_forward.h): asked for on the shell's
+	 * channel, and the server's channels for it taken only then. */
+	bool m_forward_agent = false;
+	bssh_agent_forward *m_agent = nullptr;
+	ssh_callbacks_struct m_callbacks;
+	void install_callbacks();
+	static ssh_channel agent_channel_opened(ssh_session session, void *userdata);
 	bool m_user_assumed = false;
 	bool m_port_assumed = false;
 	bssh_jump_tunnel *m_jump = nullptr;
@@ -561,6 +581,7 @@ void bssh_libssh_worker::teardown() {
 	m_list_queue.clear();
 	if (m_list) finish_list(QStringLiteral("the connection closed"));
 
+	m_agent->clear();
 	if (m_channel) {
 		if (ssh_channel_is_open(m_channel)) ssh_channel_close(m_channel);
 		ssh_channel_free(m_channel);
@@ -1038,6 +1059,7 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 		fail(QStringLiteral("ssh_new() failed"));
 		return;
 	}
+	install_callbacks();
 
 	m_host = host;
 	m_port = port;
@@ -1330,6 +1352,13 @@ void bssh_libssh_worker::do_open_shell(int cols, int rows) {
 		fail(session_error());
 		return;
 	}
+	/*
+	 * Before the shell, so that it starts with SSH_AUTH_SOCK. Not asked for
+	 * with no agent here to join it to, and a server that refuses -- its
+	 * AllowAgentForwarding -- costs only the forwarding.
+	 */
+	if (m_forward_agent && !bssh_agent_forward::local_agent().isEmpty())
+		(void)ssh_channel_request_auth_agent(m_channel);
 	/*
 	 * PTY over the channel -- there is no local pty anywhere in this,
 	 * on either platform (sec 3, core principle 1). The remote allocates
@@ -2263,6 +2292,19 @@ void bssh_libssh_worker::do_set_proxy_jump(const QString &spec) {
 	m_proxy_jump = spec;
 }
 
+void bssh_libssh_worker::install_callbacks() {
+	std::memset(&m_callbacks, 0, sizeof(m_callbacks));
+	ssh_callbacks_init(&m_callbacks);
+	m_callbacks.userdata = this;
+	m_callbacks.channel_open_request_auth_agent_function = &bssh_libssh_worker::agent_channel_opened;
+	ssh_set_callbacks(m_session, &m_callbacks);
+}
+
+/* A server's channel to the agent: refused unless this host forwards it. */
+ssh_channel bssh_libssh_worker::agent_channel_opened(ssh_session session, void *userdata) {
+	return static_cast<bssh_libssh_worker *>(userdata)->m_agent->open(session);
+}
+
 void bssh_libssh_worker::do_set_old_algorithms(bool allowed) {
 	m_old_algorithms = allowed;
 
@@ -2325,6 +2367,7 @@ void bssh_libssh_worker::drain() {
 	 * yet: a kept session asks on the side before opening it. */
 	drain_side();
 	drain_probe();
+	m_agent->pump();
 	if (!m_channel) return;
 
 	/*
@@ -2550,6 +2593,10 @@ bool bssh_libssh_worker::do_export(QByteArray &state, QList<int> &fds, QString &
 		why = QStringLiteral("the connection is still finding the shell's directory");
 		return false;
 	}
+	if (m_agent->busy()) {
+		why = QStringLiteral("the server is still using this computer's keys");
+		return false;
+	}
 	if (m_upload || m_download) {
 		why = QStringLiteral("a copy is still running on the connection; stop it or let it finish");
 		return false;
@@ -2630,6 +2677,7 @@ void bssh_libssh_worker::do_release() {
 	delete m_keepalive;
 	m_keepalive = nullptr;
 	m_pending.clear();
+	m_agent->clear();
 	if (m_session) ssh_session_detach_transport(m_session);
 	if (m_channel) {
 		ssh_channel_free(m_channel);
@@ -2749,6 +2797,7 @@ bool bssh_libssh_worker::do_import(const QByteArray &state, const QList<int> &fd
 
 	m_session = session;
 	m_channel = channel;
+	install_callbacks();
 	m_term = term;
 	m_command = command;
 	m_identity_file = identity;
@@ -2981,6 +3030,12 @@ void bssh_ssh_session_libssh::set_command(const QStringList &command) {
 void bssh_ssh_session_libssh::set_assumed(bool user, bool port) {
 	QMetaObject::invokeMethod(m_worker, [this, user, port] {
 		m_worker->do_set_assumed(user, port);
+	}, Qt::QueuedConnection);
+}
+
+void bssh_ssh_session_libssh::set_forward_agent(bool forward) {
+	QMetaObject::invokeMethod(m_worker, [this, forward] {
+		m_worker->do_set_forward_agent(forward);
 	}, Qt::QueuedConnection);
 }
 

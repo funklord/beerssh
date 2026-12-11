@@ -167,6 +167,7 @@ void bssh_session::set_settings(const QJsonObject &settings) {
 		offer_keys();
 		m_transport->set_proxy_jump(m_profile.proxy_jump);
 		m_transport->set_old_algorithms(m_profile.old_algorithms);
+		m_transport->set_forward_agent(m_profile.forward_agent);
 	}
 
 
@@ -328,6 +329,7 @@ void bssh_session::connect_to_host() {
 	offer_keys();
 	m_transport->set_proxy_jump(m_profile.proxy_jump);
 	m_transport->set_old_algorithms(m_profile.old_algorithms);
+	m_transport->set_forward_agent(m_profile.forward_agent);
 
 	/*
 	 * What to run instead of a shell (sec 8.6). From the profile like the
@@ -1427,6 +1429,9 @@ bool bssh_session::export_handoff(QByteArray &state, QList<int> &fds, QString *w
 	 */
 	QJsonObject settings = m_settings;
 	settings.insert(QStringLiteral("old_algorithms"), m_profile.old_algorithms);
+	/* The server keeps its agent socket for the connection, and asks the
+	 * process that has it next. */
+	settings.insert(QStringLiteral("forward_agent"), m_profile.forward_agent);
 	out << QJsonDocument(settings).toJson(QJsonDocument::Compact) << qint32(m_font_zoom)
 	    /*
 	     * The size the screen has, not the one asked for: a pane laid out
@@ -1500,6 +1505,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 
 	QJsonObject carried_settings = QJsonDocument::fromJson(settings).object();
 	profile.old_algorithms = carried_settings.take(QStringLiteral("old_algorithms")).toBool();
+	profile.forward_agent = carried_settings.take(QStringLiteral("forward_agent")).toBool();
 	bssh_session *session = new bssh_session(profile, parent);
 	session->set_settings(carried_settings);
 	session->set_font_zoom(font_zoom);
@@ -1524,6 +1530,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	session->offer_keys();
 	session->m_transport->set_proxy_jump(profile.proxy_jump);
 	session->m_transport->set_old_algorithms(profile.old_algorithms);
+	session->m_transport->set_forward_agent(profile.forward_agent);
 	session->m_transport->set_command(profile.command);
 	session->m_asked_to_connect = true;
 	session->m_remote_title = title;

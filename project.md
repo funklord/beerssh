@@ -15199,6 +15199,39 @@ suite; `make check-login` runs it against OpenSSH and PAM in a container,
 a wrong code and then the right one; `tool/sabotage/login-questions.toml`.
 A jump host is asked the same way since later that day (sec 10.5).
 
+**Agent forwarding, `ssh -A` [BUILT 2026-12-11].** The holder's yes to sec 16's question. A host can say "Forward the agent":
+the shell's channel asks for it before the shell starts, so the shell has
+`SSH_AUTH_SOCK`, and each channel the server then opens for it is joined to
+a new connection to this program's own `$SSH_AUTH_SOCK`
+(`src/ssh/agent_forward.cpp`). **Off, per host, never a preset's**: whoever
+is root on the server can use the keys while the connection lasts, and a
+preset is shared by hosts nobody looked at -- the rule old algorithms
+follow. A channel the server opens unasked is refused. Not asked for at all
+where there is no agent here.
+
+- **Desktop only, Linux and macOS.** The box is in the desktop dialog and
+  not the touch form; a phone has no agent, and Windows' is no socket.
+  Forwarding BeerSSH's own keys from a phone needs an agent of our own over
+  them, which is not built. The touch form keeps the setting as it found it.
+- **A move to another process takes it along** (sec 8.4), among the
+  settings as old algorithms are: the server keeps its socket for the
+  connection and asks whichever process has it. A move is refused while a
+  request is in flight -- "the server is still using this computer's keys"
+  -- as for the side channels, since the export carries the shell's channel
+  alone.
+- **`~/.ssh/config`**: import and export carry `ForwardAgent yes`. A socket
+  named there is another agent than the one forwarded here, so it is not
+  taken. At connect time libssh does not read `ForwardAgent`, so a host only
+  in the config file is not forwarded; import it.
+- **A kept shell (sec 5.6) keeps the `SSH_AUTH_SOCK` of the connection that
+  started it**, which is gone after a drop: the familiar tmux complaint.
+  Not addressed.
+
+Checked by `make check-ssh` against a real sshd and a throwaway ssh-agent:
+off, the shell has no agent (`ssh-add -l` exits 2); on, it lists the key,
+and again after a move. Sabotage: `tool/sabotage/agent-forward.toml` and
+`agent-forward-live.toml`.
+
 **The prompt's height counts the safe area [FIXED 2026-12-10].** With
 Android's keyboard the prompt sits at the top of the screen, under the
 camera's band, and OK and Cancel were cut off there: the height came from
@@ -20701,13 +20734,10 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
 
 - ~~**Should `~/.ssh/config` be read when connecting?**~~ **DECIDED 2026-12-11
   by the holder: yes, and shown in Connection Details -- and BUILT** (§10.5).
-- **Is agent forwarding wanted (`ssh -A`)? [OPEN, 2026-12-11.]** A shell on
-  a server that can use the keys here, for `git` over ssh from there. Not
-  built and not mentioned before; it stands next to port forwarding, which is
-  a non-goal. It would be per host and off, since whoever is root there can
-  use the keys while connected, and on a phone it needs an agent of our own
-  over BeerSSH's keys. Best guess: wanted on the desktop, per host, after the
-  release.
+- ~~**Is agent forwarding wanted (`ssh -A`)?**~~ **DECIDED 2026-12-11 by the
+  holder: yes -- and BUILT, per host, off, on the desktop**
+  (sec 11, *Agent forwarding*). On a phone it needs an agent of our own over
+  BeerSSH's keys, which is not built.
 - **What is left of the Fold run (2026-11-06).** Seen there: beersshd's
   `types=0x10`, serving past a 60 s limit, One UI's battery dialog, and
   BeerSSH's background reconnect (§5.3, which found the worst fault of the

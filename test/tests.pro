@@ -119,6 +119,7 @@ SOURCES += \
     ../src/ssh/login.cpp \
     ../src/ssh/config_used.cpp \
     ../src/ssh/old_algorithms.cpp \
+    ../src/ssh/agent_forward.cpp \
     ../src/ssh/shell_environment.cpp \
     ../src/ssh/ssh_session_libssh.cpp \
     ../src/sshd/helper_channel.cpp \
@@ -279,6 +280,7 @@ HEADERS += \
     ../src/ssh/login.h \
     ../src/ssh/config_used.h \
     ../src/ssh/old_algorithms.h \
+    ../src/ssh/agent_forward.h \
     ../src/ssh/shell_environment.h \
     ../src/ssh/ssh_session_libssh.h \
     ../src/sshd/helper_channel.h \

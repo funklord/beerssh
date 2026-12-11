@@ -47,6 +47,10 @@ struct bssh_ssh_config_host_t {
 	/* One of its lists of algorithms names one of ssh/old_algorithms.h's. */
 	bool old_algorithms = false;
 
+	/* ForwardAgent yes. A socket named instead is another agent than the
+	 * one this program forwards, and is not taken. */
+	bool forward_agent = false;
+
 	/* A ProxyCommand that is more than a jump host: a program BeerSSH does
 	 * not run, without which the host is not reached. */
 	QString proxy_command;

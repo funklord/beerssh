@@ -1,0 +1,25 @@
+# Agent forwarding against a real sshd and ssh-agent (sec 11, *Agent
+# forwarding*). live_ssh_test QSKIPs without a server, so this is run with
+#
+#   BSSH_SABOTAGE_SUITE="make check-ssh" tool/sabotage.py \
+#           tool/sabotage/agent-forward-live.toml
+
+[[sabotage]]
+name = "forwarding is never asked for"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\t\t(void)ssh_channel_request_auth_agent(m_channel);\n"
+replace = "\t\t;\n"
+expect = "the_agent_is_forwarded_where_its_host_says_so"
+
+[[sabotage]]
+name = "the server's agent channels are refused"
+file = "src/ssh/agent_forward.cpp"
+find = "\tif (!m_allowed) return nullptr;\n"
+replace = "\treturn nullptr;\n"
+expect = "the_agent_is_forwarded_where_its_host_says_so"
+
+[[sabotage]]
+name = "a moved session forgets that it forwards"
+file = "src/model/session.cpp"
+find = "\tsettings.insert(QStringLiteral(\"forward_agent\"), m_profile.forward_agent);\n"
+expect = "the_agent_is_forwarded_where_its_host_says_so"

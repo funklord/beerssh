@@ -35,6 +35,7 @@ QStringList caveats_of(const bssh_ssh_config_host_t &host) {
 	 * honoured, and that is what has_unsupported() now reports.
 	 */
 	if (host.old_algorithms) out.append(QStringLiteral("allows old algorithms"));
+	if (host.forward_agent) out.append(QStringLiteral("forwards the agent"));
 	if (!host.proxy_jump.isEmpty()) {
 		out.append(host.proxy_jump.contains(QLatin1Char(','))
 		                   ? QStringLiteral("NOT imported: connects via %1")

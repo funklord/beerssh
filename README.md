@@ -282,6 +282,8 @@ can be **imported from an OpenSSH config**, the key file each one names
 included, and **exported as one**, which is how they move to another phone.
 Equipment too old for today's encryption is reached by allowing it for that
 one host.
+On the desktop a host can be let use your SSH agent, as `ssh -A` does, for
+`git` or `ssh` onwards from there; it is off unless that host says so.
 
 A curated set of terminal fonts ships with the app, vetted for monospace
 metrics and glyph coverage, with a fallback chain ending at Unifont so that

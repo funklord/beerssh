@@ -553,6 +553,7 @@ void ssh_config_test::exported_hosts_come_back_the_same() {
 	hosts[0].proxy_jump = QStringLiteral("alice@bastion.example.com:2200");
 	hosts[1].identity_file = QStringLiteral("key:phone");
 	hosts[1].old_algorithms = true;
+	hosts[2].forward_agent = true;
 	hosts[0].has_stored_password = true;
 
 	QStringList refused;
@@ -574,6 +575,7 @@ void ssh_config_test::exported_hosts_come_back_the_same() {
 		QCOMPARE(one.port, hosts.at(i).port);
 		QCOMPARE(one.proxy_jump, hosts.at(i).proxy_jump);
 		QCOMPARE(one.old_algorithms, hosts.at(i).old_algorithms);
+		QCOMPARE(one.forward_agent, hosts.at(i).forward_agent);
 	}
 	QCOMPARE(back.at(0).identity_file, hosts.at(0).identity_file);
 
@@ -596,6 +598,7 @@ void ssh_config_test::ssh_reads_an_exported_host_as_we_do() {
 	host.proxy_jump = QStringLiteral("alice@bastion.example.com:2200");
 	host.identity_file = QStringLiteral("/keys/my work key");
 	host.old_algorithms = true;
+	host.forward_agent = true;
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("hosts.conf"));
 	QVERIFY(bssh_ssh_config::save(path, bssh_ssh_config::write({ host })));
@@ -606,7 +609,8 @@ void ssh_config_test::ssh_reads_an_exported_host_as_we_do() {
 	const QStringList lines = QString::fromUtf8(asked.readAllStandardOutput()).split(QLatin1Char('\n'));
 	QVERIFY2(asked.exitCode() == 0, asked.readAllStandardError().constData());
 	for (const char *line : { "hostname build%h.example.com", "user ci", "port 2222",
-	                          "proxyjump alice@bastion.example.com:2200", "identityfile /keys/my work key" })
+	                          "proxyjump alice@bastion.example.com:2200", "identityfile /keys/my work key",
+	                          "forwardagent yes" })
 		QVERIFY2(lines.contains(QString::fromUtf8(line)), qPrintable(QString::fromUtf8(line) + QStringLiteral(" not in:\n")
 		                                                             + lines.join(QLatin1Char('\n')).left(3000)));
 }
@@ -624,6 +628,21 @@ void ssh_config_test::a_host_that_needs_old_algorithms_says_so() {
 		                                                  .arg(QString::fromLatin1(one.line)));
 		QCOMPARE(hosts.size(), 1);
 		QVERIFY2(hosts.first().to_profile().old_algorithms == one.old, one.line);
+	}
+}
+
+/* Yes alone: a socket named is another agent than the one forwarded here. */
+void ssh_config_test::a_host_that_forwards_the_agent_says_so() {
+	const struct { const char *line; bool forward; } cases[] = {
+		{ "ForwardAgent yes", true }, { "forwardagent YES", true }, { "ForwardAgent no", false },
+		{ "ForwardAgent ~/.ssh/other-agent.sock", false }, { "ForwardAgent $OTHER_SOCK", false },
+		{ "ForwardX11 yes", false },
+	};
+	for (const auto &one : cases) {
+		const auto hosts = bssh_ssh_config::parse(QStringLiteral("Host build\n\t%1\n")
+		                                                  .arg(QString::fromLatin1(one.line)));
+		QCOMPARE(hosts.size(), 1);
+		QVERIFY2(hosts.first().to_profile().forward_agent == one.forward, one.line);
 	}
 }
 

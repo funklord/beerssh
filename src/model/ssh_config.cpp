@@ -261,6 +261,8 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text, QStrin
 					host.proxy_jump = jump_in_command(directive.value);
 					if (host.proxy_jump.isEmpty()) host.proxy_command = directive.value;
 				}
+				else if (directive.key == QStringLiteral("forwardagent"))
+					host.forward_agent = directive.value.compare(QStringLiteral("yes"), Qt::CaseInsensitive) == 0;
 				else if (directive.key == QStringLiteral("kexalgorithms")
 				         || directive.key == QStringLiteral("hostkeyalgorithms")
 				         || directive.key == QStringLiteral("ciphers")
@@ -372,6 +374,7 @@ QString bssh_ssh_config::write(const QList<bssh_profile_t> &profiles, QStringLis
 		if (!profile.proxy_jump.isEmpty()) text += QStringLiteral("\tProxyJump %1\n").arg(profile.proxy_jump);
 
 		if (profile.old_algorithms) text += bssh_old_algorithm_lines();
+		if (profile.forward_agent) text += QStringLiteral("\tForwardAgent yes\n");
 
 		const QString &key = profile.identity_file;
 		bool plain = !key.isEmpty() && bssh_ring_name_in(key).isEmpty() && !key.contains(QLatin1Char('"'));
@@ -409,5 +412,6 @@ bssh_profile_t bssh_ssh_config_host_t::to_profile() const {
 	profile.identity_file = identity_file;
 	profile.proxy_jump = proxy_jump;
 	profile.old_algorithms = old_algorithms;
+	profile.forward_agent = forward_agent;
 	return profile;
 }

@@ -62,6 +62,7 @@ PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 cleanup() {
 	if [ -f "$DIR/sshd.pid" ]; then kill "$(cat "$DIR/sshd.pid")" 2>/dev/null || true; fi
 	if [ -f "$DIR/old.pid" ]; then kill "$(cat "$DIR/old.pid")" 2>/dev/null || true; fi
+	if [ -s "$DIR/agent.pid" ]; then kill "$(cat "$DIR/agent.pid")" 2>/dev/null || true; fi
 	rm -rf "$DIR"
 }
 trap cleanup EXIT INT TERM
@@ -198,6 +199,20 @@ MACs hmac-sha1
 RekeyLimit 256K
 EOF
 "$SSHD" -f "$DIR/old_config" -E "$DIR/old.log"
+
+# An agent with a key of its own, for forwarding (sec 11, *Agent
+# forwarding*). Its variables are read, not evaluated, so that nothing else
+# here is run with it; its pid is written first, so the trap ends it.
+if command -v ssh-agent >/dev/null 2>&1 && command -v ssh-add >/dev/null 2>&1; then
+	ssh-keygen -q -t ed25519 -f "$DIR/id_agent" -N '' -C bssh-agent-key
+	agent_said=$(ssh-agent -s -a "$DIR/agent.sock")
+	printf '%s\n' "$agent_said" | sed -n 's/^SSH_AGENT_PID=\([0-9]*\);.*/\1/p' >"$DIR/agent.pid"
+	SSH_AUTH_SOCK="$DIR/agent.sock" ssh-add -q "$DIR/id_agent"
+	BSSH_TEST_SSH_AGENT="$DIR/agent.sock"
+	export BSSH_TEST_SSH_AGENT
+else
+	echo "check-ssh: no ssh-agent here, so agent forwarding is not checked"
+fi
 
 echo "check-ssh: phase 1 -- authentication, and trusting this host key"
 BSSH_TEST_SSH_OLD_PORT=$OLD_PORT BSSH_TEST_SSH_OLD_KEY="$DIR/home/.ssh/id_old" run_phase trust

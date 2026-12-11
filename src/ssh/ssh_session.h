@@ -190,6 +190,10 @@ public:
 	 * (ssh/old_algorithms.h); SSH alone has any. */
 	virtual void set_old_algorithms(bool allowed) { Q_UNUSED(allowed); }
 
+	/* Whether the server may use this computer's agent (ssh/agent_forward.h);
+	 * SSH alone has one. */
+	virtual void set_forward_agent(bool forward) { Q_UNUSED(forward); }
+
 	/* Which of the user and the port given to connect_to_host() nobody
 	 * gave, and ~/.ssh/config may (bssh_profile_t::user_assumed). */
 	virtual void set_assumed(bool user, bool port) { Q_UNUSED(user); Q_UNUSED(port); }

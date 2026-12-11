@@ -3186,6 +3186,80 @@ void live_ssh_test::old_equipment_is_spoken_to_where_its_host_says_so() {
 }
 
 /*
+ * Agent forwarding (sec 11, *Agent forwarding*): with it, a shell on the
+ * server lists the key of the agent here, and still does after a move to
+ * another process, which the server's socket for it outlives; without it,
+ * the shell has no agent at all.
+ */
+void live_ssh_test::the_agent_is_forwarded_where_its_host_says_so() {
+	if (!test_port()) QSKIP("no test server; run make check-ssh");
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	const QString agent = qEnvironmentVariable("BSSH_TEST_SSH_AGENT");
+	if (agent.isEmpty()) QSKIP("no ssh-agent here; make check-ssh starts one where it can");
+
+	const QByteArray before = qgetenv("SSH_AUTH_SOCK");
+	qputenv("SSH_AUTH_SOCK", agent.toLocal8Bit());
+	const auto back = qScopeGuard([&before] {
+		if (before.isNull()) qunsetenv("SSH_AUTH_SOCK");
+		else qputenv("SSH_AUTH_SOCK", before);
+	});
+
+	const auto shows = [](bssh_session *session, const QString &wanted) {
+		return QTest::qWaitFor([&] { return session->emulator()->screen().to_text().contains(wanted); }, 20000);
+	};
+	/* The key's comment is not in what is typed, so only the agent can put
+	 * it on the screen. */
+	const QString key = QStringLiteral("bssh-agent-key");
+	const QString ask = QStringLiteral("ssh-add -l; echo agent-$?\n");
+
+	for (const bool forward : { false, true }) {
+		bssh_profile_t profile;
+		profile.host = QStringLiteral("127.0.0.1");
+		profile.port = test_port();
+		profile.user = qEnvironmentVariable("USER");
+		profile.identity_file = test_key();
+		profile.resume_choice = bssh_profile_t::RESUME_NEVER;
+		profile.forward_agent = forward;
+
+		bssh_session *from = new bssh_session(profile);
+		from->resize(100, 20);
+		QObject::connect(from, &bssh_session::host_key_unknown, from, [from] { from->accept_host_key(); });
+		QSignalSpy refused(from, &bssh_session::failed);
+		from->connect_to_host();
+		QTRY_VERIFY_WITH_TIMEOUT(from->state() == bssh_ssh_session::CONNECTED || refused.count(), 20000);
+		QVERIFY2(!refused.count(), qPrintable(refused.value(0).value(0).toString()));
+		from->input_router()->send_text(ask);
+
+		if (!forward) {
+			/* 2: no agent to ask, which is ssh-add's word for none. */
+			QVERIFY2(shows(from, QStringLiteral("agent-2")), qPrintable(from->emulator()->screen().to_text()));
+			QVERIFY(!from->emulator()->screen().to_text().contains(key));
+			from->disconnect_from_host();
+			delete from;
+			continue;
+		}
+		QVERIFY2(shows(from, QStringLiteral("agent-0")) && shows(from, key),
+		         qPrintable(from->emulator()->screen().to_text()));
+
+		QByteArray state;
+		QList<int> fds;
+		QString why;
+		QVERIFY2(from->export_handoff(state, fds, &why), qPrintable(why));
+		bssh_session *to = bssh_session::import_handoff(state, { ::dup(fds.first()) }, nullptr, &why);
+		QVERIFY2(to, qPrintable(why));
+		from->release_handoff();
+		delete from;
+		QVERIFY(to->profile().forward_agent);
+
+		/* Its own word, as the first answer came along with the screen. */
+		to->input_router()->send_text(QStringLiteral("clear; ssh-add -l; echo moved-$?\n"));
+		QVERIFY2(shows(to, QStringLiteral("moved-0")) && shows(to, key), qPrintable(to->emulator()->screen().to_text()));
+		to->disconnect_from_host();
+		delete to;
+	}
+}
+
+/*
  * The same move through a jump host (sec 8.4): two libssh sessions and the
  * pump between them, the tunnel's session to the bastion carrying the
  * target's inside one of its channels, and a socket pair joining the two.
