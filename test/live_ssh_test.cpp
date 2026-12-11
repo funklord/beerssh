@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QEventLoop>
 #include <QTimer>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -3067,6 +3068,72 @@ void live_ssh_test::a_live_ssh_session_moves_to_another_session() {
 	QVERIFY2(shows(to, QStringLiteral("after-42")),
 	          qPrintable(to->emulator()->screen().to_text()));
 
+	to->disconnect_from_host();
+	delete to;
+}
+
+/*
+ * A server with nothing but what ten-year-old equipment has (sec 4): said
+ * to be one, and what to turn on; spoken to once it is; and still spoken to
+ * after a move to another process, where its keys are renewed.
+ */
+void live_ssh_test::old_equipment_is_spoken_to_where_its_host_says_so() {
+	const int port = qEnvironmentVariableIntValue("BSSH_TEST_SSH_OLD_PORT");
+	if (!port) QSKIP("no old server; run make check-ssh");
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+
+	bssh_profile_t profile;
+	profile.name = QStringLiteral("old switch");
+	profile.host = QStringLiteral("127.0.0.1");
+	profile.port = quint16(port);
+	profile.user = qEnvironmentVariable("USER");
+	profile.identity_file = qEnvironmentVariable("BSSH_TEST_SSH_OLD_KEY");
+
+	/* Its key is accepted, and OpenSSH's file is another test's to find as
+	 * it was. */
+	hide_openssh_known_hosts(true);
+	const auto back = qScopeGuard([] { hide_openssh_known_hosts(false); });
+
+	{
+		bssh_session session(profile);
+		QSignalSpy failed(&session, &bssh_session::failed);
+		session.connect_to_host();
+		QTRY_VERIFY_WITH_TIMEOUT(failed.count() > 0, 20000);
+		const QString why = failed.first().first().toString();
+		QVERIFY2(why.contains(QStringLiteral("Allow old algorithms"))
+		         && why.contains(QStringLiteral("diffie-hellman-group14-sha1")), qPrintable(why));
+		session.disconnect_from_host();
+	}
+
+	profile.old_algorithms = true;
+	const auto shows = [](bssh_session *session, const QString &wanted) {
+		return QTest::qWaitFor([&] { return session->emulator()->screen().to_text().contains(wanted); }, 20000);
+	};
+	bssh_session *from = new bssh_session(profile);
+	from->resize(80, 12);
+	QObject::connect(from, &bssh_session::host_key_unknown, from, [from] { from->accept_host_key(); });
+	QSignalSpy refused(from, &bssh_session::failed);
+	from->connect_to_host();
+	QTRY_VERIFY_WITH_TIMEOUT(from->state() == bssh_ssh_session::CONNECTED || refused.count(), 20000);
+	QVERIFY2(!refused.count(), qPrintable(refused.value(0).value(0).toString()));
+	from->input_router()->send_text(QStringLiteral("echo before-$((1+1))\n"));
+	QVERIFY2(shows(from, QStringLiteral("before-2")), "no shell behind the old algorithms");
+
+	QByteArray state;
+	QList<int> fds;
+	QString why;
+	QVERIFY2(from->export_handoff(state, fds, &why), qPrintable(why));
+	bssh_session *to = bssh_session::import_handoff(state, { ::dup(fds.first()) }, nullptr, &why);
+	QVERIFY2(to, qPrintable(why));
+	from->release_handoff();
+	delete from;
+	QVERIFY(to->profile().old_algorithms);
+
+	/* Past the limit twice over, then a word after it. */
+	to->input_router()->send_text(QStringLiteral("head -c 700000 /dev/zero | tr '\\0' 'x' | fold -w 79; "
+	                                             "echo after-$((6*7))\n"));
+	QVERIFY2(shows(to, QStringLiteral("after-42")), qPrintable(to->emulator()->screen().to_text()));
+	QCOMPARE(to->state(), bssh_ssh_session::CONNECTED);
 	to->disconnect_from_host();
 	delete to;
 }

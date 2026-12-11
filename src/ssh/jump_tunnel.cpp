@@ -3,6 +3,7 @@
 #include <QDataStream>
 #include <QIODevice>
 
+#include "ssh/old_algorithms.h"
 #include "ssh/ssh_session_libssh.h"
 
 #ifdef _WIN32
@@ -246,8 +247,10 @@ bool bssh_jump_tunnel::reach(const hop_t &hop, const QString &known_hosts, const
 	}
 
 	if (ssh_connect(m_session) != SSH_OK) {
+		const QString error = QString::fromUtf8(ssh_get_error(m_session));
+		const QString no_match = bssh_no_common_algorithm(error, false);
 		m_why = QStringLiteral("cannot reach the jump host %1: %2")
-		                .arg(hop.host, QString::fromUtf8(ssh_get_error(m_session)));
+		                .arg(hop.host, no_match.isEmpty() ? error : no_match);
 		close();
 		return false;
 	}

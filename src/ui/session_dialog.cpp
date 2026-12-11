@@ -407,7 +407,19 @@ QWidget *bssh_session_dialog::build_session_page() {
 	 * A row of its own: beside the other two it took the dialog to 834 pixels
 	 * in the runner's fonts, past the 800 it must fit, with height to spare.
 	 */
-	destination->addRow(QStringLiteral("Keep the shell on the server:"), m_resume_session);
+	m_old_algorithms = new QCheckBox(QStringLiteral("Allow old algorithms"), page);
+	m_old_algorithms->setObjectName(QStringLiteral("old_algorithms"));
+	m_old_algorithms->setToolTip(QStringLiteral(
+	        "For equipment that speaks nothing newer: SHA-1 key exchange, ssh-rsa and CBC "
+	        "ciphers, which are weak. Used only where the server has nothing better."));
+	QHBoxLayout *server = new QHBoxLayout();
+	server->addWidget(m_resume_session, 1);
+	server->addWidget(m_old_algorithms);
+	/* Named here: a form names the field of a row and not a layout's. */
+	QLabel *keeps_shell = new QLabel(QStringLiteral("Keep the shell on the server:"), page);
+	keeps_shell->setBuddy(m_resume_session);
+	m_resume_session->setAccessibleName(QStringLiteral("Keep the shell on the server"));
+	destination->addRow(keeps_shell, server);
 
 	bssh_attach_notes(destination);
 	layout->addLayout(destination);
@@ -653,6 +665,7 @@ bssh_profile_t bssh_session_dialog::current_profile() const {
 	profile.proxy_jump = m_jump->text().trimmed();
 	profile.keep_scrollback = m_keep_scrollback->isChecked();
 	if (m_keep_awake) profile.keep_awake = m_keep_awake->isChecked();
+	profile.old_algorithms = m_old_algorithms->isChecked();
 	profile.resume_choice = bssh_profile_t::resume_choice_t(m_resume_session->currentData().toInt());
 	profile.folder = m_folder->currentText().trimmed();
 
@@ -736,6 +749,7 @@ void bssh_session_dialog::set_current_profile(const bssh_profile_t &profile) {
 	m_jump->setText(profile.proxy_jump);
 	m_keep_scrollback->setChecked(profile.keep_scrollback);
 	if (m_keep_awake) m_keep_awake->setChecked(profile.keep_awake);
+	m_old_algorithms->setChecked(profile.old_algorithms);
 	m_resume_session->setCurrentIndex(m_resume_session->findData(int(profile.resume_choice)));
 	m_folder->setCurrentText(profile.folder);
 

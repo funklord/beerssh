@@ -45,6 +45,9 @@ struct bssh_ssh_config_host_t {
 	QString identity_file;
 	QString proxy_jump;
 
+	/* One of its lists of algorithms names one of ssh/old_algorithms.h's. */
+	bool old_algorithms = false;
+
 	bssh_ssh_config_host_t() : port(22) {}
 
 	bool is_valid() const { return !hostname.isEmpty(); }

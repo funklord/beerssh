@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QSet>
+#include "fake_ssh_session.h"
 #include "profile_store_test.h"
 #include "store_writers.h"
 
@@ -268,6 +269,7 @@ void profile_store_test::a_hosts_choices_are_written_to_disk() {
 		bssh_profile_t host = make_profile(QStringLiteral("zoomed"), QStringLiteral("z.example"));
 		host.font_zoom = -4;
 		host.keep_awake = true;
+		host.old_algorithms = true;
 		host.resume_choice = bssh_profile_t::RESUME_ALWAYS;
 		host.keep_scrollback = true;
 		host.folder = QStringLiteral("Work");
@@ -279,6 +281,7 @@ void profile_store_test::a_hosts_choices_are_written_to_disk() {
 	bssh_profile_store reopened(path);
 	QCOMPARE(reopened.profile(id).font_zoom, -4);
 	QVERIFY(reopened.profile(id).keep_awake);
+	QVERIFY(reopened.profile(id).old_algorithms);
 	QCOMPARE(reopened.profile(id).resume_choice, bssh_profile_t::RESUME_ALWAYS);
 	QVERIFY(reopened.profile(id).keep_scrollback);
 	QCOMPARE(reopened.profile(id).folder, QStringLiteral("Work"));
@@ -994,6 +997,47 @@ void profile_store_test::a_layout_remembers_which_shell_each_host_kept() {
 	const bssh_profile_store::layout_state_t after = store.layout();
 	QCOMPARE(after.profile_ids, QList<int>({ first, last }));
 	QCOMPARE(after.kept_names, QStringList({ QStringLiteral("name-a"), QString() }));
+}
+
+void profile_store_test::old_algorithms_are_allowed_by_the_host_alone() {
+	QTemporaryDir dir;
+	bssh_profile_store store(dir.filePath(QStringLiteral("test.db")));
+	bssh_profile_t host = make_profile(QStringLiteral("switch"), QStringLiteral("switch.example"));
+	QVERIFY2(!host.old_algorithms, "weak algorithms are allowed unasked");
+
+	/* Offered by both editors, and neither loses it. */
+	bssh_host_editor editor;
+	editor.set_profile(host);
+	QCheckBox *touch = editor.findChild<QCheckBox *>(QStringLiteral("old_algorithms"));
+	QVERIFY(touch && !touch->isChecked());
+	touch->setChecked(true);
+	QVERIFY(editor.profile().old_algorithms);
+
+	bssh_session_dialog dialog(&store);
+	dialog.set_current_profile(editor.profile());
+	QCheckBox *desktop = dialog.findChild<QCheckBox *>(QStringLiteral("old_algorithms"));
+	QComboBox *beside = dialog.findChild<QComboBox *>(QStringLiteral("resume_session"));
+	QVERIFY2(beside && !beside->accessibleName().isEmpty(), "the list beside it lost its name to a screen reader");
+	QVERIFY(desktop && desktop->isChecked());
+	desktop->setChecked(false);
+	QVERIFY(!dialog.current_profile().old_algorithms);
+
+	/* A preset is shared, so one that says it weakens nobody. */
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	bssh_session session(host);
+	session.set_settings({ { QStringLiteral("old_algorithms"), true } });
+	session.connect_to_host();
+	QVERIFY(fake && !fake->old_algorithms());
+
+	host.old_algorithms = true;
+	bssh_session allowed(host);
+	allowed.connect_to_host();
+	QVERIFY(fake->old_algorithms());
 }
 
 void profile_store_test::keeping_the_shell_is_offered_by_both_editors() {

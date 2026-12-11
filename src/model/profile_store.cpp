@@ -532,6 +532,7 @@ void bssh_profile_store::load_profiles() {
 		profile.keep_scrollback =
 		        file.value(QStringLiteral("keep_scrollback"), false).toBool();
 		profile.keep_awake = file.value(QStringLiteral("keep_awake"), false).toBool();
+		profile.old_algorithms = file.value(QStringLiteral("old_algorithms"), false).toBool();
 		if (file.contains(QStringLiteral("resume_session"))) {
 			profile.resume_choice = file.value(QStringLiteral("resume_session")).toBool()
 			                                ? bssh_profile_t::RESUME_ALWAYS
@@ -781,6 +782,9 @@ bool bssh_profile_store::write_profiles_once() {
 		}
 		if (profile.keep_awake) {
 			file.setValue(QStringLiteral("keep_awake"), true);
+		}
+		if (profile.old_algorithms) {
+			file.setValue(QStringLiteral("old_algorithms"), true);
 		}
 		if (!profile.folder.trimmed().isEmpty()) {
 			file.setValue(QStringLiteral("folder"), profile.folder.trimmed());

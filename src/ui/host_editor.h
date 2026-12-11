@@ -120,6 +120,7 @@ private:
 	QCheckBox *m_biometric;
 	QCheckBox *m_keep_scrollback = nullptr;
 	QComboBox *m_resume_session = nullptr;
+	QCheckBox *m_old_algorithms = nullptr;
 	QLineEdit *m_host;
 	QLineEdit *m_user;
 	QSpinBox *m_port;

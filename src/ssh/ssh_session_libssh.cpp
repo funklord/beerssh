@@ -1,4 +1,5 @@
 #include "ssh/ssh_session_libssh.h"
+#include "ssh/old_algorithms.h"
 #include "ssh/key_material.h"
 
 #include "ssh/jump_tunnel.h"
@@ -230,6 +231,7 @@ public slots:
 	void do_change_remote(int change, const QString &path, const QString &to);
 	void do_restart_shell(const QStringList &command);
 	void do_set_compression(bool compression);
+	void do_set_old_algorithms(bool allowed);
 	void do_set_identity_file(const QString &path);
 	void do_set_offered_keys(const QList<QByteArray> &keys) { m_offered_keys = keys; }
 	void do_set_proxy_jump(const QString &spec);
@@ -485,6 +487,7 @@ private:
 
 	/* ProxyJump, and the tunnel it needs while a session is up. */
 	QString m_proxy_jump;
+	bool m_old_algorithms = false;
 	bssh_jump_tunnel *m_jump = nullptr;
 	bool m_compression;
 };
@@ -1079,6 +1082,10 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 	 * mobile data and the wrong one on a LAN to a low-powered box.
 	 */
 	ssh_options_set(m_session, SSH_OPTIONS_COMPRESSION, m_compression ? "yes" : "no");
+	if (m_old_algorithms && !bssh_allow_old_algorithms(m_session)) {
+		fail(QStringLiteral("the old algorithms could not be allowed: %1").arg(session_error()));
+		return;
+	}
 	apply_identity_file();
 
 	emit state_changed(bssh_ssh_session::RESOLVING);
@@ -1175,7 +1182,9 @@ void bssh_libssh_worker::log_in_to_jump() {
 
 void bssh_libssh_worker::connect_target() {
 	if (ssh_connect(m_session) != SSH_OK) {
-		fail(session_error());
+		const QString why = session_error();
+		const QString no_match = bssh_no_common_algorithm(why, !m_old_algorithms);
+		fail(no_match.isEmpty() ? why : no_match);
 		return;
 	}
 
@@ -2202,6 +2211,14 @@ void bssh_libssh_worker::do_set_proxy_jump(const QString &spec) {
 	m_proxy_jump = spec;
 }
 
+void bssh_libssh_worker::do_set_old_algorithms(bool allowed) {
+	m_old_algorithms = allowed;
+
+	/* A session taken from another process has one already, and renews its
+	 * keys from what it may offer here. */
+	if (m_session && allowed) bssh_allow_old_algorithms(m_session);
+}
+
 void bssh_libssh_worker::do_set_compression(bool compression) {
 	m_compression = compression;
 
@@ -2904,6 +2921,12 @@ void bssh_ssh_session_libssh::set_raw_channel(bool raw) {
 void bssh_ssh_session_libssh::set_command(const QStringList &command) {
 	QMetaObject::invokeMethod(m_worker, [this, command] {
 		m_worker->do_set_command(command);
+	}, Qt::QueuedConnection);
+}
+
+void bssh_ssh_session_libssh::set_old_algorithms(bool allowed) {
+	QMetaObject::invokeMethod(m_worker, [this, allowed] {
+		m_worker->do_set_old_algorithms(allowed);
 	}, Qt::QueuedConnection);
 }
 

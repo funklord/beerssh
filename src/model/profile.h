@@ -139,6 +139,13 @@ struct bssh_profile_t {
 	bool keep_awake;
 
 	/*
+	 * Whether this host may be spoken to with the weak algorithms that old
+	 * equipment has and nothing else (ssh/old_algorithms.h). Never a
+	 * preset's: one is shared, and would weaken hosts nobody looked at.
+	 */
+	bool old_algorithms;
+
+	/*
 	 * Keep the shell on the server across a drop, where the host runs
 	 * beerssh-session (sec 5.6). A choice and not a value, because this default
 	 * is meant to change: off today, since the probe is a round trip on every
@@ -212,7 +219,7 @@ struct bssh_profile_t {
 
 	bssh_profile_t()
 	    : id(0), port(22), has_stored_password(false), fuzznet(false), require_biometric(false),
-	      font_zoom(0), keep_scrollback(false), keep_awake(false), resume_choice(RESUME_FOLLOW_DEFAULT), preset_id(0), local(false),
+	      font_zoom(0), keep_scrollback(false), keep_awake(false), old_algorithms(false), resume_choice(RESUME_FOLLOW_DEFAULT), preset_id(0), local(false),
 	      hold(false) {}
 
 	/*

@@ -280,6 +280,8 @@ the bastion seeing it. A bastion that wants a password or a one-time code asks
 for it under its own name, so that neither machine is given the other's. Hosts
 can be **imported from an OpenSSH config**, the key file each one names
 included, and **exported as one**, which is how they move to another phone.
+Equipment too old for today's encryption is reached by allowing it for that
+one host.
 
 A curated set of terminal fonts ships with the app, vetted for monospace
 metrics and glyph coverage, with a fallback chain ending at Unifont so that

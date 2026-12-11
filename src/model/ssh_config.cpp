@@ -1,3 +1,4 @@
+#include "ssh/old_algorithms.h"
 #include "model/ssh_config.h"
 #include "model/key_ring.h"
 
@@ -201,6 +202,12 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text) {
 				else if (directive.key == QStringLiteral("port")) host.port = to_port(directive.value, 22);
 				else if (directive.key == QStringLiteral("identityfile")) host.identity_file = unescaped(directive.value);
 				else if (directive.key == QStringLiteral("proxyjump")) host.proxy_jump = directive.value;
+				else if (directive.key == QStringLiteral("kexalgorithms")
+				         || directive.key == QStringLiteral("hostkeyalgorithms")
+				         || directive.key == QStringLiteral("ciphers")
+				         || directive.key == QStringLiteral("macs")) {
+					if (bssh_names_old_algorithm(directive.value)) host.old_algorithms = true;
+				}
 			}
 		}
 
@@ -277,6 +284,8 @@ QString bssh_ssh_config::write(const QList<bssh_profile_t> &profiles, QStringLis
 		text += QStringLiteral("\tPort %1\n").arg(profile.port);
 		if (!profile.proxy_jump.isEmpty()) text += QStringLiteral("\tProxyJump %1\n").arg(profile.proxy_jump);
 
+		if (profile.old_algorithms) text += bssh_old_algorithm_lines();
+
 		const QString &key = profile.identity_file;
 		bool plain = !key.isEmpty() && bssh_ring_name_in(key).isEmpty() && !key.contains(QLatin1Char('"'));
 		for (const QChar c : key) plain = plain && c.isPrint();
@@ -312,5 +321,6 @@ bssh_profile_t bssh_ssh_config_host_t::to_profile() const {
 	 */
 	profile.identity_file = identity_file;
 	profile.proxy_jump = proxy_jump;
+	profile.old_algorithms = old_algorithms;
 	return profile;
 }

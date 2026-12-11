@@ -30,6 +30,8 @@ private slots:
 	/* Hosts out again, as a file another device or ssh(1) reads. */
 	void exported_hosts_come_back_the_same();
 	void ssh_reads_an_exported_host_as_we_do();
+	void a_host_that_needs_old_algorithms_says_so();
+	void having_no_algorithm_in_common_is_explained();
 	void a_host_cannot_write_a_directive_of_its_own();
 
 	/*

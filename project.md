@@ -475,6 +475,35 @@ wolfSSL are lighter but add integration risk. Settled at build setup, which is
 where this said it would be: desktop links the system OpenSSL, and
 `tool/build-deps-android.sh` cross-builds a pinned copy for Android.
 
+### 4.1 Old equipment -- **[BUILT 2026-12-11]**
+
+A switch, a router or a disk box of ten years ago offers SHA-1 key exchange
+and checksums, `ssh-rsa` and CBC ciphers and nothing else. libssh has them
+all and leaves them out by default, as it should, so such a server could not
+be reached at all, and the reason shown was libssh's own line of algorithm
+names. Now a host says *Allow old algorithms* (`ssh/old_algorithms.h`), and a
+server that needs it is answered with a sentence naming that setting.
+
+- **Off, and the host's alone.** Never a preset's: one is shared, and would
+  weaken hosts nobody looked at. Not asked about at the connect either: a
+  question in the way of a connection is one people say yes to.
+- **Added after the modern ones**, so a server with anything better is still
+  spoken to with that. Measured with the setting on, against an sshd with
+  its defaults and against one offering old and new both.
+- **It goes with a moved session** (sec 8.4), among the settings, where a
+  BeerSSH that does not know it passes it by. Without it the next renewal of
+  the keys ends the connection in the process that took it.
+- **An OpenSSH config carries it both ways**: a list naming one of these
+  turns it on, and an exported host writes the lines that do the same.
+- **A jump host has no such setting**, being named by the host behind it. It
+  is told what the server offers and no more.
+
+`make check-ssh` runs an sshd held to these and nothing newer: told of, let
+in with an RSA key signing by SHA-1, moved, and its keys renewed after. By
+hand also group-exchange and group1 key exchange, and 3DES. **Not reached:**
+DSA host keys (`ssh-dss`), which libssh no longer has.
+`tool/sabotage/old-algorithms.toml`.
+
 ---
 
 ## 5. Background running & reconnection (a core requirement)

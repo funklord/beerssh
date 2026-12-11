@@ -186,6 +186,10 @@ public:
 	virtual void set_term(const QString &term) = 0;
 	virtual void set_compression(bool compression) = 0;
 
+	/* Whether the weak algorithms of old equipment may be used
+	 * (ssh/old_algorithms.h); SSH alone has any. */
+	virtual void set_old_algorithms(bool allowed) { Q_UNUSED(allowed); }
+
 	/*
 	 * A specific private key to offer, or empty for the default
 	 * identities (sec 10.5, sec 11). Set before authentication; it is an

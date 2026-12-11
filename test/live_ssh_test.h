@@ -30,6 +30,7 @@ class live_ssh_test : public QObject {
 private slots:
 	void a_live_ssh_session_moves_to_another_session();
 	void a_session_through_a_jump_host_moves_too();
+	void old_equipment_is_spoken_to_where_its_host_says_so();
 	void a_named_key_authenticates();
 	void a_certificate_lets_in_a_key_the_server_does_not_know();
 	void the_same_key_works_through_a_tilde();

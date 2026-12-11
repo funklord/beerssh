@@ -1,0 +1,38 @@
+# Sabotages for sec 4's old equipment: allowed by the host that says so,
+# and named to the person who meets one. That such a server is reached is
+# live_ssh_test's, by make check-ssh.
+
+[[sabotage]]
+name = "weak algorithms are allowed unasked"
+file = "src/model/profile.h"
+find = "old_algorithms(false)"
+replace = "old_algorithms(true)"
+expect = "old_algorithms_are_allowed_by_the_host_alone"
+
+[[sabotage]]
+name = "a preset can allow them"
+file = "src/model/session.cpp"
+find = "\n\tm_transport->set_old_algorithms(m_profile.old_algorithms);\n"
+replace = "\n\tm_transport->set_old_algorithms(m_profile.old_algorithms || m_settings.value(QStringLiteral(\"old_algorithms\")).toBool());\n"
+expect = "old_algorithms_are_allowed_by_the_host_alone"
+
+[[sabotage]]
+name = "a config taking ssh-rsa away is read as asking for it"
+file = "src/ssh/old_algorithms.cpp"
+find = "\tif (names.startsWith(QLatin1Char('-'))) return false;\n"
+replace = ""
+expect = "a_host_that_needs_old_algorithms_says_so"
+
+[[sabotage]]
+name = "a server's own words are repeated whole"
+file = "src/ssh/old_algorithms.cpp"
+find = "if (name.match(each).hasMatch() && offered.size() < 8) offered << each;"
+replace = "offered << each;"
+expect = "having_no_algorithm_in_common_is_explained"
+
+[[sabotage]]
+name = "an exported host forgets what it needs"
+file = "src/model/ssh_config.cpp"
+find = "\t\tif (profile.old_algorithms) text += bssh_old_algorithm_lines();\n"
+replace = ""
+expect = "exported_hosts_come_back_the_same"

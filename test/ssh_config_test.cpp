@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include "ssh/old_algorithms.h"
 #include "ssh_config_test.h"
 #include "model/ssh_config.h"
 
@@ -483,6 +484,7 @@ void ssh_config_test::exported_hosts_come_back_the_same() {
 	hosts[0].identity_file = QStringLiteral("~/.ssh/my work key");
 	hosts[0].proxy_jump = QStringLiteral("alice@bastion.example.com:2200");
 	hosts[1].identity_file = QStringLiteral("key:phone");
+	hosts[1].old_algorithms = true;
 	hosts[0].has_stored_password = true;
 
 	QStringList refused;
@@ -503,6 +505,7 @@ void ssh_config_test::exported_hosts_come_back_the_same() {
 		QCOMPARE(one.user, hosts.at(i).user);
 		QCOMPARE(one.port, hosts.at(i).port);
 		QCOMPARE(one.proxy_jump, hosts.at(i).proxy_jump);
+		QCOMPARE(one.old_algorithms, hosts.at(i).old_algorithms);
 	}
 	QCOMPARE(back.at(0).identity_file, hosts.at(0).identity_file);
 
@@ -524,6 +527,7 @@ void ssh_config_test::ssh_reads_an_exported_host_as_we_do() {
 	bssh_profile_t host = exported("build server", "build%h.example.com", "ci", 2222);
 	host.proxy_jump = QStringLiteral("alice@bastion.example.com:2200");
 	host.identity_file = QStringLiteral("/keys/my work key");
+	host.old_algorithms = true;
 	QTemporaryDir dir;
 	const QString path = dir.filePath(QStringLiteral("hosts.conf"));
 	QVERIFY(bssh_ssh_config::save(path, bssh_ssh_config::write({ host })));
@@ -537,6 +541,44 @@ void ssh_config_test::ssh_reads_an_exported_host_as_we_do() {
 	                          "proxyjump alice@bastion.example.com:2200", "identityfile /keys/my work key" })
 		QVERIFY2(lines.contains(QString::fromUtf8(line)), qPrintable(QString::fromUtf8(line) + QStringLiteral(" not in:\n")
 		                                                             + lines.join(QLatin1Char('\n')).left(3000)));
+}
+
+void ssh_config_test::a_host_that_needs_old_algorithms_says_so() {
+	const struct { const char *line; bool old; } cases[] = {
+		{ "HostKeyAlgorithms +ssh-rsa", true }, { "KexAlgorithms +diffie-hellman-group1-sha1", true },
+		{ "Ciphers aes256-ctr,aes128-cbc", true }, { "KexAlgorithms ^diffie-hellman-group14-sha1", true },
+		{ "HostKeyAlgorithms -ssh-rsa", false }, { "Ciphers aes256-ctr", false },
+		{ "Ciphers -aes256-cbc,aes128-cbc", false },
+		{ "HostKeyAlgorithms rsa-sha2-512", false }, { "User ssh-rsa", false },
+	};
+	for (const auto &one : cases) {
+		const auto hosts = bssh_ssh_config::parse(QStringLiteral("Host switch\n\t%1\n")
+		                                                  .arg(QString::fromLatin1(one.line)));
+		QCOMPARE(hosts.size(), 1);
+		QVERIFY2(hosts.first().to_profile().old_algorithms == one.old, one.line);
+	}
+}
+
+void ssh_config_test::having_no_algorithm_in_common_is_explained() {
+	const auto said = [](const char *server) {
+		return QStringLiteral("kex error : no match for method kex algos: server [%1], client [curve25519-sha256]")
+		        .arg(QString::fromLatin1(server));
+	};
+	const QString old = bssh_no_common_algorithm(said("diffie-hellman-group1-sha1,foo"), true);
+	QVERIFY2(old.contains(QStringLiteral("Allow old algorithms")), qPrintable(old));
+	QVERIFY2(old.contains(QStringLiteral("diffie-hellman-group1-sha1")), qPrintable(old));
+
+	/* On already, or of no use: nothing to turn on is not told to be. */
+	for (const QString &why : { bssh_no_common_algorithm(said("diffie-hellman-group1-sha1"), false),
+	                            bssh_no_common_algorithm(said("sntrup4591761x25519-sha512@tinyssh.org"), true) }) {
+		QVERIFY(!why.isEmpty());
+		QVERIFY2(!why.contains(QStringLiteral("turn on")), qPrintable(why));
+		QVERIFY2(why.contains(QStringLiteral("it offers")), qPrintable(why));
+	}
+	/* The list is the server's: a name or nothing. */
+	const QString odd = bssh_no_common_algorithm(said("<b>call us</b>,\x1b[31m"), true);
+	QVERIFY2(!odd.contains(QLatin1Char('<')) && !odd.contains(QLatin1Char('\x1b')), qPrintable(odd));
+	QVERIFY(bssh_no_common_algorithm(QStringLiteral("Connection refused"), true).isEmpty());
 }
 
 /*

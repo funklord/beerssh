@@ -166,6 +166,7 @@ void bssh_session::set_settings(const QJsonObject &settings) {
 		        m_settings.value(QStringLiteral("compression")).toBool());
 		offer_keys();
 		m_transport->set_proxy_jump(m_profile.proxy_jump);
+		m_transport->set_old_algorithms(m_profile.old_algorithms);
 	}
 
 
@@ -326,6 +327,7 @@ void bssh_session::connect_to_host() {
 	 */
 	offer_keys();
 	m_transport->set_proxy_jump(m_profile.proxy_jump);
+	m_transport->set_old_algorithms(m_profile.old_algorithms);
 
 	/*
 	 * What to run instead of a shell (sec 8.6). From the profile like the
@@ -1413,7 +1415,14 @@ bool bssh_session::export_handoff(QByteArray &state, QList<int> &fds, QString *w
 	out.setVersion(QDataStream::Qt_6_0);
 	out << QByteArray(BSSH_SESSION_HANDOFF_MAGIC) << BSSH_SESSION_HANDOFF_FORMAT;
 	write_profile(out, m_profile);
-	out << QJsonDocument(m_settings).toJson(QJsonDocument::Compact) << qint32(m_font_zoom)
+	/*
+	 * Among the settings, where a BeerSSH that does not know it passes it
+	 * by, and in no preset: without it the next renewal of the keys would
+	 * end a connection to old equipment in the process that took it.
+	 */
+	QJsonObject settings = m_settings;
+	settings.insert(QStringLiteral("old_algorithms"), m_profile.old_algorithms);
+	out << QJsonDocument(settings).toJson(QJsonDocument::Compact) << qint32(m_font_zoom)
 	    /*
 	     * The size the screen has, not the one asked for: a pane laid out
 	     * again holds its size for a moment (hold_size), and asked then --
@@ -1484,8 +1493,10 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 		return nullptr;
 	}
 
+	QJsonObject carried_settings = QJsonDocument::fromJson(settings).object();
+	profile.old_algorithms = carried_settings.take(QStringLiteral("old_algorithms")).toBool();
 	bssh_session *session = new bssh_session(profile, parent);
-	session->set_settings(QJsonDocument::fromJson(settings).object());
+	session->set_settings(carried_settings);
 	session->set_font_zoom(font_zoom);
 	session->resize(cols, rows);
 	if (!session->m_emulator->import_state(terminal)) {
@@ -1507,6 +1518,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	session->m_transport->set_term(session->m_settings.value(QStringLiteral("term")).toString());
 	session->offer_keys();
 	session->m_transport->set_proxy_jump(profile.proxy_jump);
+	session->m_transport->set_old_algorithms(profile.old_algorithms);
 	session->m_transport->set_command(profile.command);
 	session->m_asked_to_connect = true;
 	session->m_remote_title = title;

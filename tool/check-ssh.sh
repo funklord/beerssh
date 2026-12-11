@@ -61,6 +61,7 @@ PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 
 cleanup() {
 	if [ -f "$DIR/sshd.pid" ]; then kill "$(cat "$DIR/sshd.pid")" 2>/dev/null || true; fi
+	if [ -f "$DIR/old.pid" ]; then kill "$(cat "$DIR/old.pid")" 2>/dev/null || true; fi
 	rm -rf "$DIR"
 }
 trap cleanup EXIT INT TERM
@@ -172,8 +173,33 @@ if [ -s "$OPENSSH_KH" ]; then
 	export BSSH_TEST_OPENSSH_KNOWN_HOSTS BSSH_TEST_OPENSSH_SNAPSHOT
 fi
 
+# Old equipment, as far as today's sshd can play it (sec 4): nothing but
+# SHA-1 key exchange, ssh-rsa and a CBC cipher. Its keys are renewed every
+# 256K, so that a session moved to another process has to renew them there.
+ssh-keygen -q -t rsa -b 2048 -f "$DIR/old_hostkey" -N ''
+ssh-keygen -q -t rsa -b 2048 -f "$DIR/home/.ssh/id_old" -N ''
+OLD_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+cat > "$DIR/old_config" <<EOF
+Port $OLD_PORT
+ListenAddress 127.0.0.1
+HostKey $DIR/old_hostkey
+PidFile $DIR/old.pid
+AuthorizedKeysFile $DIR/home/.ssh/id_old.pub
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+StrictModes no
+KexAlgorithms diffie-hellman-group14-sha1
+HostKeyAlgorithms ssh-rsa
+PubkeyAcceptedAlgorithms ssh-rsa
+Ciphers aes128-cbc
+MACs hmac-sha1
+RekeyLimit 256K
+EOF
+"$SSHD" -f "$DIR/old_config" -E "$DIR/old.log"
+
 echo "check-ssh: phase 1 -- authentication, and trusting this host key"
-run_phase trust
+BSSH_TEST_SSH_OLD_PORT=$OLD_PORT BSSH_TEST_SSH_OLD_KEY="$DIR/home/.ssh/id_old" run_phase trust
 
 # The two tests that need a desktop's plumbing: the file panel's XDS drag
 # on a real X server, and its Ark drag over a session bus (project.md

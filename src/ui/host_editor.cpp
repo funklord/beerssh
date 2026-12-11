@@ -276,6 +276,15 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	                        "to the same shell. Elsewhere it makes no difference."),
 	        this));
 
+	m_old_algorithms = new QCheckBox(QStringLiteral("Allow old algorithms"), this);
+	m_old_algorithms->setObjectName(QStringLiteral("old_algorithms"));
+	m_old_algorithms->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
+	body->addWidget(m_old_algorithms);
+	body->addWidget(bssh_wrapped_note(
+	        QStringLiteral("For equipment that speaks nothing newer. They are weak, and used "
+	                        "only where the server has nothing better."),
+	        this));
+
 	/* Per host and off unless asked for; see bssh_kept_scrollback. */
 	m_keep_scrollback = new QCheckBox(QStringLiteral("Keep this host's scrollback after closing"),
 	                                  this);
@@ -445,6 +454,7 @@ void bssh_host_editor::set_profile(const bssh_profile_t &profile) {
 	if (m_biometric) m_biometric->setChecked(profile.require_biometric);
 	m_keep_scrollback->setChecked(profile.keep_scrollback);
 	m_resume_session->setCurrentIndex(m_resume_session->findData(int(profile.resume_choice)));
+	m_old_algorithms->setChecked(profile.old_algorithms);
 
 	const QJsonObject resolved = resolved_settings();
 
@@ -621,6 +631,7 @@ bssh_profile_t bssh_host_editor::profile() const {
 	if (m_biometric) edited.require_biometric = m_biometric->isChecked();
 	edited.keep_scrollback = m_keep_scrollback->isChecked();
 	edited.resume_choice = bssh_profile_t::resume_choice_t(m_resume_session->currentData().toInt());
+	edited.old_algorithms = m_old_algorithms->isChecked();
 
 	/*
 	 * Sparse appearance overrides, computed by the same function the
