@@ -47,6 +47,13 @@ public:
 	static void run_export(bssh_profile_store *store, QWidget *parent);
 
 	void set_hosts(const QList<bssh_ssh_config_host_t> &hosts);
+
+	/*
+	 * The files its Include lines name, which are not read: said above the
+	 * list, or instead of one where nothing else was in the file.
+	 */
+	void set_included(const QStringList &included);
+	static QString nothing_to_import(const QString &file, const QStringList &included);
 	int import_selected();
 
 private slots:
@@ -57,6 +64,7 @@ private:
 	QListWidget *m_list;
 	QLabel *m_summary;
 	QLabel *m_caveat;
+	QLabel *m_included;
 	QPushButton *m_ok;
 	QList<bssh_ssh_config_host_t> m_hosts;
 };

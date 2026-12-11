@@ -129,7 +129,7 @@ quint16 to_port(const QString &value, quint16 fallback) {
 
 } /* namespace */
 
-QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text) {
+QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text, QStringList *included) {
 	QList<block_t> blocks;
 	bool inside_match = false;
 
@@ -138,6 +138,11 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text) {
 		QString key;
 		QString value;
 		if (!split_line(raw, key, value)) continue;
+
+		if (key == QStringLiteral("include")) {
+			if (included) included->append(value);
+			continue;
+		}
 
 		if (key == QStringLiteral("host")) {
 			inside_match = false;
@@ -225,7 +230,8 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text) {
 	return hosts;
 }
 
-QList<bssh_ssh_config_host_t> bssh_ssh_config::read(const QString &raw_path, bool *ok) {
+QList<bssh_ssh_config_host_t> bssh_ssh_config::read(const QString &raw_path, bool *ok,
+                                                   QStringList *included) {
 	if (ok) *ok = false;
 
 	QFile file(bssh_normalise_document_path(raw_path));
@@ -235,7 +241,7 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::read(const QString &raw_path, boo
 	file.close();
 
 	if (ok) *ok = true;
-	return parse(text);
+	return parse(text, included);
 }
 
 namespace {

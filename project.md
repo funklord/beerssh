@@ -14631,7 +14631,10 @@ followed a retired one follows none.
   matching `!negation` vetoes its whole block); and **`Match` cannot be evaluated
   statically**, so its contents are skipped rather than attributed to the `Host`
   above it. `Include` is not followed — reaching into files nobody pointed at is
-  the live-read behaviour this feature exists to avoid.
+  the live-read behaviour this feature exists to avoid. **It is said, since
+  2026-12-11**: the dialog names what was included and not read, and a file of
+  nothing but `Include` lines is no longer called one of wildcards. A host
+  that would be allowed old algorithms (sec 4.1) says so in its row.
   **`IdentityFile` is honoured**: it becomes the profile's `identity_file` and
   reaches libssh as `SSH_OPTIONS_ADD_IDENTITY` (§11). Verified against libssh
   rather than assumed — the option **prepends**, so the named key is offered

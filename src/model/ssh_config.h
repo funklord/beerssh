@@ -85,16 +85,18 @@ public:
 	 *
 	 * `Include` is not followed. It would mean opening files the user did
 	 * not point at, and an import that reaches into paths nobody named is
-	 * the live-read behaviour this whole type exists to avoid.
+	 * the live-read behaviour this whole type exists to avoid. What it
+	 * names is put in `included`, for the person to be told of.
 	 */
-	static QList<bssh_ssh_config_host_t> parse(const QString &text);
+	static QList<bssh_ssh_config_host_t> parse(const QString &text, QStringList *included = nullptr);
 
 	/*
 	 * Reads and parses a file. The path may be a content:// URI on
 	 * Android, which is bridged the same way a preset import is
 	 * (sec 10.5).
 	 */
-	static QList<bssh_ssh_config_host_t> read(const QString &raw_path, bool *ok = nullptr);
+	static QList<bssh_ssh_config_host_t> read(const QString &raw_path, bool *ok = nullptr,
+	                                          QStringList *included = nullptr);
 
 	/*
 	 * The other way: hosts as an OpenSSH config, for another device's

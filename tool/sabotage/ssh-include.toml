@@ -1,0 +1,16 @@
+# Sabotages for sec 10.5's import, which does not follow an Include and
+# says so, and says which hosts it would allow weak algorithms for.
+
+[[sabotage]]
+name = "an Include is passed over in silence"
+file = "src/model/ssh_config.cpp"
+find = "\t\t\tif (included) included->append(value);\n"
+replace = ""
+expect = "what_is_included_or_weakened_is_said"
+
+[[sabotage]]
+name = "a host is weakened unannounced"
+file = "src/ui/ssh_config_import.cpp"
+find = "\tif (host.old_algorithms) out.append(QStringLiteral(\"allows old algorithms\"));\n"
+replace = ""
+expect = "what_is_included_or_weakened_is_said"

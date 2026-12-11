@@ -13,6 +13,7 @@
 #include "model/profile_store.h"
 #include "ui/ssh_config_import.h"
 
+#include <QLabel>
 #include <QListWidget>
 #include <QTemporaryDir>
 #include <QStandardPaths>
@@ -352,6 +353,35 @@ void ssh_config_test::junk_does_not_produce_junk_hosts() {
 	const QList<bssh_ssh_config_host_t> huge = bssh_ssh_config::parse(QStringLiteral(
 	        "Host odd\n  Port 99999\n"));
 	QCOMPARE(int(huge.at(0).port), 22);
+}
+
+void ssh_config_test::what_is_included_or_weakened_is_said() {
+	QStringList included;
+	const auto hosts = bssh_ssh_config::parse(QStringLiteral(
+	        "Include config.d/*\nHost a\n  HostName a.example.com\nHost switch\n"
+	        "  HostKeyAlgorithms +ssh-rsa\n  include ~/.ssh/<b>more\n"), &included);
+	QCOMPARE(hosts.size(), 2);
+	QCOMPARE(included, QStringList({ QStringLiteral("config.d/*"), QStringLiteral("~/.ssh/<b>more") }));
+
+	QTemporaryDir dir;
+	bssh_profile_store store(dir.filePath(QStringLiteral("test.db")));
+	bssh_ssh_config_import importer(&store);
+	importer.set_hosts(hosts);
+	const QLabel *note = importer.findChild<QLabel *>(QStringLiteral("import_included"));
+	QVERIFY(note && note->isHidden());
+	importer.set_included(included);
+	QVERIFY(!note->isHidden());
+	QVERIFY2(note->text().contains(QStringLiteral("config.d/*, ~/.ssh/<b>more")), qPrintable(note->text()));
+	QCOMPARE(note->textFormat(), Qt::PlainText);
+
+	const QListWidget *list = importer.findChild<QListWidget *>();
+	QVERIFY(!list->item(0)->text().contains(QStringLiteral("old algorithms")));
+	QVERIFY2(list->item(1)->text().contains(QStringLiteral("allows old algorithms")), qPrintable(list->item(1)->text()));
+
+	/* And a file of nothing else is not said to be wildcards. */
+	const QString none = bssh_ssh_config_import::nothing_to_import(QStringLiteral("config"), included);
+	QVERIFY2(none.contains(QStringLiteral("config.d/*")) && !none.contains(QStringLiteral("wildcard")), qPrintable(none));
+	QVERIFY(bssh_ssh_config_import::nothing_to_import(QStringLiteral("config"), {}).contains(QStringLiteral("wildcard")));
 }
 
 void ssh_config_test::only_the_ticked_hosts_are_imported() {

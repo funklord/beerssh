@@ -33,6 +33,7 @@ QStringList caveats_of(const bssh_ssh_config_host_t &host) {
 	 * Same for the jump host, with one exception: a CHAIN cannot be
 	 * honoured, and that is what has_unsupported() now reports.
 	 */
+	if (host.old_algorithms) out.append(QStringLiteral("allows old algorithms"));
 	if (!host.proxy_jump.isEmpty()) {
 		out.append(host.has_unsupported()
 		                   ? QStringLiteral("NOT imported: connects via %1")
@@ -50,6 +51,7 @@ bssh_ssh_config_import::bssh_ssh_config_import(bssh_profile_store *store, QWidge
       m_list(new QListWidget(this)),
       m_summary(new QLabel(this)),
       m_caveat(new QLabel(this)),
+      m_included(bssh_wrapped_note(QString(), this)),
       m_ok(nullptr) {
 	setWindowTitle(QStringLiteral("Import from OpenSSH config"));
 
@@ -62,6 +64,11 @@ bssh_ssh_config_import::bssh_ssh_config_import(bssh_profile_store *store, QWidge
 	                        "will not change these."),
 	        this);
 	layout->addWidget(intro);
+
+	m_included->setObjectName(QStringLiteral("import_included"));
+	m_included->setTextFormat(Qt::PlainText);
+	m_included->hide();
+	layout->addWidget(m_included);
 
 	m_list->setSelectionMode(QAbstractItemView::NoSelection);
 	layout->addWidget(m_list, 1);
@@ -90,6 +97,28 @@ bssh_ssh_config_import::bssh_ssh_config_import(bssh_profile_store *store, QWidge
 	}
 
 	resize(520, 420);
+}
+
+/* The first few: a file can include a hundred. */
+static QString included_names(const QStringList &included) {
+	QStringList some = included.mid(0, 4);
+	if (included.size() > some.size()) some << QStringLiteral("...");
+	return some.join(QStringLiteral(", "));
+}
+
+void bssh_ssh_config_import::set_included(const QStringList &included) {
+	m_included->setText(QStringLiteral("It also includes %1, which BeerSSH does not open by itself. Import "
+	                                   "those files on their own for the hosts in them.")
+	                            .arg(included_names(included)));
+	m_included->setVisible(!included.isEmpty());
+}
+
+QString bssh_ssh_config_import::nothing_to_import(const QString &file, const QStringList &included) {
+	if (included.isEmpty())
+		return QStringLiteral("%1 parsed, but it names no specific hosts -- only wildcard or Match rules.")
+		        .arg(file);
+	return QStringLiteral("%1 names no hosts itself. It includes %2, which BeerSSH does not open by itself: "
+	                      "import those files on their own.").arg(file, included_names(included));
 }
 
 void bssh_ssh_config_import::set_hosts(const QList<bssh_ssh_config_host_t> &hosts) {
@@ -217,7 +246,8 @@ int bssh_ssh_config_import::run(bssh_profile_store *store, QWidget *parent) {
 	if (path.isEmpty()) return -1;
 
 	bool ok = false;
-	const QList<bssh_ssh_config_host_t> hosts = bssh_ssh_config::read(path, &ok);
+	QStringList included;
+	const QList<bssh_ssh_config_host_t> hosts = bssh_ssh_config::read(path, &ok, &included);
 
 	if (!ok) {
 		QMessageBox::warning(parent, QStringLiteral("Import failed"),
@@ -233,14 +263,13 @@ int bssh_ssh_config_import::run(bssh_profile_store *store, QWidget *parent) {
 	 */
 	if (hosts.isEmpty()) {
 		QMessageBox::information(parent, QStringLiteral("Nothing to import"),
-		                          QStringLiteral("%1 parsed, but it names no specific hosts -- "
-		                                          "only wildcard or Match rules.")
-		                                  .arg(QFileInfo(path).fileName()));
+		                          nothing_to_import(QFileInfo(path).fileName(), included));
 		return -1;
 	}
 
 	bssh_ssh_config_import importer(store, parent);
 	importer.set_hosts(hosts);
+	importer.set_included(included);
 	if (importer.exec() != QDialog::Accepted) return -1;
 
 	return importer.import_selected();
