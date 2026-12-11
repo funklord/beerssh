@@ -1,5 +1,6 @@
 #include "handoff_test.h"
 
+#include <cstdlib>
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
@@ -1596,6 +1597,19 @@ int bssh_handoff_swap_mode() {
 	fflush(stdout);
 	while (registry->count() > 0) registry->close(registry->at(0));
 	said("closed");
+
+	/* Each step of the way out said, for the one that does not end: on
+	 * Ubuntu 24.04's Qt this program ended no more after "closed". */
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	said("sessions deleted");
+	window.close();
+	QCoreApplication::processEvents();
+	said("window closed");
+	QObject::disconnect(&point, nullptr, nullptr, nullptr);
+	std::atexit([] {
+		printf("exited\n");
+		fflush(stdout);
+	});
 	return arrived ? 0 : 1;
 }
 
