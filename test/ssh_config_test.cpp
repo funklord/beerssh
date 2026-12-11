@@ -355,6 +355,44 @@ void ssh_config_test::junk_does_not_produce_junk_hosts() {
 	QCOMPARE(int(huge.at(0).port), 22);
 }
 
+void ssh_config_test::a_jump_host_is_written_out_however_it_was_named() {
+	const auto via = [](const char *line, const char *more = "") {
+		const auto hosts = bssh_ssh_config::parse(QStringLiteral(
+		        "Host inner\n  HostName 10.0.0.5\n  %1\n"
+		        "Host gate\n  HostName gate.example.com\n  User keeper\n  Port 2200\n"
+		        "Host six\n  HostName 2001:db8::1\n%2\n").arg(QString::fromLatin1(line), QString::fromLatin1(more)));
+		for (const auto &host : hosts)
+			if (host.alias == QLatin1String("inner"))
+				return host.proxy_command.isEmpty() ? host.proxy_jump : QStringLiteral("runs ") + host.proxy_command;
+		return QString();
+	};
+	const QString written = QStringLiteral("keeper@gate.example.com:2200");
+	QCOMPARE(via("ProxyJump gate"), written);
+	QCOMPARE(via("ProxyJump ssh://gate"), written);
+	QCOMPARE(via("ProxyJump me@gate:2022"), QStringLiteral("me@gate.example.com:2022"));
+	QCOMPARE(via("ProxyJump six"), QStringLiteral("[2001:db8::1]"));
+	QCOMPARE(via("ProxyJump elsewhere.example.com"), QStringLiteral("elsewhere.example.com"));
+	QCOMPARE(via("ProxyJump none", "Host *\n  ProxyJump gate\n"), QString());
+
+	/* What was written before there was a ProxyJump. */
+	QCOMPARE(via("ProxyCommand ssh -W %h:%p gate"), written);
+	QCOMPARE(via("ProxyCommand /usr/bin/ssh -q gate -W %h:%p"), written);
+	QCOMPARE(via("ProxyCommand ssh gate nc %h %p"), written);
+	QCOMPARE(via("ProxyCommand ssh -q -l me -p 2022 -W [%h]:%p gate"), QStringLiteral("me@gate.example.com:2022"));
+
+	/* And what is more than that is said, not guessed at. */
+	for (const char *command : { "cloudflared access ssh --hostname %h", "ssh -i ~/.ssh/other -W %h:%p gate",
+	                             "ssh gate run-something", "ssh -W other:22 gate", "ssh gate" })
+		QCOMPARE(via(QByteArray("ProxyCommand ").append(command).constData()),
+		         QStringLiteral("runs ") + QString::fromLatin1(command));
+
+	/* A jump host behind another is a chain, and a rule for every host is
+	 * not one through itself. */
+	QCOMPARE(via("ProxyJump gate", "Host gate\n  ProxyJump outer.example.com\n"),
+	         QStringLiteral("outer.example.com,") + written);
+	QCOMPARE(via("", "Host *\n  ProxyJump gate\n"), written);
+}
+
 void ssh_config_test::what_is_included_or_weakened_is_said() {
 	QStringList included;
 	const auto hosts = bssh_ssh_config::parse(QStringLiteral(

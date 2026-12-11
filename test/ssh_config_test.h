@@ -26,6 +26,7 @@ private slots:
 	void junk_does_not_produce_junk_hosts();
 	void only_the_ticked_hosts_are_imported();
 	void what_is_included_or_weakened_is_said();
+	void a_jump_host_is_written_out_however_it_was_named();
 	void an_import_never_overwrites_an_existing_host();
 
 	/* Hosts out again, as a file another device or ssh(1) reads. */

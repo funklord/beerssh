@@ -48,6 +48,10 @@ struct bssh_ssh_config_host_t {
 	/* One of its lists of algorithms names one of ssh/old_algorithms.h's. */
 	bool old_algorithms = false;
 
+	/* A ProxyCommand that is more than a jump host: a program BeerSSH does
+	 * not run, without which the host is not reached. */
+	QString proxy_command;
+
 	bssh_ssh_config_host_t() : port(22) {}
 
 	bool is_valid() const { return !hostname.isEmpty(); }
@@ -57,7 +61,9 @@ struct bssh_ssh_config_host_t {
 	 * caller can report it rather than the user discovering it at connect
 	 * time.
 	 */
-	bool has_unsupported() const { return proxy_jump.contains(QLatin1Char(',')); }
+	bool has_unsupported() const {
+		return proxy_jump.contains(QLatin1Char(',')) || !proxy_command.isEmpty();
+	}
 
 	bssh_profile_t to_profile() const;
 };

@@ -127,6 +127,51 @@ quint16 to_port(const QString &value, quint16 fallback) {
 	return bssh_port_from_string(value, fallback);
 }
 
+/*
+ * The jump host in `ssh -W %h:%p bastion`, or in the older `ssh bastion nc %h
+ * %p`: what people wrote before ProxyJump, and the same thing. Empty for a
+ * command that is anything else, however little.
+ */
+QString jump_in_command(const QString &command) {
+	const QStringList words = command.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+	if (words.value(0).section(QLatin1Char('/'), -1) != QLatin1String("ssh")) return QString();
+
+	QString destination, user, port;
+	bool forwards = false;
+	int at = 1;
+	for (; at < words.size() && destination.isEmpty(); ++at) {
+		const QString &word = words.at(at);
+		if (word == QLatin1String("-W")) {
+			const QString to = words.value(++at);
+			if (to != QLatin1String("%h:%p") && to != QLatin1String("[%h]:%p")) return QString();
+			forwards = true;
+		} else if (word == QLatin1String("-p")) {
+			port = words.value(++at);
+		} else if (word == QLatin1String("-l")) {
+			user = words.value(++at);
+		} else if (word.startsWith(QLatin1Char('-'))) {
+			static const QRegularExpression plain(QStringLiteral("^-[qxaTCv46]+$"));
+			if (!plain.match(word).hasMatch()) return QString();
+		} else {
+			destination = word;
+		}
+	}
+	/* Options may come after the destination as well. */
+	const QStringList rest = words.mid(at);
+	if (!forwards && rest == QStringList({ QStringLiteral("-W"), QStringLiteral("%h:%p") })) forwards = true;
+	else if (!rest.isEmpty()) {
+		static const QStringList relays = { QStringLiteral("nc"), QStringLiteral("netcat"), QStringLiteral("ncat") };
+		if (forwards || rest.size() != 3 || !relays.contains(rest.at(0).section(QLatin1Char('/'), -1))
+		    || rest.at(1) != QLatin1String("%h") || rest.at(2) != QLatin1String("%p"))
+			return QString();
+		forwards = true;
+	}
+	if (!forwards || destination.isEmpty() || destination.contains(QLatin1Char('%'))) return QString();
+	if (!user.isEmpty() && !destination.contains(QLatin1Char('@'))) destination.prepend(user + QLatin1Char('@'));
+	if (!port.isEmpty()) destination += QLatin1Char(':') + port;
+	return destination;
+}
+
 } /* namespace */
 
 QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text, QStringList *included) {
@@ -183,8 +228,7 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text, QStrin
 		}
 	}
 
-	QList<bssh_ssh_config_host_t> hosts;
-	for (const QString &alias : aliases) {
+	const auto resolve = [&blocks](const QString &alias) {
 		bssh_ssh_config_host_t host;
 		host.alias = alias;
 
@@ -202,11 +246,21 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text, QStrin
 				if (taken.contains(directive.key)) continue;
 				taken.insert(directive.key);
 
+				/* One road to a host, and the first to be named is it. */
+				if (directive.key == QStringLiteral("proxyjump")) taken.insert(QStringLiteral("proxycommand"));
+				if (directive.key == QStringLiteral("proxycommand")) taken.insert(QStringLiteral("proxyjump"));
+				if (directive.value.compare(QStringLiteral("none"), Qt::CaseInsensitive) == 0
+				    && directive.key.startsWith(QStringLiteral("proxy"))) continue;
+
 				if (directive.key == QStringLiteral("hostname")) host.hostname = unescaped(directive.value);
 				else if (directive.key == QStringLiteral("user")) host.user = directive.value;
 				else if (directive.key == QStringLiteral("port")) host.port = to_port(directive.value, 22);
 				else if (directive.key == QStringLiteral("identityfile")) host.identity_file = unescaped(directive.value);
 				else if (directive.key == QStringLiteral("proxyjump")) host.proxy_jump = directive.value;
+				else if (directive.key == QStringLiteral("proxycommand")) {
+					host.proxy_jump = jump_in_command(directive.value);
+					if (host.proxy_jump.isEmpty()) host.proxy_command = directive.value;
+				}
 				else if (directive.key == QStringLiteral("kexalgorithms")
 				         || directive.key == QStringLiteral("hostkeyalgorithms")
 				         || directive.key == QStringLiteral("ciphers")
@@ -223,10 +277,37 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::parse(const QString &text, QStrin
 		 */
 		if (host.hostname.isEmpty()) host.hostname = alias;
 		host.hostname.replace(QStringLiteral("%h"), alias);
+		return host;
+	};
 
+	/*
+	 * A jump host named as this file names it is written out: the user, the
+	 * address and the port, since the nickname means nothing once the host
+	 * is copied out, and least of all on a phone. One that is reached through
+	 * another makes a chain, which is written as one.
+	 */
+	const auto written_out = [&resolve](const QString &spec) {
+		QString word = spec;
+		if (word.startsWith(QStringLiteral("ssh://"))) word.remove(0, 6);
+		const bssh_profile_t named = bssh_profile_t::from_target(word);
+		const bssh_ssh_config_host_t via = resolve(named.host);
+		const QString user = named.user_assumed ? via.user : named.user;
+		const quint16 port = named.port_assumed ? via.port : named.port;
+		QString out = via.hostname.contains(QLatin1Char(':')) ? QStringLiteral("[%1]").arg(via.hostname) : via.hostname;
+		if (!user.isEmpty()) out.prepend(user + QLatin1Char('@'));
+		if (port != 22) out += QStringLiteral(":%1").arg(port);
+		/* A rule for every host names the jump host for itself as well. */
+		if (!via.proxy_jump.isEmpty() && via.proxy_jump != spec) out.prepend(via.proxy_jump + QLatin1Char(','));
+		return out;
+	};
+
+	QList<bssh_ssh_config_host_t> hosts;
+	for (const QString &alias : aliases) {
+		bssh_ssh_config_host_t host = resolve(alias);
+		if (!host.proxy_jump.isEmpty() && !host.proxy_jump.contains(QLatin1Char(',')))
+			host.proxy_jump = written_out(host.proxy_jump);
 		if (host.is_valid()) hosts.append(host);
 	}
-
 	return hosts;
 }
 

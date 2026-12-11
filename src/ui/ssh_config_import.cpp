@@ -35,11 +35,13 @@ QStringList caveats_of(const bssh_ssh_config_host_t &host) {
 	 */
 	if (host.old_algorithms) out.append(QStringLiteral("allows old algorithms"));
 	if (!host.proxy_jump.isEmpty()) {
-		out.append(host.has_unsupported()
+		out.append(host.proxy_jump.contains(QLatin1Char(','))
 		                   ? QStringLiteral("NOT imported: connects via %1")
 		                             .arg(host.proxy_jump)
 		                   : QStringLiteral("via %1").arg(host.proxy_jump));
 	}
+	if (!host.proxy_command.isEmpty())
+		out.append(QStringLiteral("NOT imported: connects by running %1").arg(host.proxy_command));
 	return out;
 }
 
@@ -173,8 +175,9 @@ void bssh_ssh_config_import::update_summary() {
 	}
 
 	m_caveat->setText(QStringLiteral(
-	        "%1 of them reach their machine through a CHAIN of hosts. BeerSSH goes "
-	        "through one jump host, not several, so those may not connect -- "
+	        "%1 of them reach their machine through a CHAIN of hosts, or a program "
+	        "of their own. BeerSSH goes through one jump host and runs no program, "
+	        "so those may not connect -- "
 	        "everything else about them, including any key they name, still comes "
 	        "across.").arg(flagged));
 }

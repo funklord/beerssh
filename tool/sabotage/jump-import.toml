@@ -1,0 +1,23 @@
+# Sabotages for sec 10.5's imported jump host, written out from the names an
+# SSH config has for it.
+
+[[sabotage]]
+name = "a jump host keeps a nickname nobody here knows"
+file = "src/model/ssh_config.cpp"
+find = "\t\t\thost.proxy_jump = written_out(host.proxy_jump);\n"
+replace = "\t\t\thost.proxy_jump = host.proxy_jump.trimmed();\n"
+expect = "a_jump_host_is_written_out_however_it_was_named"
+
+[[sabotage]]
+name = "a program needed to connect is dropped without a word"
+file = "src/model/ssh_config.cpp"
+find = "\t\t\t\t\tif (host.proxy_jump.isEmpty()) host.proxy_command = directive.value;\n"
+replace = ""
+expect = "a_jump_host_is_written_out_however_it_was_named"
+
+[[sabotage]]
+name = "ProxyJump none is a host called none"
+file = "src/model/ssh_config.cpp"
+find = "directive.key.startsWith(QStringLiteral(\"proxy\"))) continue;"
+replace = "directive.key.startsWith(QStringLiteral(\"never\"))) continue;"
+expect = "a_jump_host_is_written_out_however_it_was_named"

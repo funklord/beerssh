@@ -14674,6 +14674,16 @@ followed a retired one follows none.
   folded shut does not hide what is looked for. On a phone Enter opens the
   one that is left, and Back puts the keyboard away, then clears the search,
   then leaves. `tool/sabotage/host-find.toml`; seen on an API 36 emulator.
+- **An imported jump host is written out [FIXED 2026-12-11].** `ProxyJump
+  gate` names a `Host gate` of the same file, and the bare word was copied:
+  on a phone, where that file is not, every host behind it failed. It becomes
+  the user, the address and the port the file gives. `ProxyCommand ssh -W
+  %h:%p gate`, and `ssh gate nc %h %p` before that, are the same thing from
+  before there was a ProxyJump, and were dropped in silence. Any other
+  ProxyCommand is a program BeerSSH does not run, and is said to be missing
+  in the host's row; nothing is guessed from one. `none` is no jump host, and
+  one reached through another is a chain, reported as before.
+  `tool/sabotage/jump-import.toml`.
 - **A host with no user [FIXED 2026-12-11].** An SSH config without a `User`
   line imports as one, and both editors save one; it could not connect at
   all, since libssh refuses an empty name. On a desktop it is this account's,
