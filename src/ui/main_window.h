@@ -476,6 +476,7 @@ private:
 
 	/* Opens a login prompt with the window's keyboards out of its way;
 	 * whether it was answered. */
+	bool ask_who_to_be(bssh_profile_t &profile);
 	bool run_login_prompt(bssh_password_prompt &dialog);
 
 	void wire_session(bssh_session *session);

@@ -1625,9 +1625,41 @@ bssh_session *bssh_main_window::prepare_profile(const bssh_profile_t &profile) {
 	return session;
 }
 
-void bssh_main_window::open_profile(const bssh_profile_t &profile) {
+void bssh_main_window::open_profile(const bssh_profile_t &wanted) {
+	bssh_profile_t profile = wanted;
+	if (!ask_who_to_be(profile)) return;
 	bssh_session *session = prepare_profile(profile);
 	if (session) connect_session(session);
+}
+
+/*
+ * A host with no user, as an SSH config or a bare address makes one. On a
+ * desktop it is this account's, or ~/.ssh/config's, as with ssh. A phone's
+ * account is a name of Android's own that no server has, so it is asked,
+ * and kept with a saved host: it is the same one next time.
+ */
+bool bssh_main_window::ask_who_to_be(bssh_profile_t &profile) {
+	const bool touch = bssh_platform::instance() && bssh_platform::instance()->is_touch_primary();
+	if (!touch || profile.local || profile.fuzznet || !profile.user.trimmed().isEmpty()) return true;
+
+	const QPointer<bssh_main_window> alive(this);
+	const QString user = bssh_ask_for_text(
+	        this, [this](bssh_password_prompt &prompt) { return run_login_prompt(prompt); },
+	        QStringLiteral("Log in to %1 as").arg(profile.name.isEmpty() ? profile.host : profile.name),
+	        QStringLiteral("User name")).trimmed();
+	if (!alive || user.isEmpty()) return false;
+
+	profile.user = user;
+	profile.user_assumed = false;
+	if (profile.id > 0 && m_profile_store) {
+		bssh_profile_t stored = m_profile_store->profile(profile.id);
+		if (stored.is_valid()) {
+			stored.user = user;
+			m_profile_store->save(stored);
+			if (m_host_list) m_host_list->reload();
+		}
+	}
+	return true;
 }
 
 /*

@@ -324,6 +324,7 @@ private slots:
 	/* A name or a passphrase is typed in the app's own prompt, which has
 	 * a keyboard on a phone (sec 6.4). */
 	void a_folder_a_rename_and_a_key_ask_in_the_apps_own_prompt();
+	void a_phone_asks_who_to_log_in_as_once();
 
 	/* The first quick tap on a drop-down opens it (sec 8.5). */
 	void a_drop_down_outlives_the_tap_that_opened_it();

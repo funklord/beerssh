@@ -5528,6 +5528,7 @@ void layout_test::a_window_left_saves_the_shell_a_restart_will_look_for() {
 
 	bssh_profile_t host = named(QStringLiteral("kept-host"));
 	host.host = QStringLiteral("kept.example");
+	host.user = QStringLiteral("alice");   /* or the phone below asks who to be */
 	host.id = 0;
 	host.id = store->save(host);
 	QVERIFY(host.id > 0);
@@ -14150,6 +14151,78 @@ void layout_test::a_folder_a_rename_and_a_key_ask_in_the_apps_own_prompt() {
 		QCOMPARE(fake->changes().size(), before);
 	}
 	while (shared->count() > 0) shared->close(shared->at(0));
+}
+
+void layout_test::a_phone_asks_who_to_log_in_as_once() {
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	int made = 0;
+	bssh_ssh_session::set_factory([&fake, &made](QObject *parent) -> bssh_ssh_session * {
+		++made;
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	bssh_profile_store *store = bssh_profile_store::shared();
+	bssh_profile_t host;
+	host.name = QStringLiteral("userless");
+	host.host = QStringLiteral("userless.example");
+	host.id = store->save(host);
+	QVERIFY(host.id > 0);
+
+	QString words, typed;
+	int asked = 0;
+	QTimer typist;
+	typist.setInterval(0);
+	QObject::connect(&typist, &QTimer::timeout, [&] {
+		auto *prompt = qobject_cast<bssh_password_prompt *>(QApplication::activeModalWidget());
+		if (!prompt) return;
+		++asked;
+		words = prompt->findChild<QLabel *>(QStringLiteral("password-prompt"))->text();
+		prompt->findChild<QLineEdit *>()->setText(typed);
+		typed.isNull() ? prompt->reject() : prompt->accept();
+	});
+	typist.start();
+	{
+		const forced_touch_t phone(1);
+		bssh_main_window window;
+		window.resize(411, 800);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		const registry_left_as_found_t tidy(window.registry());
+		bssh_host_list *list = window.findChild<bssh_host_list *>();
+		QVERIFY(list);
+		made = 0;
+
+		/* Declined: nothing is dialled. */
+		emit list->open_requested(store->profile(host.id));
+		QCOMPARE(asked, 1);
+		QVERIFY2(words.contains(QStringLiteral("userless")), qPrintable(words));
+		QCOMPARE(made, 0);
+
+		typed = QStringLiteral(" alice ");
+		emit list->open_requested(store->profile(host.id));
+		QCOMPARE(asked, 2);
+		QCOMPARE(made, 1);
+		QCOMPARE(window.registry()->at(window.registry()->count() - 1)->profile().user, QStringLiteral("alice"));
+
+		/* And it is the host's from then on. */
+		QCOMPARE(store->profile(host.id).user, QStringLiteral("alice"));
+		emit list->open_requested(store->profile(host.id));
+		QCOMPARE(asked, 2);
+	}
+	{
+		/* A desktop has an account of its own to say, as ssh does. */
+		const forced_touch_t desktop(0);
+		bssh_profile_t bare;
+		bare.host = QStringLiteral("userless.example");
+		const int before = made;
+		bssh_main_window window(bare);
+		const registry_left_as_found_t tidy(window.registry());
+		window.show();
+		QTRY_VERIFY(made > before);
+		QCOMPARE(asked, 2);
+	}
+	store->remove(host.id);
 }
 
 void layout_test::a_drop_down_outlives_the_tap_that_opened_it() {

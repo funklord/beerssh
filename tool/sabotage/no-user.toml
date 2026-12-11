@@ -1,0 +1,15 @@
+# Sabotages for sec 10.5's host with no user, asked about on a phone.
+
+[[sabotage]]
+name = "a phone logs in as Android's own account"
+file = "src/ui/main_window.cpp"
+find = "\tif (!ask_who_to_be(profile)) return;\n"
+replace = ""
+expect = "a_phone_asks_who_to_log_in_as_once"
+
+[[sabotage]]
+name = "it is asked every time"
+file = "src/ui/main_window.cpp"
+find = "\t\t\tstored.user = user;\n"
+replace = ""
+expect = "a_phone_asks_who_to_log_in_as_once"

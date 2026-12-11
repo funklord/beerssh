@@ -14674,6 +14674,13 @@ followed a retired one follows none.
   folded shut does not hide what is looked for. On a phone Enter opens the
   one that is left, and Back puts the keyboard away, then clears the search,
   then leaves. `tool/sabotage/host-find.toml`; seen on an API 36 emulator.
+- **A host with no user [FIXED 2026-12-11].** An SSH config without a `User`
+  line imports as one, and both editors save one; it could not connect at
+  all, since libssh refuses an empty name. On a desktop it is this account's,
+  or the config's, as with ssh. A phone's account is a name of Android's own
+  (`u0_a123`), so the phone asks "Log in to NAME as", once: the answer is kept
+  with a saved host. Declined, nothing is dialled.
+  `a_phone_asks_who_to_log_in_as_once`, `tool/sabotage/no-user.toml`.
 - **What was typed or saved here beats `~/.ssh/config` [FIXED 2026-12-11].**
   libssh reads that file while connecting (§16, whether it should is open),
   and it came last and won: with `Host *` and a `User` in it, a host saved as
