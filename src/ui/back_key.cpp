@@ -25,8 +25,49 @@ void bssh_back_key::keep_focus(QWindow *window) {
 	});
 }
 
+/*
+ * How long the Back of a swipe may take after its touch closed a menu:
+ * 130 ms for a quick one, and a slow one is held at the edge while looking.
+ * It has to run out: picking an entry closes the menu as well, and the next
+ * Back, over the prompt the entry opened, was swallowed.
+ */
+static const int BSSH_SWIPE_MS = 1500;
+
+/*
+ * Android says it took the touch, or over the terminal nothing at all, or,
+ * one time in seven on an emulator, that it ended like any tap, with the
+ * Back 0 to 150 ms behind. Nobody taps beside a menu and goes Back as
+ * fast as this.
+ */
+static const int BSSH_SWIPE_ENDED_MS = 400;
+
+void bssh_back_key::watch_touch(const QObject *window, const QEvent *event) {
+	const bool closed = !m_swiped.hasExpired();
+	switch (event->type()) {
+	case QEvent::TouchBegin:
+		m_touching = true;
+		m_swiped = QDeadlineTimer();
+		break;
+	case QEvent::Hide:
+		if (m_touching && static_cast<const QWindow *>(window)->type() == Qt::Popup)
+			m_swiped = QDeadlineTimer(BSSH_SWIPE_MS);
+		break;
+	case QEvent::TouchEnd:
+	case QEvent::TouchCancel:
+		if (closed)
+			m_swiped = QDeadlineTimer(event->type() == QEvent::TouchEnd ? BSSH_SWIPE_ENDED_MS : BSSH_SWIPE_MS);
+		m_touching = false;
+		break;
+	default:
+		break;
+	}
+}
+
 bool bssh_back_key::eventFilter(QObject *watched, QEvent *event) {
-	if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) return false;
+	if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) {
+		if (watched->isWindowType()) watch_touch(watched, event);
+		return false;
+	}
 	const auto *key = static_cast<QKeyEvent *>(event);
 
 	/* At the window the system sends it to: the same event goes on to each
@@ -34,11 +75,18 @@ bool bssh_back_key::eventFilter(QObject *watched, QEvent *event) {
 	if (key->key() != Qt::Key_Back || !watched->isWindowType()) return false;
 
 	if (event->type() == QEvent::KeyPress) {
+		/* The touch is over with it, or the next menu would be its doing. */
+		const bool swiped = !m_swiped.hasExpired();
+		if (!key->isAutoRepeat()) {
+			m_touching = false;
+			m_swiped = QDeadlineTimer();
+		}
+
 		QWidget *open = QApplication::activePopupWidget();
 		if (!open) open = QApplication::activeModalWidget();
 		/* Held down, it repeats; what it closed, it goes on having closed. */
 		if (!open) {
-			if (!key->isAutoRepeat()) m_spent = false;   /* a new press */
+			if (!key->isAutoRepeat()) m_spent = swiped;   /* a new press */
 			if (m_spent) event->accept();
 			return m_spent;
 		}

@@ -13915,6 +13915,91 @@ void layout_test::back_over_a_menu_closes_the_menu_and_no_more() {
 	QCOMPARE(heard.releases, 1);
 }
 
+void layout_test::a_back_swiped_over_a_menu_is_used_up_by_it() {
+	bssh_back_key back;
+	qApp->installEventFilter(&back);
+	QWidget window;
+	window.resize(400, 600);
+	window.show();
+	window.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&window));
+
+	/* Whether a Back is left for the window, whole or not at all. */
+	const auto reaches_the_window = [&window] {
+		bool heard = false;
+		class listener : public QObject {
+		public:
+			bool *heard = nullptr;
+			bool eventFilter(QObject *, QEvent *event) override {
+				if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) *heard = true;
+				return false;
+			}
+		} ear;
+		ear.heard = &heard;
+		window.installEventFilter(&ear);
+		QTest::keyPress(window.windowHandle(), Qt::Key_Back);
+		QTest::keyRelease(window.windowHandle(), Qt::Key_Back);
+		return heard;
+	};
+	std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
+	const auto touch = [&window, &finger](QEvent::Type type) {
+		QTouchEvent event(type, finger.get());
+		QApplication::sendEvent(window.windowHandle(), &event);
+	};
+	QMenu menu(&window);
+	menu.addAction(QStringLiteral("Settings"));
+	const auto open = [&] { menu.popup(window.mapToGlobal(QPoint(50, 50))); return QTest::qWaitForWindowExposed(&menu); };
+
+	/* The finger closes the menu, Android takes the touch, Back follows. */
+	QVERIFY(open());
+	touch(QEvent::TouchBegin);
+	menu.close();
+	touch(QEvent::TouchCancel);
+	QVERIFY2(!reaches_the_window(), "a swipe closed the menu and left the page as well");
+	QVERIFY2(reaches_the_window(), "the next Back was swallowed too");
+
+	/* Over the terminal the taking away is not said. */
+	QVERIFY(open());
+	touch(QEvent::TouchBegin);
+	menu.close();
+	QVERIFY(!reaches_the_window());
+	QVERIFY(reaches_the_window());
+
+	/* Nor is the end of the tap that picked an entry, and what that
+	 * opened is there a while before it is declined. */
+	QVERIFY(open());
+	touch(QEvent::TouchBegin);
+	menu.close();
+	QTest::qWait(1600);
+	QVERIFY2(reaches_the_window(), "a Back long after the menu was taken for the swipe that closed it");
+
+	/* And that touch is over: a menu closed since is not its doing. */
+	QVERIFY(open());
+	menu.close();
+	QVERIFY(reaches_the_window());
+
+	/* Or it is said to have ended, and the Back is right behind. */
+	QVERIFY(open());
+	touch(QEvent::TouchBegin);
+	menu.close();
+	touch(QEvent::TouchEnd);
+	QVERIFY(!reaches_the_window());
+
+	/* A tap beside the menu closes it, and a Back in its own time is
+	 * another. */
+	QVERIFY(open());
+	touch(QEvent::TouchBegin);
+	menu.close();
+	touch(QEvent::TouchEnd);
+	QTest::qWait(450);
+	QVERIFY2(reaches_the_window(), "a tap beside the menu used up the Back after it");
+
+	/* Nor does a swipe with nothing open, which is most of them. */
+	touch(QEvent::TouchBegin);
+	touch(QEvent::TouchCancel);
+	QVERIFY(reaches_the_window());
+}
+
 void layout_test::back_over_a_dialog_declines_it_and_no_more() {
 	bssh_back_key back;
 	qApp->installEventFilter(&back);

@@ -4663,6 +4663,17 @@ The focus goes back to the dialog; the password prompt had this too. A
 message box is Android's own there, and Qt makes Back do nothing to one that
 has buttons. That is left as it is.
 
+**A swiped Back over a menu is used up by it [FIXED 2026-12-11].** The fix
+above was measured with the key, and most people swipe. A swipe is a finger
+first: put down beside a menu it closes the menu, and the Back that follows
+found nothing open and left the page, or the app. So for a moment after a
+touch closed a menu, a Back is that swipe's: 1500 ms where Android says it
+took the touch or says nothing, which over the terminal it does not, and
+400 ms where it says the touch ended like any tap, which it did one time in
+seven on the emulator. **Repeat a gesture before believing it**: each of
+these passed a first run. 30 of 30 over the host list's menu and 16 of 16
+over the terminal's, at two speeds. First found by bbq-predictor.
+
 **The first quick tap on a drop-down opens it [FIXED 2026-12-10].** It did
 nothing, once for every box in the app, and the second tap worked. Qt opens
 the list on the press and then ignores releases for a moment, but starts

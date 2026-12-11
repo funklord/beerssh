@@ -1,6 +1,7 @@
 #ifndef BSSH_BACK_KEY_H
 #define BSSH_BACK_KEY_H
 
+#include <QDeadlineTimer>
 #include <QObject>
 
 class QWindow;
@@ -24,6 +25,12 @@ class QWindow;
  * keyboard went and Back left the app before anything here was asked. The
  * focus is given back to the dialog.
  *
+ * A Back that is swiped is a finger first: put down beside a menu it
+ * closes the menu, Android then takes the touch for its gesture, and the
+ * Back comes after that with nothing open, and left the page as well. So a
+ * touch that closed a menu and was taken away has used up the Back that
+ * follows it (found by bbq-predictor, its src/ui/back_key.cpp).
+ *
  * Installed on the application.
  */
 class bssh_back_key : public QObject {
@@ -37,8 +44,12 @@ protected:
 
 private:
 	void keep_focus(QWindow *window);
+	void watch_touch(const QObject *window, const QEvent *event);
 
 	bool m_spent = false;   /* the press under way has closed something */
+
+	bool m_touching = false;
+	QDeadlineTimer m_swiped;        /* until when a Back is the one that closed a menu */
 };
 
 #endif /* BSSH_BACK_KEY_H */

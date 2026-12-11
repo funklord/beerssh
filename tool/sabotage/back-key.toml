@@ -12,7 +12,7 @@ expect = "back_over_a_menu_closes_the_menu_and_no_more"
 [[sabotage]]
 name = "every Back after a menu's is swallowed"
 file = "src/ui/back_key.cpp"
-find = "\t\t\tif (!key->isAutoRepeat()) m_spent = false;   /* a new press */\n"
+find = "\t\t\tif (!key->isAutoRepeat()) m_spent = swiped;   /* a new press */\n"
 replace = ""
 expect = "back_over_a_menu_closes_the_menu_and_no_more"
 
@@ -50,3 +50,45 @@ file = "src/ui/back_key.cpp"
 find = "&& dialog == QApplication::activeModalWidget()) dialog->activateWindow();"
 replace = "&& dialog == QApplication::activeModalWidget()) return;"
 expect = "a_tap_beside_a_dialog_leaves_the_focus_in_it"
+
+[[sabotage]]
+name = "a swiped Back leaves the page after closing the menu"
+file = "src/ui/back_key.cpp"
+find = "\t\t\tm_swiped = QDeadlineTimer(BSSH_SWIPE_MS);\n"
+replace = "\t\t\treturn;\n"
+expect = "a_back_swiped_over_a_menu_is_used_up_by_it"
+
+[[sabotage]]
+name = "a swipe with nothing open is used up too"
+file = "src/ui/back_key.cpp"
+find = "\t\tif (closed)\n\t\t\tm_swiped ="
+replace = "\t\t\tm_swiped ="
+expect = "a_back_swiped_over_a_menu_is_used_up_by_it"
+
+[[sabotage]]
+name = "the Back after a picked entry is swallowed however late"
+file = "src/ui/back_key.cpp"
+find = "static const int BSSH_SWIPE_MS = 1500;"
+replace = "static const int BSSH_SWIPE_MS = 1500000;"
+expect = "a_back_swiped_over_a_menu_is_used_up_by_it"
+
+[[sabotage]]
+name = "a swipe that never ended claims the next menu"
+file = "src/ui/back_key.cpp"
+find = "\t\t\tm_touching = false;\n"
+replace = ""
+expect = "a_back_swiped_over_a_menu_is_used_up_by_it"
+
+[[sabotage]]
+name = "a swipe said to have ended leaves the page"
+file = "src/ui/back_key.cpp"
+find = "? BSSH_SWIPE_ENDED_MS : BSSH_SWIPE_MS"
+replace = "? 0 : BSSH_SWIPE_MS"
+expect = "a_back_swiped_over_a_menu_is_used_up_by_it"
+
+[[sabotage]]
+name = "a tap beside a menu uses up the Back after it"
+file = "src/ui/back_key.cpp"
+find = "? BSSH_SWIPE_ENDED_MS : BSSH_SWIPE_MS"
+replace = "? BSSH_SWIPE_MS : BSSH_SWIPE_MS"
+expect = "a_back_swiped_over_a_menu_is_used_up_by_it"

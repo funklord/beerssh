@@ -317,6 +317,7 @@ private slots:
 
 	/* Android's Back, one press undoing one thing (sec 6.4). */
 	void back_over_a_menu_closes_the_menu_and_no_more();
+	void a_back_swiped_over_a_menu_is_used_up_by_it();
 	void back_over_a_dialog_declines_it_and_no_more();
 	void a_tap_beside_a_dialog_leaves_the_focus_in_it();
 
