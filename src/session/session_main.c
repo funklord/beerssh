@@ -94,6 +94,32 @@ static const char *login_shell(void) {
 	return shell && *shell ? shell : "/bin/sh";
 }
 
+/*
+ * Where the shell finds the agent a connection forwards (project.md sec 11,
+ * *Agent forwarding*): beside the session's socket, at a name that outlives
+ * the connection. Each connection that attaches points it at its own
+ * SSH_AUTH_SOCK, so the shell started by the first reaches the agent of the
+ * one it has now; sshd's own socket goes with its connection.
+ */
+static void agent_link_of(const char *path, char *link, size_t capacity) {
+	snprintf(link, capacity, "%s.agent", path);
+}
+
+/* Replaced in one step, so the shell never finds it missing midway. One that
+ * forwards nothing takes the last one's away: that agent is not this one's. */
+static void point_agent(const char *path) {
+	char link[PATH_MAX + 100], fresh[PATH_MAX + 110];
+	agent_link_of(path, link, sizeof(link));
+	const char *agent = getenv("SSH_AUTH_SOCK");
+	if (!agent || !*agent) {
+		unlink(link);
+		return;
+	}
+	snprintf(fresh, sizeof(fresh), "%s.new", link);
+	unlink(fresh);
+	if (symlink(agent, fresh) != 0 || rename(fresh, link) != 0) unlink(fresh);
+}
+
 /* Leaves the connection behind and becomes the session. Does not return. */
 static void become_session(const char *path) {
 	if (setsid() < 0) _exit(1);
@@ -116,6 +142,11 @@ static void become_session(const char *path) {
 	const char *shell = login_shell();
 	char *const argv[] = { (char *)shell, (char *)"-l", NULL };
 
+	/* Always, so that a later connection's agent reaches it too. */
+	char link[PATH_MAX + 100];
+	agent_link_of(path, link, sizeof(link));
+	setenv("SSH_AUTH_SOCK", link, 1);
+
 	bssh_session_host_options_t options;
 	options.socket_path = path;
 	options.argv = argv;
@@ -126,6 +157,7 @@ static void become_session(const char *path) {
 	options.linger_ms = LINGER_MS;
 
 	bssh_session_host_run(&options);
+	unlink(link);
 	_exit(0);
 }
 
@@ -200,6 +232,7 @@ static int attach(const char *name) {
 	char path[PATH_MAX + 80];
 	snprintf(path, sizeof(path), "%s/%s", directory, name);
 
+	point_agent(path);
 	int session = connect_to(path);
 	if (session < 0) session = start_and_connect(path);
 	if (session < 0) {

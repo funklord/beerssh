@@ -23,3 +23,17 @@ name = "a moved session forgets that it forwards"
 file = "src/model/session.cpp"
 find = "\tsettings.insert(QStringLiteral(\"forward_agent\"), m_profile.forward_agent);\n"
 expect = "the_agent_is_forwarded_where_its_host_says_so"
+
+[[sabotage]]
+name = "a kept shell keeps the first connection's agent"
+file = "src/session/session_main.c"
+find = "\tsetenv(\"SSH_AUTH_SOCK\", link, 1);\n"
+replace = ""
+expect = "a_kept_shell_reaches_the_agent_after_a_drop"
+
+[[sabotage]]
+name = "nothing points the link at a new connection's agent"
+file = "src/session/session_main.c"
+find = "\tpoint_agent(path);\n"
+replace = ""
+expect = "a_kept_shell_reaches_the_agent_after_a_drop"

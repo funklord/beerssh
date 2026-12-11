@@ -3260,6 +3260,76 @@ void live_ssh_test::the_agent_is_forwarded_where_its_host_says_so() {
 }
 
 /*
+ * A kept shell (sec 5.6) outlives the connection that started it, and with
+ * it the socket sshd made for that connection's agent. beerssh-session
+ * keeps a link the shell is given instead, pointed at each new
+ * connection's: after a drop the same shell still lists the key.
+ */
+void live_ssh_test::a_kept_shell_reaches_the_agent_after_a_drop() {
+	if (!test_port()) QSKIP("no test server; run make check-ssh");
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	if (!QFile::exists(qEnvironmentVariable("BSSH_TEST_SESSION_BIN")))
+		QSKIP("no beerssh-session: run this through make check-ssh");
+	const QString agent = qEnvironmentVariable("BSSH_TEST_SSH_AGENT");
+	if (agent.isEmpty()) QSKIP("no ssh-agent here; make check-ssh starts one where it can");
+
+	const QByteArray before = qgetenv("SSH_AUTH_SOCK");
+	qputenv("SSH_AUTH_SOCK", agent.toLocal8Bit());
+	const auto back = qScopeGuard([&before] {
+		if (before.isNull()) qunsetenv("SSH_AUTH_SOCK");
+		else qputenv("SSH_AUTH_SOCK", before);
+	});
+
+	bssh_profile_t profile;
+	profile.name = QStringLiteral("kept-agent");
+	profile.host = QStringLiteral("127.0.0.1");
+	profile.port = test_port();
+	profile.user = qEnvironmentVariable("USER");
+	profile.identity_file = test_key();
+	profile.resume_choice = bssh_profile_t::RESUME_ALWAYS;
+	profile.forward_agent = true;
+
+	bssh_session session(profile);
+	session.resize(100, 20);
+	connect(&session, &bssh_session::host_key_unknown, &session, [&session] { session.accept_host_key(); });
+	struct hang_up_t {
+		bssh_session &session;
+		~hang_up_t() {
+			session.disconnect_from_host();
+			QTest::qWait(300);
+		}
+	} hang_up{ session };
+
+	const auto type = [&session](const QString &text) {
+		session.emulator()->send_paste(text);
+		session.emulator()->send_char(U'\r', 0);
+	};
+	const auto shows = [&session](const QString &wanted, int ms) {
+		return QTest::qWaitFor([&] { return session.emulator()->screen().to_text().contains(wanted); }, ms);
+	};
+
+	session.connect_to_host();
+	bool first = false;
+	for (int tries = 0; tries < 10 && !first; ++tries) {
+		type(QStringLiteral("ssh-add -l; echo \"be\"\"fore-$?.$$\""));
+		first = shows(QStringLiteral("before-0."), 2000);
+	}
+	QVERIFY2(first, qPrintable(session.emulator()->screen().to_text()));
+	const QRegularExpression pid(QStringLiteral("before-0\\.(\\d+)"));
+	const QString shell = pid.match(session.emulator()->screen().to_text()).captured(1);
+
+	session.reconnect();
+	bool after = false;
+	for (int tries = 0; tries < 10 && !after; ++tries) {
+		type(QStringLiteral("clear; ssh-add -l; echo \"af\"\"ter-$?.$$\""));
+		after = shows(QStringLiteral("after-"), 2000);
+	}
+	const QString screen = session.emulator()->screen().to_text();
+	QVERIFY2(screen.contains(QStringLiteral("after-0.") + shell) && screen.contains(QStringLiteral("bssh-agent-key")),
+	         qPrintable(screen));
+}
+
+/*
  * The same move through a jump host (sec 8.4): two libssh sessions and the
  * pump between them, the tunnel's session to the bastion carrying the
  * target's inside one of its channels, and a socket pair joining the two.

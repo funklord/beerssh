@@ -15258,13 +15258,15 @@ where there is no agent here.
   named there is another agent than the one forwarded here, so it is not
   taken. At connect time libssh does not read `ForwardAgent`, so a host only
   in the config file is not forwarded; import it.
-- **A kept shell (sec 5.6) keeps the `SSH_AUTH_SOCK` of the connection that
-  started it**, which is gone after a drop: the familiar tmux complaint.
-  Not addressed.
+- **A kept shell (sec 5.6) reaches the agent after a drop.** sshd's socket
+  goes with its connection, so beerssh-session starts the shell with
+  `SSH_AUTH_SOCK` at a link beside the session's own socket, and every
+  connection that attaches points the link at its own agent, or removes it
+  when it forwards none. The link goes with the session.
 
 Checked by `make check-ssh` against a real sshd and a throwaway ssh-agent:
 off, the shell has no agent (`ssh-add -l` exits 2); on, it lists the key,
-and again after a move. Sabotage: `tool/sabotage/agent-forward.toml` and
+again after a move, and in a kept shell after a drop. Sabotage: `tool/sabotage/agent-forward.toml` and
 `agent-forward-live.toml`.
 
 **The prompt's height counts the safe area [FIXED 2026-12-10].** With
