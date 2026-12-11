@@ -97,8 +97,8 @@ expect = "a_drop_with_no_room_keeps_an_arrangement_it_cannot_join"
 [[sabotage]]
 name = "a window emptied by a hand-off stays"
 file = "src/ui/main_window.cpp"
-find = "\t\tif (!m_shown.contains(session) || m_shown.size() != 1) return;\n\t\tQTimer::singleShot(0, this, [this] {\n\t\t\tif (!m_shown.isEmpty()) return;\n\t\t\tclose();\n\t\t});"
-replace = "\t\t(void) session;"
+find = "\t\tQTimer::singleShot(BSSH_SWAP_BACK_MS, this, [this] {\n\t\t\tif (!m_shown.isEmpty()) return;\n\t\t\tclose();\n\t\t});"
+replace = ""
 expect = "a_window_whose_last_session_goes_to_another_process_closes"
 
 # A nested splitter left to show itself when polished: built into a
