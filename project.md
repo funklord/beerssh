@@ -565,6 +565,14 @@ its running self to a new activity (`QtActivityBase.onCreate` restarts it), so
 keeping them would mean a second process to hold them. A host with its shell
 kept on the server comes back to it.
 
+**And a second activity is never made -- [FIXED 2026-12-11].** Qt ends the
+program when there is one, and an app that shares a file or opens an `ssh://`
+link in its own task got one, the template's `singleTop` looking no further than
+that task: sharing a file from Files ended every session and lost the file.
+`singleTask` brings the running one forward with what was shared. Seen both ways
+on API 36; the file pickers still answer. `am start --task` is no test of it,
+since it overrides the launch mode.
+
 **Its status-bar mark is a prompt, not an upload's arrow -- [FIXED
 2026-11-11].** Both apps' notifications took the platform's
 `stat_sys_upload_done`, an upload-finished arrow, as the small icon,

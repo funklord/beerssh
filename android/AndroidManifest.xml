@@ -116,6 +116,11 @@
 			wallpaper's colours are; tool/check-config-changes.py holds it
 			to the SDK's.
 
+			launchMode is singleTask, not the template's singleTop: an app
+			that shares a file or opens an ssh:// link within its own task
+			would otherwise get a second activity, and Qt ends the program
+			when there is one, with every session in it (sec 5.1).
+
 			windowSoftInputMode is ours, not the template's: without
 			adjustResize the soft keyboard covers the terminal and the
 			on-screen key row instead of shrinking the grid above it
@@ -124,7 +129,7 @@
 		<activity android:name="org.qtproject.qt.android.bindings.QtActivity"
 		          android:label="BeerSSH"
 		          android:exported="true"
-		          android:launchMode="singleTop"
+		          android:launchMode="singleTask"
 		          android:screenOrientation="unspecified"
 		          android:windowSoftInputMode="adjustResize"
 		          android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density|touchscreen|colorMode|grammaticalGender|fontWeightAdjustment|assetsPaths|resourcesUnused">
