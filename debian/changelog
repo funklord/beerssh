@@ -1,3 +1,11 @@
+beerssh (1.01) unstable; urgency=medium
+
+  * With several terminals in a window, the menu entries that act on one of
+    them are in that terminal, behind the button in its corner.
+  * Android: a swiped Back over a menu closes the menu and no more.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 11 Dec 2026 02:15:21 +0100
+
 beerssh (1.00-001) unstable; urgency=medium
 
   * Versions are MAJOR.NN, with -BBB for a later build of one.
