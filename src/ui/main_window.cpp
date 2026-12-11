@@ -2625,7 +2625,7 @@ void bssh_main_window::apply_keyboard_style() {
 	m_keyboard->set_grips_shown(settings.keyboard_grips());
 
 	const sk_catalog::style_t drawn =
-	        sk_keyboard_style_for(wanted, width(), height());
+	        bssh_keyboard_style_for(wanted, width(), height());
 	m_keyboard->set_style(drawn);
 	m_keyboard->set_bottom_height(
 	        settings.keyboard_height(drawn == sk_catalog::STYLE_FULL));

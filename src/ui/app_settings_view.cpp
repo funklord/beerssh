@@ -1649,7 +1649,7 @@ void bssh_app_settings_view::save_key_remaps() {
 /*
  * The fallback note, kept in step with the choice and with the width.
  *
- * Asks sk_keyboard_style_for() rather than repeating its threshold: a
+ * Asks bssh_keyboard_style_for() rather than repeating its threshold: a
  * second copy of that number would be a second thing to be wrong, and the
  * one that decides what is DRAWN is the one that must be reported.
  */
@@ -1683,6 +1683,8 @@ void bssh_app_settings_view::refresh_keyboard_fallback() {
 		wanted = sk_catalog::STYLE_COMPACT;
 	} else if (chosen == bssh_app_settings::KEYBOARD_BUILT_IN_FULL) {
 		wanted = sk_catalog::STYLE_FULL;
+	} else if (chosen == bssh_app_settings::KEYBOARD_BUILT_IN_SPLIT) {
+		wanted = sk_catalog::STYLE_SPLIT;
 	} else {
 		m_keyboard_fallback->hide();
 		return;
@@ -1695,12 +1697,20 @@ void bssh_app_settings_view::refresh_keyboard_fallback() {
 	 */
 	const QWidget *frame = window();
 	const sk_catalog::style_t drawn =
-	        sk_keyboard_style_for(wanted, frame->width(), frame->height());
+	        bssh_keyboard_style_for(wanted, frame->width(), frame->height());
 	if (drawn == wanted) {
 		m_keyboard_fallback->hide();
 		return;
 	}
 
+	if (wanted == sk_catalog::STYLE_SPLIT) {
+		m_keyboard_fallback->setText(QStringLiteral(
+		        "This screen is too narrow to split the keyboard either side of the "
+		        "terminal, so it is shown whole beneath it. Turn the phone or unfold "
+		        "it and the split returns; the choice is kept either way."));
+		m_keyboard_fallback->show();
+		return;
+	}
 	if (drawn == sk_catalog::STYLE_SPLIT) {
 		m_keyboard_fallback->setText(QStringLiteral(
 		        "This screen is short and wide, so the keyboard is split either "

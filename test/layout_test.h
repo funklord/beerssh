@@ -233,6 +233,7 @@ private slots:
 	void the_split_keyboard_holds_every_key_once();
 	void every_compact_page_starts_with_the_digits();
 	void the_split_keyboard_sits_beside_the_terminal();
+	void a_chosen_split_keyboard_is_whole_where_it_leaves_no_terminal();
 	void dragging_a_bar_resizes_the_keyboard();
 	void a_dragged_keyboard_size_is_kept();
 	void the_status_line_keeps_its_place_and_the_drum_its_corner();

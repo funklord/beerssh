@@ -1,6 +1,8 @@
 #ifndef BSSH_TOUCH_METRICS_H
 #define BSSH_TOUCH_METRICS_H
 
+#include "softkeys/keyboard_layout.h"
+
 class QDialog;
 class QMenu;
 class QWidget;
@@ -114,5 +116,21 @@ void bssh_fit_menu_to_input(QMenu *menu);
  * With a field to type in it gets the forms' keyboard, where that is in use.
  */
 void bssh_fit_dialog_to_input(QDialog *dialog);
+
+/*
+ * The narrowest window a chosen split keyboard is drawn in (project.md sec
+ * 6.2, *The split keyboard*): two halves at their 120dp floor and a terminal
+ * as wide as both. Narrower, the halves left the terminal about seven
+ * columns -- the Fold's cover screen held upright, 2026-12-11.
+ */
+const int BSSH_SPLIT_KEYBOARD_MIN_WIDTH_DP = 480;
+
+/*
+ * The keyboard drawn for `wanted` in a window this size: softkeys' rule
+ * (sk_keyboard_style_for), and a chosen split drawn whole beneath the
+ * terminal where it would not leave the terminal its width. The choice is
+ * kept; turned or unfolded, the split comes back.
+ */
+sk_catalog::style_t bssh_keyboard_style_for(sk_catalog::style_t wanted, int width_dp, int height_dp);
 
 #endif /* BSSH_TOUCH_METRICS_H */

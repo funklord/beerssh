@@ -248,3 +248,9 @@ void bssh_fit_menu_to_input(QMenu *menu) {
 	const bssh_platform *platform = bssh_platform::instance();
 	bssh_apply_touch_menu(menu, platform && platform->is_touch_primary());
 }
+
+sk_catalog::style_t bssh_keyboard_style_for(sk_catalog::style_t wanted, int width_dp, int height_dp) {
+	if (wanted == sk_catalog::STYLE_SPLIT && width_dp < BSSH_SPLIT_KEYBOARD_MIN_WIDTH_DP)
+		wanted = sk_catalog::STYLE_COMPACT;
+	return sk_keyboard_style_for(wanted, width_dp, height_dp);
+}

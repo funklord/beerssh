@@ -153,3 +153,12 @@ find = '''
 replace = '''
 		return false;'''
 expect = "the_status_line_keeps_its_place_and_the_drum_its_corner"
+
+# A chosen split on a narrow upright screen left the terminal seven columns
+# (the Fold's cover screen, 2026-12-11): drawn whole there.
+[[sabotage]]
+name = "a chosen split is drawn on a screen too narrow for it"
+file = "src/ui/touch_metrics.cpp"
+find = "\tif (wanted == sk_catalog::STYLE_SPLIT && width_dp < BSSH_SPLIT_KEYBOARD_MIN_WIDTH_DP)\n\t\twanted = sk_catalog::STYLE_COMPACT;\n"
+replace = ""
+expect = "a_chosen_split_keyboard_is_whole_where_it_leaves_no_terminal"

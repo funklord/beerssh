@@ -3392,7 +3392,13 @@ up, a strip of modifiers has nothing to modify.
   compact or full turns split when the window is wider than tall and under
   `SK_SPLIT_KEYBOARD_MAX_HEIGHT_DP` (600, §8.1's MEDIUM boundary again),
   and back when rotated; "BeerSSH's own, split" asks for it everywhere. The
-  stored choice is never rewritten.
+  stored choice is never rewritten. **Everywhere it fits [DECIDED
+  2026-12-11]:** under `BSSH_SPLIT_KEYBOARD_MIN_WIDTH_DP` (480, two halves at
+  their 120dp floor and a terminal as wide as both) a chosen split is drawn
+  whole beneath the terminal. On the Fold's cover screen held upright, about
+  320dp, its halves had left the terminal seven columns; turned or unfolded
+  it is split again, and the settings page says why. Decided from the aims,
+  a usable terminal being the point of the keyboard.
   *One keyboard, cut at draw time.* `STYLE_SPLIT` reads the **compact
   groups** and `lay_out_split` puts each key in the half its middle falls in
   (`in_left_half`), keeping the rows' stagger. So the language layout, the

@@ -18542,3 +18542,56 @@ void layout_test::a_pane_dropped_on_another_windows_pane_trades_places() {
 	}
 	QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(QLatin1Char('\n'))));
 }
+
+/*
+ * "BeerSSH's own, split" asks for the split everywhere (sec 6.2), but on the
+ * Fold's cover screen held upright, about 320dp wide, its halves left the
+ * terminal seven columns (2026-12-11). There the keyboard is drawn whole
+ * beneath the terminal; turned, or unfolded, the split is back, and the
+ * choice and its width are never rewritten.
+ */
+void layout_test::a_chosen_split_keyboard_is_whole_where_it_leaves_no_terminal() {
+	const forced_touch_t touch(1);
+	const forced_screen_t held(QSize(320, 700));
+
+	bssh_app_settings settings;
+	const bssh_app_settings::keyboard_t before = settings.keyboard();
+	const int width_before = settings.keyboard_split_width();
+	settings.set_keyboard(bssh_app_settings::KEYBOARD_BUILT_IN_SPLIT);
+	settings.set_keyboard_split_width(149);
+	const auto restore = qScopeGuard([&] {
+		bssh_app_settings back;
+		back.set_keyboard(before);
+		back.set_keyboard_split_width(width_before);
+	});
+
+	bssh_main_window window;
+	window.resize(320, 700);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	bssh_session_registry *registry = window.registry();
+	QVERIFY(registry);
+	const registry_left_as_found_t tidy(registry);
+	window.adopt_session(registry->create(named(QStringLiteral("one"))));
+	QCoreApplication::processEvents();
+
+	sk_keyboard *keyboard = window.findChild<sk_keyboard *>(QStringLiteral("terminal-keyboard"));
+	bssh_pane_container *panes = window.panes();
+	QVERIFY(keyboard && panes);
+	QCOMPARE(keyboard->style(), sk_catalog::STYLE_COMPACT);
+	QVERIFY2(panes->width() > window.width() * 3 / 4,
+	         qPrintable(QStringLiteral("the terminal is %1 of %2 wide").arg(panes->width()).arg(window.width())));
+
+	/* Turned: a short wide screen, split. */
+	window.resize(860, 320);
+	QTRY_COMPARE(keyboard->style(), sk_catalog::STYLE_SPLIT);
+
+	/* Unfolded and upright: wide enough for both halves and a terminal. */
+	window.resize(673, 800);
+	QTRY_COMPARE(keyboard->style(), sk_catalog::STYLE_SPLIT);
+
+	window.resize(320, 700);
+	QTRY_COMPARE(keyboard->style(), sk_catalog::STYLE_COMPACT);
+	QCOMPARE(bssh_app_settings().keyboard(), bssh_app_settings::KEYBOARD_BUILT_IN_SPLIT);
+	QCOMPARE(bssh_app_settings().keyboard_split_width(), 149);
+}
