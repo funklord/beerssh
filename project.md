@@ -4760,6 +4760,24 @@ seven on the emulator. **Repeat a gesture before believing it**: each of
 these passed a first run. 30 of 30 over the host list's menu and 16 of 16
 over the terminal's, at two speeds. First found by bbq-predictor.
 
+**Back while a menu opens froze the app for good [FIXED 2026-12-11].**
+Qt answers Back on Android's thread by waiting for its own, and its own may
+be waiting for Android's at that moment, for the surface of a menu or
+drop-down it has just opened. On an API 36 emulator on a busy machine, the
+host list's menu tapped and Back 0.1 s later froze it on the first try:
+Android's main thread in `QtInputDelegate.onKeyDown`, through
+`handleKeyEvent<SynchronousDelivery>`, in `flushWindowSystemEvents` (from
+the ANR trace). Found by bbq-predictor first, whose cure this follows.
+`BsshBackKey.java` wraps the window's callback, answers Back there, and
+calls `bssh_back_key`'s native side, which queues it for Qt's thread. There
+it is delivered as Qt did, but where waiting is safe: the touches before it
+first, then Android's keyboard put away if it is up, else press and release,
+and the app sent to the background if neither was taken. After it: no
+freeze in 20 tries over the menu and 12 over the add-host form's Folder box
+(Back 0 to 0.5 s after the tap). Back still closes the menu alone, puts the
+form's keyboard away, leaves the page, and leaves the app from the host
+list with its process kept.
+
 **The first quick tap on a drop-down opens it [FIXED 2026-12-10].** It did
 nothing, once for every box in the app, and the second tap worked. Qt opens
 the list on the press and then ignores releases for a moment, but starts

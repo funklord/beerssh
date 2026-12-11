@@ -189,6 +189,7 @@ int main(int argc, char *argv[]) {
 	QApplication app(qt_argc, qt_argv);
 #ifdef Q_OS_ANDROID
 	app.installEventFilter(new bssh_back_key(&app));
+	if (!bssh_back_key::take_from_android()) qWarning("beerssh: Back is left to Qt, and can freeze the app");
 #endif
 
 	QCoreApplication::setOrganizationDomain(QStringLiteral("vibes.se"));

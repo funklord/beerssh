@@ -6,6 +6,15 @@
 #include <QWidget>
 #include <QWindow>
 
+#ifdef Q_OS_ANDROID
+#include <QGuiApplication>
+#include <QInputMethod>
+#include <QJniEnvironment>
+#include <QJniObject>
+
+#include <qpa/qwindowsysteminterface.h>
+#endif
+
 bssh_back_key::bssh_back_key(QObject *parent) : QObject(parent) {
 	connect(qApp, &QGuiApplication::focusWindowChanged, this, &bssh_back_key::keep_focus);
 }
@@ -100,3 +109,54 @@ bool bssh_back_key::eventFilter(QObject *watched, QEvent *event) {
 	if (m_spent) event->accept();
 	return m_spent;
 }
+
+#ifdef Q_OS_ANDROID
+
+/*
+ * On Qt's thread, the Back Android has already been answered for. What Qt
+ * did on Android's thread, done here instead, where waiting is safe: the
+ * keyboard put away if it is up, else the press and the release delivered,
+ * and the app sent away when nothing took either.
+ */
+static void deliver_back() {
+	/* The touches before it first, in the order Android sent them: a swipe's
+	 * finger has to be seen to have closed a menu before its Back comes. */
+	QWindowSystemInterface::flushWindowSystemEvents();
+
+	QInputMethod *keyboard = QGuiApplication::inputMethod();
+	if (keyboard && keyboard->isVisible()) {
+		keyboard->hide();
+		return;
+	}
+
+	bool taken = false;
+	for (const QEvent::Type type : { QEvent::KeyPress, QEvent::KeyRelease }) {
+		taken = QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::SynchronousDelivery>(
+		                nullptr, type, Qt::Key_Back, Qt::NoModifier)
+		        || taken;
+	}
+	if (taken) return;
+	QNativeInterface::QAndroidApplication::runOnAndroidMainThread([] {
+		QJniObject(QNativeInterface::QAndroidApplication::context())
+		        .callMethod<jboolean>("moveTaskToBack", "(Z)Z", jboolean(true));
+	});
+}
+
+/* On Android's thread, which must not wait for Qt's. */
+static void back_pressed(JNIEnv *, jclass) {
+	QMetaObject::invokeMethod(qApp, deliver_back, Qt::QueuedConnection);
+}
+
+bool bssh_back_key::take_from_android() {
+	const char *const class_name = "se/vibes/beerssh/BsshBackKey";
+	const JNINativeMethod methods[] = {
+		{ "nativePressed", "()V", reinterpret_cast<void *>(back_pressed) },
+	};
+	QJniEnvironment env;
+	if (!env.registerNativeMethods(class_name, methods, 1)) return false;
+	QJniObject::callStaticMethod<void>(class_name, "take", "(Landroid/content/Context;)V",
+	                                   QNativeInterface::QAndroidApplication::context().object());
+	return !env.checkAndClearExceptions();
+}
+
+#endif

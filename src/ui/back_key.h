@@ -39,6 +39,16 @@ class bssh_back_key : public QObject {
 public:
 	explicit bssh_back_key(QObject *parent = nullptr);
 
+#ifdef Q_OS_ANDROID
+	/*
+	 * Has Android give Back to BsshBackKey.java and not to Qt, which keeps
+	 * Android's thread waiting for the answer and froze the app with a
+	 * menu opening (project.md sec 6.4, *Back while a menu opens*). False
+	 * where it could not, and Qt has Back as before.
+	 */
+	static bool take_from_android();
+#endif
+
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
 
