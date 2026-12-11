@@ -1,6 +1,5 @@
 #include "handoff_test.h"
 
-#include <cstdlib>
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
@@ -1606,11 +1605,17 @@ int bssh_handoff_swap_mode() {
 	QCoreApplication::processEvents();
 	said("window closed");
 	QObject::disconnect(&point, nullptr, nullptr, nullptr);
-	std::atexit([] {
-		printf("exited\n");
-		fflush(stdout);
-	});
-	return arrived ? 0 : 1;
+
+	/*
+	 * Ended here, without the static teardown after main(). On Ubuntu
+	 * 24.04's Qt 6.4 (the CI runner, 2026-12-11) this program got as far as
+	 * its atexit handlers -- every step above said, "exited" printed from
+	 * one -- and then did not end within 30 s; with Qt 6.8 it ends at once.
+	 * What waits in that teardown is not established: project.md sec 16,
+	 * *A test program that took a terminal does not end on Qt 6.4*.
+	 */
+	said("exiting");
+	_exit(arrived ? 0 : 1);
 }
 
 /*
@@ -1641,8 +1646,15 @@ void handoff_test::a_swap_with_another_program_trades_places() {
 	                 &bssh_session_registry::give_away);
 	QVERIFY(point.listen());
 
+	/* Lent, since it ends without its own teardown, and removed from here. */
+	QTemporaryDir lent;
+	QVERIFY(lent.isValid());
+	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+	environment.insert(QStringLiteral("BSSH_TEST_LENT_HOME"), lent.path());
+
 	QProcess other;
 	other.setProcessChannelMode(QProcess::SeparateChannels);
+	other.setProcessEnvironment(environment);
 	other.start(QCoreApplication::applicationFilePath(), { QStringLiteral("--handoff-swap") });
 	QVERIFY(other.waitForStarted(10000));
 	const auto stop = qScopeGuard([&other] {
