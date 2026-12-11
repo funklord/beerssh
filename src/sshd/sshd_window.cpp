@@ -1,5 +1,6 @@
 #include "sshd/sshd_window.h"
 
+#include <QCoreApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QMessageBox>
@@ -243,6 +244,10 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	m_log->setMaximumBlockCount(200);
 	m_log->setMinimumHeight(fontMetrics().lineSpacing() * 5);
 	layout->addWidget(m_log);
+
+	/* Which one this is, where there is no --version to ask. */
+	layout->addWidget(wrapped_label(tr("beersshd %1\nCopyright (C) 2026 Nabeel Sowan <nabeel@vibes.se>")
+	                                        .arg(QCoreApplication::applicationVersion())));
 
 	auto *scroll = new QScrollArea;
 	scroll->setWidget(content);

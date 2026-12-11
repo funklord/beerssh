@@ -27,6 +27,7 @@ namespace {
 void name_the_application() {
 	QCoreApplication::setOrganizationName(QStringLiteral("vibes.se"));
 	QCoreApplication::setApplicationName(QStringLiteral("beersshd"));
+	QCoreApplication::setApplicationVersion(QStringLiteral(BSSH_VERSION_STRING));
 }
 
 bool serve_mode(int argc, char *argv[]) {
