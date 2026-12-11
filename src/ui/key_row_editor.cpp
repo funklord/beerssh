@@ -2,6 +2,7 @@
 
 #include "softkeys/key_row_layout.h"
 #include "term/emulator.h"
+#include "ui/touch_metrics.h"
 
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -112,6 +113,7 @@ bssh_key_row_editor::bssh_key_row_editor(const QString &spec, QWidget *parent)
 
 	connect(m_spec, &QLineEdit::textChanged, this, &bssh_key_row_editor::refresh);
 	refresh();
+	bssh_fit_dialog_to_input(this);
 }
 
 QString bssh_key_row_editor::spec() const {

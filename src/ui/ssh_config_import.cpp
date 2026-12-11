@@ -15,6 +15,7 @@
 
 #include "model/profile_store.h"
 #include "platform/platform.h"
+#include "ui/touch_metrics.h"
 
 namespace {
 
@@ -88,17 +89,8 @@ bssh_ssh_config_import::bssh_ssh_config_import(bssh_profile_store *store, QWidge
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	layout->addWidget(buttons);
 
-	/*
-	 * Roomier rows on touch, for the same reason the host list has them
-	 * (sec 8.5): a checkbox is the smallest thing here and the one that
-	 * has to be hit accurately.
-	 */
-	const bssh_platform *platform = bssh_platform::instance();
-	if (platform && platform->is_touch_primary()) {
-		m_list->setStyleSheet(QStringLiteral("QListWidget::item { min-height: 48px; }"));
-	}
-
 	resize(520, 420);
+	bssh_fit_dialog_to_input(this);
 }
 
 /* The first few: a file can include a hundred. */

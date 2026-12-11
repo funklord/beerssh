@@ -2,6 +2,7 @@
 
 #include "platform/platform.h"
 
+#include <QDialog>
 #include <QFont>
 #include <QMenu>
 
@@ -179,6 +180,13 @@ void bssh_apply_touch_heights(QWidget *root, bool touch) {
 
 		if (!nested) control->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 	}
+}
+
+void bssh_fit_dialog_to_input(QDialog *dialog) {
+	const bssh_platform *platform = bssh_platform::instance();
+	if (!dialog || !platform || !platform->is_touch_primary()) return;
+	bssh_apply_touch_heights(dialog, true);
+	dialog->setWindowState(dialog->windowState() | Qt::WindowMaximized);
 }
 
 void bssh_fit_menu_to_input(QMenu *menu) {

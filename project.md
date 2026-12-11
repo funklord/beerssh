@@ -2811,6 +2811,15 @@ quirks on Android.
   decorative.
 
 ### 6.2 On-screen keyboard strategy (touch platforms)
+
+**A dialog on a phone is the whole screen -- [FIXED 2026-12-11].** The import of
+an SSH config was wider than the phone with its Import button past the edge, so
+it could not be finished on one; the custom colours and the custom key row had
+the same shape. Each took the size it asks for, as on a desktop, and none was in
+`every_touch_surface_fits_a_phone`. `bssh_fit_dialog_to_input()` ends their
+constructors now and the test holds all four. The sixteen colours are a row each
+there, for want of width. Seen on API 36, an import done.
+
 Android soft keyboards don't expose Ctrl/Esc/etc. **Two answers ship, and a
 device-level setting chooses between them** (`input/keyboard`, §10.6); the
 second was an open question in this section for a long time and is settled

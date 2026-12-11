@@ -1,0 +1,8 @@
+# Sabotages for sec 6.2's dialogs on a phone.
+
+[[sabotage]]
+name = "a dialog on a phone takes the size it asks for"
+file = "src/ui/touch_metrics.cpp"
+find = "\tdialog->setWindowState(dialog->windowState() | Qt::WindowMaximized);\n"
+replace = ""
+expect = "every_touch_surface_fits_a_phone"

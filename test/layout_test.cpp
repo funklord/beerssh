@@ -85,6 +85,7 @@
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include "ui/colour_editor.h"
+#include "ui/key_row_editor.h"
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
@@ -2469,6 +2470,15 @@ void check_fits(const QString &name, QWidget *widget, bool sideways = false)
 	          "this surface").arg(name)));
 }
 
+/* A dialog takes the whole of whatever screen there is. The test's is wider
+ * than a phone, so it is measured at a phone's size after that is seen. */
+void check_dialog_fits(const QString &name, QDialog *dialog)
+{
+	QVERIFY2(dialog->isMaximized(), qPrintable(name));
+	dialog->setWindowState(Qt::WindowNoState);
+	check_fits(name, dialog);
+}
+
 } /* namespace */
 
 void layout_test::every_touch_surface_fits_a_phone()
@@ -2533,7 +2543,27 @@ void layout_test::every_touch_surface_fits_a_phone()
 		 */
 		const QString nothing_off;
 		bssh_term_features_editor features(nothing_off);
-		check_fits(QStringLiteral("terminal features"), &features);
+		check_dialog_fits(QStringLiteral("terminal features"), &features);
+	}
+	{
+		/*
+		 * The dialogs that were not here. An import was wider than the
+		 * phone, its Import button past the edge, so nothing could be
+		 * imported. And the whole screen each: check_fits gives a widget
+		 * its size, which the phone does not.
+		 */
+		bssh_ssh_config_import import(&store);
+		import.set_hosts(bssh_ssh_config::parse(QStringLiteral(
+		        "Host build\n  HostName build.internal.example.com\n  User nabbe.testing\n")));
+		check_dialog_fits(QStringLiteral("SSH config import"), &import);
+
+		const bssh_colour_scheme_t scheme;
+		bssh_colour_editor colours(scheme, {});
+		check_dialog_fits(QStringLiteral("custom colours"), &colours);
+
+		const QString no_row;
+		bssh_key_row_editor row(no_row);
+		check_dialog_fits(QStringLiteral("custom key row"), &row);
 	}
 	{
 		bssh_app_settings_view settings;

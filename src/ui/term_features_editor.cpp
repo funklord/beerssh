@@ -132,8 +132,7 @@ bssh_term_features_editor::bssh_term_features_editor(const QString &spec,
 	 * says why a page that grows a control must not also have to
 	 * remember a second place.
 	 */
-	const bssh_platform *platform = bssh_platform::instance();
-	bssh_apply_touch_heights(this, platform && platform->is_touch_primary());
+	bssh_fit_dialog_to_input(this);
 }
 
 QString bssh_term_features_editor::spec() const {

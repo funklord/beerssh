@@ -8,8 +8,11 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QToolButton>
+#include <QScrollArea>
+#include <QScroller>
 #include <QVBoxLayout>
 
+#include "platform/platform.h"
 #include "ui/touch_metrics.h"
 #include "ui/wrapped_note.h"
 
@@ -37,15 +40,34 @@ bssh_colour_editor::bssh_colour_editor(const bssh_colour_scheme_t &scheme,
       m_chosen(chosen) {
 	setWindowTitle(QStringLiteral("Custom colours"));
 
-	QVBoxLayout *outer = new QVBoxLayout(this);
+	/*
+	 * A row for each colour on a phone, which has not the width for eight
+	 * beside each other, and those scroll, with the buttons held below.
+	 */
+	const bssh_platform *platform = bssh_platform::instance();
+	const bool touch = platform && platform->is_touch_primary();
+	QVBoxLayout *whole = new QVBoxLayout(this);
+	QVBoxLayout *outer = whole;
+	if (touch) {
+		QWidget *content = new QWidget;
+		outer = new QVBoxLayout(content);
+		QScrollArea *scroll = new QScrollArea(this);
+		scroll->setWidget(content);
+		scroll->setWidgetResizable(true);
+		scroll->setFrameShape(QFrame::NoFrame);
+		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		QScroller::grabGesture(scroll->viewport(), QScroller::LeftMouseButtonGesture);
+		whole->addWidget(scroll, 1);
+	}
 
 	QLabel *heading = new QLabel(QStringLiteral("<b>The sixteen</b>"), this);
 	outer->addWidget(heading);
 
 	QLabel *note = bssh_wrapped_note(
-	        QStringLiteral("Normal on the top row, bright below. Programs choose from "
-	                        "these by number, so changing one changes what every "
-	                        "program on every host means by that colour."),
+	        (touch ? QString() : QStringLiteral("Normal on the top row, bright below. "))
+	                + QStringLiteral("Programs choose from these by number, so changing one "
+	                                 "changes what every program on every host means by "
+	                                 "that colour."),
 	        this);
 	outer->addWidget(note);
 
@@ -57,26 +79,30 @@ bssh_colour_editor::bssh_colour_editor(const bssh_colour_scheme_t &scheme,
 	 * and bright are rows rather than two separate blocks because they
 	 * are pairs -- bright red belongs beside red, not eight squares away.
 	 */
+	const auto place = [grid, touch](QWidget *widget, int row, int col) {
+		if (touch) grid->addWidget(widget, col, row);
+		else grid->addWidget(widget, row, col);
+	};
 	for (int col = 0; col < 8; ++col) {
 		QLabel *name = new QLabel(QString::fromLatin1(BSSH_ANSI_NAMES[col]), this);
-		name->setAlignment(Qt::AlignHCenter);
-		grid->addWidget(name, 0, col + 1);
+		if (!touch) name->setAlignment(Qt::AlignHCenter);
+		place(name, 0, col + 1);
 	}
 
 	QLabel *normal_row = new QLabel(QStringLiteral("Normal"), this);
-	grid->addWidget(normal_row, 1, 0);
+	place(normal_row, 1, 0);
 
 	QLabel *bright_row = new QLabel(QStringLiteral("Bright"), this);
-	grid->addWidget(bright_row, 2, 0);
+	place(bright_row, 2, 0);
 
 	for (int i = 0; i < 8; ++i) {
 		const QString normal_name = QString::fromLatin1(BSSH_ANSI_NAMES[i]);
-		grid->addWidget(add_swatch(i, &m_scheme.ansi[i], QString(),
-		                            QStringLiteral("Normal %1").arg(normal_name.toLower())),
-		                 1, i + 1);
-		grid->addWidget(add_swatch(i + 8, &m_scheme.ansi[i + 8], QString(),
-		                            QStringLiteral("Bright %1").arg(normal_name.toLower())),
-		                 2, i + 1);
+		place(add_swatch(i, &m_scheme.ansi[i], QString(),
+		                 QStringLiteral("Normal %1").arg(normal_name.toLower())),
+		      1, i + 1);
+		place(add_swatch(i + 8, &m_scheme.ansi[i + 8], QString(),
+		                 QStringLiteral("Bright %1").arg(normal_name.toLower())),
+		      2, i + 1);
 	}
 
 	outer->addLayout(grid);
@@ -140,9 +166,9 @@ bssh_colour_editor::bssh_colour_editor(const bssh_colour_scheme_t &scheme,
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 	connect(reset, &QPushButton::clicked, this, &bssh_colour_editor::reset_to_classic);
 
-	outer->addWidget(buttons);
+	whole->addWidget(buttons);
 
-	bssh_apply_touch_heights(this, false);
+	bssh_fit_dialog_to_input(this);
 }
 
 QToolButton *bssh_colour_editor::add_swatch(int slot, QRgb *target, const QString &label,
