@@ -1,3 +1,22 @@
+beerssh (1.02) unstable; urgency=medium
+
+  * Older switches and routers are reached where their host is told to allow
+    old algorithms, and an imported SSH config can say so.
+  * ~/.ssh/config is read when connecting and what it set is shown in
+    Connection Details; what was typed or saved still comes first.
+  * A host can forward your SSH agent, as ssh -A does; off unless asked.
+  * A host's addresses are tried side by side, a host with no user asks
+    for one, and hosts are found by typing on both lists.
+  * A shell is told of the colours and the locale.
+  * A terminal dropped on another BeerSSH program's terminal trades places
+    with it, as within one program.
+  * Android: sessions survive a new wallpaper, a scale change and a
+    monitor, a shared file goes to the running BeerSSH, dialogs take the
+    whole screen with a keyboard for their fields, and Back while a menu
+    opens no longer freezes the app.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Fri, 11 Dec 2026 16:25:52 +0100
+
 beerssh (1.01) unstable; urgency=medium
 
   * With several terminals in a window, the menu entries that act on one of
