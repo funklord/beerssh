@@ -20775,17 +20775,18 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   holder: yes -- and BUILT, per host, off, on the desktop**
   (sec 11, *Agent forwarding*). On a phone it needs an agent of our own over
   BeerSSH's keys, which is not built.
-- **A test program that took a terminal does not end on Qt 6.4 [OPEN,
+- **A test program that took a terminal ends slowly on Qt 6.4 [OPEN,
   2026-12-11].** `handoff_test`'s other program of a swap takes a terminal
-  from the test, closes its sessions, deletes them, closes its window and
-  runs its atexit handlers, and then, on the Ubuntu 24.04 CI runner, does
-  not end within 30 s; here, with Qt 6.8, it ends at once. It now ends with
-  `_exit`, so the test checks the swap and not the teardown. What waits
-  after atexit (a static's destructor, by elimination) is not known, nor
-  whether the real program, quitting on Qt 6.4 after taking a terminal
-  from another one, waits the same way. Next step: `make check-ci` on hull
-  with the `_exit` taken out and a stack of the stuck program (`gdb -p`,
-  `thread apply all bt`, with a timeout round it).
+  from the test, says the swap is done, and then closes its sessions,
+  deletes them, closes its window and exits. On the Ubuntu 24.04 CI runner
+  it had not ended 30 s after starting that: once it had reached its atexit
+  handlers, once only "window closed" -- slow, then, and at no one step.
+  Here, with Qt 6.8, it ends at once. The test now takes the program's word
+  for the swap and ends it, so its ending is no part of the check; each
+  step it says carries its time. Not known: where the time goes, and
+  whether the real program is as slow to quit on Qt 6.4 after taking a
+  terminal from another. Next step: those times from a CI run, then
+  `make check-ci` on hull for a closer look.
 - **What is left of the Fold run (2026-11-06).** Seen there: beersshd's
   `types=0x10`, serving past a 60 s limit, One UI's battery dialog, and
   BeerSSH's background reconnect (§5.3, which found the worst fault of the
