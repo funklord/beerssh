@@ -1,6 +1,7 @@
 #include "ui/touch_metrics.h"
 #include "ui/pane_container.h"
 
+#include <QApplication>
 #include <QMetaType>
 #include <QMimeData>
 #include <QEvent>
@@ -882,6 +883,15 @@ void bssh_pane_container::rebuild() {
 	const QList<bssh_session *> panes = m_layout->visible_panes();
 
 	/*
+	 * Whether a terminal here has the keyboard, to be given back when the
+	 * views are new ones: a phone unfolded while somebody typed on a
+	 * keyboard of its own left them typing at nothing. Asked of the window,
+	 * which knows while it is not the active one.
+	 */
+	const auto *typed_in = qobject_cast<bssh_terminal_view *>(window()->focusWidget());
+	const bool has_keyboard = typed_in && m_views.contains(typed_in);
+
+	/*
 	 * The arrangement decides which way the splitter runs (sec 8.7):
 	 * a column stacks its panes and drags a horizontal divider up and
 	 * down, tiled keeps sec 8.4's side-by-side. Set before the new views
@@ -927,6 +937,14 @@ void bssh_pane_container::rebuild() {
 		m_outer->insertWidget(0, m_scroll, 1);
 		m_scroll->show();
 	} else if (!column && m_scroll->widget() == m_splitter) {
+		/*
+		 * The keyboard put down first. Taken out, the panes are hidden, and
+		 * hiding the one with the focus sends Qt to find the next through a
+		 * scroll area that has already let go of its widget: it crashed,
+		 * with every session, when a phone's column met a monitor.
+		 */
+		if (QWidget *typing = window()->focusWidget())
+			if (m_splitter->isAncestorOf(typing)) typing->clearFocus();
 		m_scroll->takeWidget();
 		m_outer->removeWidget(m_scroll);
 		m_scroll->hide();
@@ -1023,6 +1041,7 @@ void bssh_pane_container::rebuild() {
 	if (!column) m_splitter->setMinimumSize(least_pane().expandedTo(QSize(1, 1)));
 	else m_splitter->setMinimumWidth(0);
 
+	if (has_keyboard && focused_view()) focused_view()->setFocus();
 	apply_focus_styling();
 	apply_column_visible();
 	emit panes_rebuilt();

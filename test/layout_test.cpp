@@ -18357,3 +18357,53 @@ void layout_test::several_terminals_each_have_their_own_menu_entries() {
 	QTRY_COMPARE(words(bar->actions()), whole);
 	QTRY_VERIFY(!has_button(left));
 }
+
+/*
+ * A phone unfolded, or taken to a monitor, with two terminals in its column
+ * and one of them typed in. Taking the column out of its scroll area sent
+ * Qt looking for the next focus in an area that had none, and it crashed.
+ * This Qt gets away with the null pointer, so what is asked here is that
+ * nobody is sent looking: the keyboard does not pass through another field.
+ */
+void layout_test::a_column_becomes_tiles_under_the_keyboard_focus() {
+	const bssh_factory_reset_t factory_reset;
+	bssh_ssh_session::set_factory([](QObject *parent) -> bssh_ssh_session * {
+		return new bssh_fake_ssh_session(parent);
+	});
+	bssh_session_registry registry;
+	bssh_layout_manager layout;
+	QWidget window;
+	QVBoxLayout *box = new QVBoxLayout(&window);
+	bssh_pane_container *panes = new bssh_pane_container(&layout, &window);
+	box->addWidget(panes);
+	QLineEdit *elsewhere = new QLineEdit(&window);
+	box->addWidget(elsewhere);
+	bool strayed = false;
+	connect(qApp, &QApplication::focusChanged, &window, [&](QWidget *, QWidget *now) { strayed = strayed || now == elsewhere; });
+	window.resize(800, 900);
+	window.show();
+	window.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&window));
+
+	layout.set_arrangement(bssh_layout_manager::COLUMN);
+	bssh_session *first = registry.create(named(QStringLiteral("first")));
+	bssh_session *second = registry.create(named(QStringLiteral("second")));
+	layout.set_width(800);
+	layout.set_intent({ first, second });
+	panes->rebuild();
+	QTRY_COMPARE(panes->pane_count(), 2);
+
+	for (bssh_session *typed_in : { second, first }) {
+		panes->focus_session(typed_in);
+		QTRY_VERIFY(panes->view_for(typed_in)->hasFocus());
+		strayed = false;
+		layout.set_arrangement(bssh_layout_manager::TILED);
+		panes->rebuild();
+		QVERIFY2(!strayed, "what was typed would have gone to another field");
+		QCOMPARE(panes->pane_count(), 2);
+		QTRY_VERIFY2(panes->view_for(typed_in)->hasFocus(), "the terminal typed in lost the keyboard");
+		layout.set_arrangement(bssh_layout_manager::COLUMN);
+		panes->rebuild();
+		QTRY_VERIFY(panes->view_for(typed_in)->hasFocus());
+	}
+}

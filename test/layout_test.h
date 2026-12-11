@@ -93,6 +93,7 @@ private slots:
 	void equal_shares_are_within_a_cell_of_each_other();
 	void hidden_bars_are_reached_from_the_corner();
 	void several_terminals_each_have_their_own_menu_entries();
+	void a_column_becomes_tiles_under_the_keyboard_focus();
 	void the_drum_steps_with_the_wheel_and_a_drag_and_wraps();
 
 	/*
