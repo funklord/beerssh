@@ -466,7 +466,18 @@ QWidget *bssh_session_dialog::build_session_page() {
 	/* By name: findChild order is not a contract, and this widget holds
 	 * more than one list. */
 	m_sessions->setObjectName(QStringLiteral("session_list"));
-	list_row->addWidget(m_sessions, 1);
+
+	/* Over the list it narrows, and only over a long one (sec 10.5). */
+	m_find = new QLineEdit(saved);
+	m_find->setObjectName(QStringLiteral("host_find"));
+	m_find->setPlaceholderText(QStringLiteral("Find a host"));
+	m_find->setAccessibleName(QStringLiteral("Find a host"));
+	m_find->setClearButtonEnabled(true);
+	connect(m_find, &QLineEdit::textChanged, this, &bssh_session_dialog::reload_sessions);
+	QVBoxLayout *found = new QVBoxLayout();
+	found->addWidget(m_find);
+	found->addWidget(m_sessions, 1);
+	list_row->addLayout(found, 1);
 
 	QVBoxLayout *buttons = new QVBoxLayout();
 	QPushButton *load = new QPushButton(QStringLiteral("Load"), saved);
@@ -610,8 +621,19 @@ void bssh_session_dialog::reload_sessions() {
 	 * another. A folder heading carries no host id, so Load and Delete on
 	 * it do nothing; a click opens or shuts it.
 	 */
-	for (const bssh_folder_group_t &group : bssh_group_by_folder(m_store->profiles())) {
-		const bool shut = !group.folder.isEmpty() && m_collapsed.contains(group.folder);
+	const QList<bssh_profile_t> all = m_store->profiles();
+	if (all.size() < BSSH_HOSTS_WORTH_FINDING && !m_find->text().isEmpty()) {
+		const QSignalBlocker quiet(m_find);
+		m_find->clear();
+	}
+	m_find->setVisible(all.size() >= BSSH_HOSTS_WORTH_FINDING);
+	const QString wanted = m_find->text().simplified();
+	QList<bssh_profile_t> profiles;
+	for (const bssh_profile_t &profile : all)
+		if (wanted.isEmpty() || bssh_host_matches(profile, wanted)) profiles.append(profile);
+
+	for (const bssh_folder_group_t &group : bssh_group_by_folder(profiles)) {
+		const bool shut = wanted.isEmpty() && !group.folder.isEmpty() && m_collapsed.contains(group.folder);
 		if (!group.folder.isEmpty()) {
 			QListWidgetItem *heading = new QListWidgetItem(
 			        (shut ? QStringLiteral("\u25b8 ") : QStringLiteral("\u25be "))

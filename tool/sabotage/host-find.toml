@@ -1,0 +1,22 @@
+# Sabotages for sec 10.5's finding a host by typing, on both lists.
+
+[[sabotage]]
+name = "only a host with the words side by side is found"
+file = "src/model/profile_store.cpp"
+find = "\tfor (const QString &word : text.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts))\n"
+replace = "\tfor (const QString &word : { text.simplified() })\n"
+expect = "a_host_is_found_by_typing"
+
+[[sabotage]]
+name = "Enter opens whichever comes first"
+file = "src/ui/host_list.cpp"
+find = "\tif (left.size() != 1) return;\n"
+replace = "\tif (left.isEmpty()) return;\n"
+expect = "a_host_is_found_by_typing"
+
+[[sabotage]]
+name = "a short list loses a row to it"
+file = "src/ui/host_list.cpp"
+find = "\tm_find->setVisible(all.size() >= BSSH_HOSTS_WORTH_FINDING);\n"
+replace = "\tm_find->setVisible(true);\n"
+expect = "a_host_is_found_by_typing"

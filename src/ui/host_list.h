@@ -11,6 +11,7 @@
 
 #include "model/profile.h"
 
+class QLineEdit;
 class QListWidget;
 class QPushButton;
 class QEvent;
@@ -54,6 +55,10 @@ public:
 	 */
 	void set_open_sessions(const QList<bssh_session *> &sessions);
 
+	/* Empties the search; whether there was one. Back does it before it
+	 * leaves the app. */
+	bool clear_search();
+
 protected:
 	void resizeEvent(QResizeEvent *event) override;
 	void changeEvent(QEvent *event) override;
@@ -84,6 +89,7 @@ signals:
 
 private slots:
 	void on_row_activated();
+	void on_find_entered();
 	void on_row_menu(const QPoint &where);
 
 private:
@@ -92,6 +98,7 @@ private:
 
 	bssh_profile_store *m_store;
 	QListWidget *m_list;
+	QLineEdit *m_find;
 	/* What set_open_sessions() was last given, listed by reload(). */
 	QList<QPointer<bssh_session>> m_open;
 	QString m_open_drawn;

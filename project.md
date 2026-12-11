@@ -4673,6 +4673,14 @@ Android alone, takes the press that closes something whole. Pages, prompts
 and the terminal's way up to the host list were measured on the same API 36
 emulator and were right: one press, one step. So is a drop-down list.
 
+**A prompt follows a turn or a fold [FIXED 2026-12-11].** Turned to landscape
+and back, it stayed at the top of the screen with the low keys of the other
+way up. It is fitted again a moment after the screen's size, the space on it
+and the safe area have all been said, which come one by one: fitted to the
+first of them it was cut off, or off the screen altogether. Seen over four
+turns on an API 36 emulator, the text kept; offscreen turns no screen, so no
+test holds it.
+
 **A name or a passphrase is typed in the app's own prompt, everywhere
 [FIXED 2026-12-10].** *New Folder*, *Rename*, a locked key's passphrase and
 the passphrase store's came from `QInputDialog`. On a phone that had buttons
@@ -14644,6 +14652,14 @@ followed a retired one follows none.
   and named**: people append such a file to `~/.ssh/config`, where a
   `ProxyCommand` is a program that runs, and a link can have written a host.
   Read back by our parser and by `ssh -G`; `tool/sabotage/ssh-config-export.toml`.
+- **A host is found by typing [BUILT 2026-12-11].** A config brings a hundred
+  hosts at once, and the only way to one was to scroll. *Find a host* is over
+  the list on both platforms, from nine hosts on -- under that the list fits a
+  screen, and the field would only take a row. Every word typed has to be in
+  the name, the address or the folder (`bssh_host_matches`), and a folder
+  folded shut does not hide what is looked for. On a phone Enter opens the
+  one that is left, and Back puts the keyboard away, then clears the search,
+  then leaves. `tool/sabotage/host-find.toml`; seen on an API 36 emulator.
 - **OpenSSH `~/.ssh/config` import — built** (`bssh_ssh_config`). An explicit
   import and never a live read: following the file at connect time would mean
   BeerSSH's behaviour changed when a different tool's configuration did, with

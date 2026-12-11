@@ -1342,6 +1342,13 @@ QStringList bssh_profile_store::folders() const {
 	return found;
 }
 
+bool bssh_host_matches(const bssh_profile_t &profile, const QString &text) {
+	const QString where = profile.name + QLatin1Char('\n') + profile.target() + QLatin1Char('\n') + profile.folder;
+	for (const QString &word : text.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts))
+		if (!where.contains(word, Qt::CaseInsensitive)) return false;
+	return true;
+}
+
 QList<bssh_folder_group_t> bssh_group_by_folder(const QList<bssh_profile_t> &profiles) {
 	/*
 	 * Hosts in no folder first -- a list that is mostly unfiled should not

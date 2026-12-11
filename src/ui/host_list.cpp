@@ -5,7 +5,9 @@
 #include "ui/ssh_config_import.h"
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
+#include <QSignalBlocker>
 #include <QResizeEvent>
 #include <QScroller>
 #include <QEvent>
@@ -145,6 +147,22 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
 
 	layout->addWidget(heading);
 
+	/*
+	 * Finding one among many (sec 10.5): an SSH config brings a hundred
+	 * hosts at once. Not there while the list fits a screen, where it
+	 * would only take a row from it.
+	 */
+	m_find = new QLineEdit(this);
+	m_find->setObjectName(QStringLiteral("host_find"));
+	m_find->setPlaceholderText(QStringLiteral("Find a host"));
+	m_find->setAccessibleName(QStringLiteral("Find a host"));
+	m_find->setClearButtonEnabled(true);
+	m_find->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
+	m_find->hide();
+	layout->addWidget(m_find);
+	connect(m_find, &QLineEdit::textChanged, this, &bssh_host_list::reload);
+	connect(m_find, &QLineEdit::returnPressed, this, &bssh_host_list::on_find_entered);
+
 	m_list = new QListWidget(this);
 
 	/* By name: findChild order is not a contract, and this widget holds
@@ -276,7 +294,18 @@ void bssh_host_list::reload() {
 	 */
 	m_open.removeAll(nullptr);
 	m_open_drawn = open_signature();
-	if (!m_open.isEmpty()) {
+	const QList<bssh_profile_t> all = m_store->profiles();
+	if (all.size() < BSSH_HOSTS_WORTH_FINDING && !m_find->text().isEmpty()) {
+		const QSignalBlocker quiet(m_find);
+		m_find->clear();
+	}
+	m_find->setVisible(all.size() >= BSSH_HOSTS_WORTH_FINDING);
+
+	/* While something is looked for, hosts alone: what is open and the
+	 * shell here are above the hosts and need no finding. */
+	const QString wanted = m_find->text().simplified();
+	const bool finding = !wanted.isEmpty();
+	if (!m_open.isEmpty() && !finding) {
 		/*
 		 * One heading, and a small one (the holder, 2026-10-22): it is a
 		 * label, not a target, so it takes its text's height rather than
@@ -319,14 +348,16 @@ void bssh_host_list::reload() {
 	 * "little" is not "nothing", and being unable to reach it at all is a
 	 * different thing from it not being the default.
 	 */
-	{
+	if (!finding) {
 		QListWidgetItem *item = new QListWidgetItem(m_list);
 		item->setText(QStringLiteral("Local shell\nthis device"));
 		item->setData(Qt::UserRole, BSSH_LOCAL_SHELL_ROW);
 		item->setSizeHint(QSize(0, BSSH_TOUCH_ROW_DP));
 	}
 
-	const QList<bssh_profile_t> profiles = m_store->profiles();
+	QList<bssh_profile_t> profiles;
+	for (const bssh_profile_t &profile : all)
+		if (!finding || bssh_host_matches(profile, wanted)) profiles.append(profile);
 	for (const bssh_folder_group_t &group : bssh_group_by_folder(profiles)) {
 		/*
 		 * A folder is a heading row that folds its hosts away (sec 10.5):
@@ -335,7 +366,8 @@ void bssh_host_list::reload() {
 		 * could not be selected left the last host current, and a tap on
 		 * the heading opened that host.
 		 */
-		const bool shut = !group.folder.isEmpty() && m_collapsed.contains(group.folder);
+		/* A folder folded shut does not hide what is looked for. */
+		const bool shut = !finding && !group.folder.isEmpty() && m_collapsed.contains(group.folder);
 		if (!group.folder.isEmpty()) {
 			QListWidgetItem *heading = new QListWidgetItem(m_list);
 			heading->setText((shut ? QStringLiteral("\u25b8 ") : QStringLiteral("\u25be "))
@@ -372,7 +404,8 @@ void bssh_host_list::reload() {
 		 * rectangle -- this is the first screen a new user sees.
 		 */
 		QListWidgetItem *item = new QListWidgetItem(
-		        QStringLiteral("No hosts yet\nTap + to add one"), m_list);
+		        finding ? QStringLiteral("No host has that in it") : QStringLiteral("No hosts yet\nTap + to add one"),
+		        m_list);
 		item->setFlags(Qt::NoItemFlags);
 		item->setSizeHint(QSize(0, BSSH_TOUCH_ROW_DP));
 	}
@@ -499,6 +532,24 @@ void bssh_host_list::on_row_menu(const QPoint &where) {
 	if (answer == QMessageBox::Yes) emit delete_requested(profile);
 }
 
+bool bssh_host_list::clear_search() {
+	if (m_find->text().isEmpty()) return false;
+	m_find->clear();
+	return true;
+}
+
+/* Enter opens the one that is left; with more it is for a finger to say. */
+void bssh_host_list::on_find_entered() {
+	const QString wanted = m_find->text();
+	if (!m_store || wanted.simplified().isEmpty()) return;
+	QList<bssh_profile_t> left;
+	for (const bssh_profile_t &profile : m_store->profiles())
+		if (bssh_host_matches(profile, wanted)) left.append(profile);
+	if (left.size() != 1) return;
+	clear_search();
+	emit open_requested(left.first());
+}
+
 void bssh_host_list::on_row_activated() {
 	const QListWidgetItem *item = m_list->currentItem();
 	if (!item || !m_store) return;
@@ -517,6 +568,7 @@ void bssh_host_list::on_row_activated() {
 	/* A folder heading opens or shuts its folder. */
 	const QString folder = item->data(BSSH_FOLDER_ROLE).toString();
 	if (!folder.isEmpty()) {
+		if (!m_find->text().simplified().isEmpty()) return;   /* all open */
 		if (m_collapsed.contains(folder)) m_collapsed.removeAll(folder);
 		else m_collapsed.append(folder);
 		reload();
@@ -531,7 +583,10 @@ void bssh_host_list::on_row_activated() {
 		return;
 	}
 
-	emit open_requested(m_store->profile(id));
+	/* Found, so the list is whole again on the way back. */
+	const bssh_profile_t picked = m_store->profile(id);
+	clear_search();
+	emit open_requested(picked);
 }
 
 void bssh_host_list::set_open_sessions(const QList<bssh_session *> &sessions) {

@@ -158,6 +158,7 @@ private:
 	QComboBox *m_resume_session = nullptr;
 	QLineEdit *m_session_name;
 	QListWidget *m_sessions;
+	QLineEdit *m_find = nullptr;
 
 	/* Folders folded shut in the saved list (sec 10.5), by name. */
 	QStringList m_collapsed;

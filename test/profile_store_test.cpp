@@ -19,6 +19,7 @@
 
 #include <QProcess>
 #include <QSet>
+#include <QLineEdit>
 #include <QListWidget>
 #include "ui/host_list.h"
 #include "ui/session_dialog.h"
@@ -997,6 +998,70 @@ void profile_store_test::a_layout_remembers_which_shell_each_host_kept() {
 	const bssh_profile_store::layout_state_t after = store.layout();
 	QCOMPARE(after.profile_ids, QList<int>({ first, last }));
 	QCOMPARE(after.kept_names, QStringList({ QStringLiteral("name-a"), QString() }));
+}
+
+void profile_store_test::a_host_is_found_by_typing() {
+	QTemporaryDir dir;
+	bssh_profile_store store(dir.filePath(QStringLiteral("test.db")));
+	const auto rows = [](const QListWidget *list) {
+		QStringList out;
+		for (int i = 0; i < list->count(); ++i) out << list->item(i)->text().section(QLatin1Char('\n'), 0, 0).trimmed();
+		return out;
+	};
+	const auto add = [&store](const QString &name, const QString &address, const QString &folder) {
+		bssh_profile_t host = make_profile(name, address);
+		host.user = QStringLiteral("alice");
+		host.folder = folder;
+		return store.save(host);
+	};
+	for (int i = 1; i < BSSH_HOSTS_WORTH_FINDING; ++i)
+		add(QStringLiteral("web-%1").arg(i), QStringLiteral("10.0.0.%1").arg(i), QString());
+
+	/* Nothing to find in a list that fits a screen. */
+	bssh_host_list phone(&store);
+	bssh_session_dialog desktop(&store);
+	QLineEdit *on_phone = phone.findChild<QLineEdit *>(QStringLiteral("host_find"));
+	QLineEdit *on_desktop = desktop.findChild<QLineEdit *>(QStringLiteral("host_find"));
+	QVERIFY(on_phone && on_phone->isHidden());
+	QVERIFY(on_desktop && on_desktop->isHidden());
+
+	add(QStringLiteral("Mail"), QStringLiteral("mx.stockholm.example.com"), QStringLiteral("Work"));
+	phone.reload();
+	QVERIFY(!on_phone->isHidden());
+
+	/* A folder folded shut does not hide it, and the words may be of its
+	 * name, its address and its folder. */
+	const QListWidget *list = phone.findChild<QListWidget *>(QStringLiteral("host_list"));
+	QVERIFY(rows(list).contains(QStringLiteral("Local shell")));
+	on_phone->setText(QStringLiteral(" WORK stock "));
+	QCOMPARE(rows(list), QStringList({ QString::fromUtf8("\u25be Work  (1)"), QStringLiteral("Mail") }));
+	on_phone->setText(QStringLiteral("web stock"));
+	QCOMPARE(rows(list), QStringList({ QStringLiteral("No host has that in it") }));
+
+	/* Enter opens the one there is, and not one of several. */
+	QSignalSpy opened(&phone, &bssh_host_list::open_requested);
+	on_phone->setText(QStringLiteral("web"));
+	QCOMPARE(rows(list).size(), BSSH_HOSTS_WORTH_FINDING - 1);
+	QTest::keyClick(on_phone, Qt::Key_Return);
+	QCOMPARE(opened.count(), 0);
+	on_phone->setText(QStringLiteral("mx."));
+	QTest::keyClick(on_phone, Qt::Key_Return);
+	QCOMPARE(opened.count(), 1);
+	QCOMPARE(opened.first().first().value<bssh_profile_t>().name, QStringLiteral("Mail"));
+
+	/* And the list is whole on the way back. */
+	QVERIFY(on_phone->text().isEmpty());
+	QVERIFY(!phone.clear_search());
+	on_phone->setText(QStringLiteral("x"));
+	QVERIFY(phone.clear_search());
+	QVERIFY(rows(list).contains(QStringLiteral("Local shell")));
+
+	bssh_session_dialog again(&store);
+	QLineEdit *find = again.findChild<QLineEdit *>(QStringLiteral("host_find"));
+	QVERIFY(!find->isHidden());
+	find->setText(QStringLiteral("mail"));
+	QCOMPARE(rows(again.findChild<QListWidget *>(QStringLiteral("session_list"))),
+	         QStringList({ QString::fromUtf8("\u25be Work  (1)"), QStringLiteral("Mail") }));
 }
 
 void profile_store_test::old_algorithms_are_allowed_by_the_host_alone() {

@@ -349,6 +349,16 @@ struct bssh_folder_group_t {
 QList<bssh_folder_group_t> bssh_group_by_folder(const QList<bssh_profile_t> &profiles);
 
 /*
+ * Finding a host by typing (sec 10.5): whether every word of `text` is
+ * somewhere in its name, its user and address or its folder, case aside.
+ * Words and not one string, so "web stock" finds web-3.stockholm.
+ */
+bool bssh_host_matches(const bssh_profile_t &profile, const QString &text);
+
+/* From how many hosts on a list offers it: what a phone shows at once. */
+const int BSSH_HOSTS_WORTH_FINDING = 9;
+
+/*
  * "Remember password" -- the credential and the flag that says it is
  * there, written as one act (sec 11).
  *

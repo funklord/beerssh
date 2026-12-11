@@ -5309,6 +5309,13 @@ void bssh_main_window::keyPressEvent(QKeyEvent *event) {
 		return;
 	}
 
+	/* A search on the host list, before Back leaves the app from it. */
+	if (event->key() == Qt::Key_Back && m_host_list && m_pages
+	    && m_pages->currentWidget() == m_host_list && m_host_list->clear_search()) {
+		event->accept();
+		return;
+	}
+
 	if (event->key() == Qt::Key_Back && go_back()) {
 		event->accept();
 		return;

@@ -71,6 +71,7 @@ private slots:
 	void a_layout_remembers_which_shell_each_host_kept();
 	void keeping_the_shell_is_offered_by_both_editors();
 	void old_algorithms_are_allowed_by_the_host_alone();
+	void a_host_is_found_by_typing();
 	void keeping_the_shell_is_a_choice_and_not_a_value();
 	void hosts_are_grouped_by_folder_the_same_everywhere();
 	void a_folder_heading_folds_its_hosts_and_opens_nothing();
