@@ -2239,6 +2239,13 @@ deb: version-check fonts
 	$(call bssh_remove_tree,debian/.debhelper)
 	DEB_BUILD_DIR=$(DEB_BUILD_DIR) dpkg-buildpackage -b -us -uc -nc
 	@mkdir -p $(DEB_DIR)
+	@# The last version's go first, or `apt-get install ./*.deb` installs
+	@# that one: 1.00_ sorts after 1.00-001_, and apt takes the later name.
+	@test -n "$(DEB_DIR)" && for name in beerssh beerssh-dbgsym beerssh-fonts beersshd beersshd-dbgsym \
+	              beerssh-session beerssh-session-dbgsym; do \
+		rm -f "$(DEB_DIR)/$$name"_*.deb; \
+	done; \
+	rm -f "$(DEB_DIR)"/beerssh_*.buildinfo "$(DEB_DIR)"/beerssh_*.changes
 	@for f in ../beerssh_$(VERSION)_*.deb ../beerssh-fonts_$(VERSION)_all.deb \
 	          ../beerssh-dbgsym_$(VERSION)_*.deb \
 	          ../beersshd_$(VERSION)_*.deb ../beersshd-dbgsym_$(VERSION)_*.deb \
