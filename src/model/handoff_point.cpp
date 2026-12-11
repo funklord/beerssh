@@ -217,16 +217,17 @@ void bssh_handoff_point::serve(int socket) {
 
 	/* The short exchanges first: each is answered and done. */
 	if (verb == BSSH_HANDOFF_OFFER) {
-		/* "id\nsource\nx,y": taken after this returns, from the event
-		 * loop, so the source is not kept waiting on its own answer. */
+		/* "id\nsource\nx,y", and "\nreplaced id" for a swap's other
+		 * half: taken after this returns, from the event loop, so the
+		 * source is not kept waiting on its own answer. */
 		const QStringList parts = id.split(QLatin1Char('\n'));
 		const QStringList at = parts.value(2).split(QLatin1Char(','));
 		bssh_handoff_wire::send(socket, word(BSSH_HANDOFF_OK), {}, BSSH_HANDOFF_STEP_MS);
-		if (parts.size() == 3 && at.size() == 2) {
-			const QString offered_id = parts.at(0), source = parts.at(1);
+		if ((parts.size() == 3 || parts.size() == 4) && at.size() == 2) {
+			const QString offered_id = parts.at(0), source = parts.at(1), replaces = parts.value(3);
 			const QPoint global(at.at(0).toInt(), at.at(1).toInt());
-			QMetaObject::invokeMethod(this, [this, source, offered_id, global] {
-				emit offered(source, offered_id, global);
+			QMetaObject::invokeMethod(this, [this, source, offered_id, global, replaces] {
+				emit offered(source, offered_id, global, replaces);
 			}, Qt::QueuedConnection);
 		}
 		return;
@@ -431,11 +432,13 @@ bool ask(const QString &path, const QByteArray &request, QByteArray &verb, QStri
 }  // namespace
 
 bool bssh_handoff_point::offer(const QString &target, const QString &source,
-                               const QString &handoff_id, const QPoint &global, QString *why) {
+                               const QString &handoff_id, const QPoint &global, QString *why,
+                               const QString &replaces) {
 	QByteArray verb;
 	QString text;
-	const QString what = handoff_id + QLatin1Char('\n') + source + QLatin1Char('\n') +
-	                     QString::number(global.x()) + QLatin1Char(',') + QString::number(global.y());
+	QString what = handoff_id + QLatin1Char('\n') + source + QLatin1Char('\n') +
+	               QString::number(global.x()) + QLatin1Char(',') + QString::number(global.y());
+	if (!replaces.isEmpty()) what += QLatin1Char('\n') + replaces;
 	return ask(target, word(BSSH_HANDOFF_OFFER, what), verb, text, why) && verb == BSSH_HANDOFF_OK;
 }
 
@@ -575,7 +578,8 @@ bssh_session *bssh_handoff_point::take(const QString &path, const QString &hando
 }
 
 bool bssh_handoff_point::offer(const QString &target, const QString &source, const QString &handoff_id,
-                               const QPoint &global, QString *why) {
+                               const QPoint &global, QString *why, const QString &replaces) {
+	Q_UNUSED(replaces);
 	Q_UNUSED(target);
 	Q_UNUSED(source);
 	Q_UNUSED(handoff_id);

@@ -1503,3 +1503,165 @@ void handoff_test::a_torn_out_tab_arrives_in_a_process_of_its_own() {
 	app.waitForFinished(10000);
 	for (bssh_session *session : sessions) delete session;
 }
+
+namespace {
+
+/* A local shell in the registry, connected and showing `word`. */
+bssh_session *shell_saying(bssh_session_registry *registry, const QString &word) {
+	bssh_session *session = registry->create(local_shell_profile());
+	session->resize(60, 12);
+	session->connect_to_host();
+	QElapsedTimer up;
+	up.start();
+	while (session->state() != bssh_ssh_session::CONNECTED && up.elapsed() < 10000)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+	session->input_router()->send_text(QStringLiteral("echo %1-$((6*7))\n").arg(word));
+	return screen_shows(session, word + QStringLiteral("-42")) ? session : nullptr;
+}
+
+/* The registry's sessions by id, as the program's own handoff point has. */
+bssh_handoff_point::finder_t registry_finder(bssh_session_registry *registry) {
+	return [registry](const QString &id) -> bssh_session * {
+		for (bssh_session *session : registry->sessions()) {
+			if (session->handoff_id() == id && session->state() == bssh_ssh_session::CONNECTED)
+				return session;
+		}
+		return nullptr;
+	};
+}
+
+}  // namespace
+
+int bssh_handoff_swap_mode() {
+	bssh_session_registry *registry = bssh_session_registry::shared();
+	bssh_session *left = shell_saying(registry, QStringLiteral("given"));
+	bssh_session *right = shell_saying(registry, QStringLiteral("kept"));
+	if (!left || !right) {
+		printf("shells did not start\n");
+		return 2;
+	}
+
+	bssh_main_window window;
+	window.resize(1000, 600);
+	window.show();
+	window.adopt_session(left);
+	window.drop_session_on(right, left, bssh_layout_manager::EDGE_RIGHT);
+	QCoreApplication::processEvents();
+	const QRect place = window.panes()->view_for(left)->geometry();
+
+	bssh_handoff_point point(registry_finder(registry));
+	QObject::connect(&point, &bssh_handoff_point::session_given, registry,
+	                 &bssh_session_registry::give_away);
+	QObject::connect(&point, &bssh_handoff_point::offered,
+	                 [](const QString &source, const QString &id, const QPoint &global, const QString &replaces) {
+		bssh_main_window::take_from_another_process(source, id, global, replaces);
+	});
+	QString why;
+	if (!point.listen(&why)) {
+		printf("cannot listen: %s\n", qPrintable(why));
+		return 2;
+	}
+	printf("%s %s\n", qPrintable(point.path()), qPrintable(left->handoff_id()));
+	fflush(stdout);
+
+	/* Until the terminal it was dropped on has come back, or a minute. */
+	const auto back = [&]() -> bssh_session * {
+		for (bssh_session *each : window.shown_sessions())
+			if (each != right && each->emulator()->screen().to_text().contains(QStringLiteral("target-42")))
+				return each;
+		return nullptr;
+	};
+	QElapsedTimer serving;
+	serving.start();
+	while (!back() && serving.elapsed() < 60000)
+		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+	QCoreApplication::processEvents();
+
+	QStringList panes;
+	for (bssh_session *each : window.layout_manager()->intent())
+		panes << (each == right ? QStringLiteral("kept") : each == back() ? QStringLiteral("target") : QStringLiteral("?"));
+	bssh_session *arrived = back();
+	const bool in_place = arrived && window.panes()->view_for(arrived)
+	                      && window.panes()->view_for(arrived)->geometry() == place;
+	printf("panes %s, %s, %s\n", qPrintable(panes.join(QLatin1Char(' '))),
+	       in_place ? "in its place" : "elsewhere",
+	       window.isVisible() ? "open" : "closed");
+	fflush(stdout);
+	while (registry->count() > 0) registry->close(registry->at(0));
+	return arrived ? 0 : 1;
+}
+
+/*
+ * A terminal dropped on the middle of another program's terminal: the two
+ * trade programs and places, as two windows of one program do (sec 8.4, *A
+ * swap between two programs*). Reported by the holder, 2026-12-11: the one
+ * dropped on became a tab, and the other program closed up the space.
+ */
+void handoff_test::a_swap_with_another_program_trades_places() {
+	runtime_dir_t runtime;
+	bssh_session_registry *registry = bssh_session_registry::shared();
+	bssh_session *target = shell_saying(registry, QStringLiteral("target"));
+	bssh_session *beside = shell_saying(registry, QStringLiteral("beside"));
+	QVERIFY(target && beside);
+
+	bssh_main_window window;
+	window.resize(1000, 600);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	window.adopt_session(target);
+	window.drop_session_on(beside, target, bssh_layout_manager::EDGE_RIGHT);
+	QCoreApplication::processEvents();
+	const QRect place = window.panes()->view_for(target)->geometry();
+	const QRect beside_place = window.panes()->view_for(beside)->geometry();
+
+	bssh_handoff_point point(registry_finder(registry));
+	QObject::connect(&point, &bssh_handoff_point::session_given, registry,
+	                 &bssh_session_registry::give_away);
+	QVERIFY(point.listen());
+
+	QProcess other;
+	other.start(QCoreApplication::applicationFilePath(), { QStringLiteral("--handoff-swap") });
+	QVERIFY(other.waitForStarted(10000));
+	const auto stop = qScopeGuard([&other] {
+		if (other.state() != QProcess::NotRunning) {
+			other.kill();
+			other.waitForFinished(5000);
+		}
+	});
+	QByteArray line;
+	QElapsedTimer ready;
+	ready.start();
+	while (!line.contains('\n') && ready.elapsed() < 30000 && other.state() == QProcess::Running) {
+		other.waitForReadyRead(100);
+		line += other.readAllStandardOutput();
+	}
+	const QByteArray first = line.left(line.indexOf('\n')).trimmed();
+	const qsizetype gap = first.lastIndexOf(' ');
+	QVERIFY2(gap > 0, line.constData());
+
+	bssh_terminal_view *view = window.panes()->view_for(target);
+	const QPoint middle = view->mapToGlobal(view->rect().center());
+	bssh_main_window::take_from_another_process(QString::fromUtf8(first.left(gap)),
+	                                            QString::fromUtf8(first.mid(gap + 1)), middle);
+
+	/* Here: the arrival where the target was, the other pane unmoved. */
+	QTRY_VERIFY_WITH_TIMEOUT(!window.shown_sessions().contains(target), 20000);
+	QCOMPARE(window.shown_sessions().size(), 2);
+	QCOMPARE(window.panes()->views().size(), 2);
+	bssh_session *arrived = nullptr;
+	for (bssh_session *each : window.shown_sessions())
+		if (each != beside) arrived = each;
+	QVERIFY(arrived && arrived->emulator()->screen().to_text().contains(QStringLiteral("given-42")));
+	QVERIFY2(window.layout_manager()->tabs(arrived).size() == 1, "the arrival is a tab");
+	QCOMPARE(window.panes()->view_for(arrived)->geometry(), place);
+	QCOMPARE(window.panes()->view_for(beside)->geometry(), beside_place);
+
+	/* There: the target where the given one was. */
+	QVERIFY(other.waitForFinished(30000));
+	const QByteArray said = (line + other.readAllStandardOutput()).trimmed();
+	QVERIFY2(said.endsWith("panes target kept, in its place, open"), said.constData());
+	QCOMPARE(other.exitCode(), 0);
+
+	while (registry->count() > 0) registry->close(registry->at(0));
+	QCoreApplication::processEvents();
+}

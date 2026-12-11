@@ -1,0 +1,21 @@
+# Sabotages for sec 8.4's swap between two programs: the terminal dropped on
+# goes back, and lands where the one given away was. The test runs two
+# programs, so it is suite-cheap to aim at alone:
+#
+#   BSSH_SABOTAGE_SUITE="sh -c 'make build-tests/beerssh_test >/dev/null &&
+#       BSSH_TEST_CLASSES=handoff_test QT_QPA_PLATFORM=offscreen
+#       build-tests/beerssh_test a_swap_with_another_program_trades_places'"
+
+[[sabotage]]
+name = "the terminal dropped on is kept as a tab"
+file = "src/ui/main_window.cpp"
+find = "\tif (swap && spot.window->m_shown.contains(spot.target)) {\n"
+replace = "\tif (false && swap && spot.window->m_shown.contains(spot.target)) {\n"
+expect = "a_swap_with_another_program_trades_places"
+
+[[sabotage]]
+name = "it comes back anywhere but its place"
+file = "src/ui/main_window.cpp"
+find = "\t\tif (!vacated->fill_vacancy(session)) vacated->adopt_session(session);\n"
+replace = "\t\tvacated->adopt_session(session);\n"
+expect = "a_swap_with_another_program_trades_places"

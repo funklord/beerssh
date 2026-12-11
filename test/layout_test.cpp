@@ -18474,3 +18474,71 @@ void layout_test::a_dialog_with_a_field_has_the_forms_keyboard() {
 	QVERIFY(!keyboard->isVisible());
 	QVERIFY(qApp->autoSipEnabled());
 }
+
+/*
+ * A pane dropped on the middle of another window's pane: the two trade
+ * places, and nothing else in either window moves or becomes a tab --
+ * whatever each window holds (reported by the holder, 2026-12-11: one
+ * became a tab and the other window rearranged).
+ */
+void layout_test::a_pane_dropped_on_another_windows_pane_trades_places() {
+	const QRect screen = QGuiApplication::primaryScreen()->geometry();
+	QStringList wrong;
+	for (int from_count = 1; from_count <= 3; ++from_count) {
+		for (int onto_count = 1; onto_count <= 3; ++onto_count) {
+			bssh_main_window from;
+			from.resize(1000, 600);
+			from.move(screen.topLeft());
+			from.show();
+			bssh_main_window onto;
+			onto.resize(1000, 600);
+			onto.move(screen.topLeft() + QPoint(40, 40));
+			onto.show();
+			QVERIFY(QTest::qWaitForWindowExposed(&from));
+			QVERIFY(QTest::qWaitForWindowExposed(&onto));
+
+			const auto fill = [](bssh_main_window &window, const QString &prefix, int count) {
+				QList<bssh_session *> made;
+				for (int i = 0; i < count; ++i) {
+					bssh_session *s = window.registry()->create(named(prefix + QString::number(i)));
+					if (made.isEmpty()) window.adopt_session(s);
+					else window.drop_session_on(s, made.last(), bssh_layout_manager::EDGE_RIGHT);
+					made << s;
+				}
+				return made;
+			};
+			const QList<bssh_session *> xs = fill(from, QStringLiteral("x"), from_count);
+			const QList<bssh_session *> as = fill(onto, QStringLiteral("a"), onto_count);
+			QCoreApplication::processEvents();
+
+			const QString name = QStringLiteral("%1 pane(s) onto %2").arg(from_count).arg(onto_count);
+			bssh_session *x = xs.first();
+			bssh_session *a = as.last();
+			QMap<bssh_session *, QRect> before;
+			for (bssh_session *s : xs) before[s] = pane_rect(from, s);
+			for (bssh_session *s : as) before[s] = pane_rect(onto, s);
+			const int from_panes = from.panes()->views().size(), onto_panes = onto.panes()->views().size();
+
+			const int drawn = drag_over_and_drop(from, onto, x, a, bssh_layout_manager::EDGE_MIDDLE);
+			QCoreApplication::processEvents();
+
+			QStringList said;
+			if (drawn != bssh_layout_manager::EDGE_MIDDLE) said << QStringLiteral("drawn as %1").arg(drawn);
+			if (!onto.shown_sessions().contains(x)) said << QStringLiteral("x not in the target window");
+			if (!from.shown_sessions().contains(a)) said << QStringLiteral("a not in the source window");
+			if (onto.panes()->views().size() != onto_panes) said << QStringLiteral("target has %1 panes").arg(onto.panes()->views().size());
+			if (from.panes()->views().size() != from_panes) said << QStringLiteral("source has %1 panes").arg(from.panes()->views().size());
+			if (onto.layout_manager()->tabs(x).size() > 1) said << QStringLiteral("x is a tab in the target");
+			if (from.shown_sessions().contains(a) && from.layout_manager()->tabs(a).size() > 1) said << QStringLiteral("a is a tab in the source");
+			if (pane_rect(onto, x) != before[a]) said << QStringLiteral("x is not where a was");
+			if (from.shown_sessions().contains(a) && pane_rect(from, a) != before[x]) said << QStringLiteral("a is not where x was");
+			for (bssh_session *s : xs) if (s != x && pane_rect(from, s) != before[s]) said << QStringLiteral("a source pane moved");
+			for (bssh_session *s : as) if (s != a && pane_rect(onto, s) != before[s]) said << QStringLiteral("a target pane moved");
+			if (!said.isEmpty()) wrong << name + QStringLiteral(": ") + said.join(QStringLiteral(", "));
+
+			while (from.registry()->count() > 0) from.registry()->close(from.registry()->at(0));
+			while (onto.registry()->count() > 0) onto.registry()->close(onto.registry()->at(0));
+		}
+	}
+	QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(QLatin1Char('\n'))));
+}

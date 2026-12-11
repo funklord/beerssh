@@ -129,6 +129,15 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
  */
 static const int BSSH_TEAR_OUT_DP = 40;
 
+/*
+ * How long a window keeps the place of a terminal it gave to another
+ * program, for the swap's other half to come back to (sec 8.4, *A swap
+ * between two programs*); and so how long a window left empty by that stays
+ * open. The answer takes a hand-off each way, tens of milliseconds; a
+ * busy machine is given far more.
+ */
+static const int BSSH_SWAP_BACK_MS = 1500;
+
 namespace {
 
 bssh_layout_manager::arrangement_choice_t chosen_arrangement() {
@@ -941,8 +950,25 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	 */
 	connect(m_registry, &bssh_session_registry::session_given_away,
 	         this, [this](bssh_session *session) {
-		if (!m_shown.contains(session) || m_shown.size() != 1) return;
-		QTimer::singleShot(0, this, [this] {
+		if (!m_shown.contains(session)) return;
+
+		/*
+		 * Kept for a moment, as the panes still are: if the other program
+		 * swaps, the terminal this was dropped on comes back to this
+		 * place, and with the tree as it was nothing else moves (sec 8.4,
+		 * *A swap between two programs*).
+		 */
+		if (m_layout) {
+			m_vacancy.id = session->handoff_id();
+			m_vacancy.left = session;
+			m_vacancy.tree = m_layout->tree();
+			m_vacancy.at = m_shown.indexOf(session);
+			m_vacancy.until = QDeadlineTimer(BSSH_SWAP_BACK_MS);
+		}
+
+		/* Not at once: an empty window is where a swap comes back to. */
+		if (m_shown.size() != 1) return;
+		QTimer::singleShot(BSSH_SWAP_BACK_MS, this, [this] {
 			if (!m_shown.isEmpty()) return;
 			close();
 		});
@@ -3964,6 +3990,50 @@ void bssh_main_window::exchange_session(bssh_session *out, bssh_session *in) {
 	update_status();
 }
 
+/*
+ * The other half of a swap with another program: `session` where the one
+ * given to it was, the panes otherwise as they were then. False where that
+ * cannot be -- anything else in the window has changed since -- and the
+ * caller adopts it instead.
+ */
+bool bssh_main_window::fill_vacancy(bssh_session *session) {
+	vacancy_t vacancy = m_vacancy;
+	m_vacancy = vacancy_t();
+	if (!session || !m_layout || !m_panes || vacancy.until.hasExpired() || m_shown.contains(session))
+		return false;
+
+	/* Everything the tree held then, but the one that left, is still here. */
+	QList<bssh_session *> then;
+	const std::function<void(const bssh_pane_node &)> collect = [&](const bssh_pane_node &node) {
+		for (bssh_session *each : node.pane_tabs()) then << each;
+		for (const bssh_pane_node &child : node.children) collect(child);
+	};
+	collect(vacancy.tree);
+	then.removeAll(vacancy.left);
+	for (bssh_session *each : then)
+		if (!m_shown.contains(each)) return false;
+	if (then.size() != m_shown.size()) return false;
+
+	const std::function<void(bssh_pane_node &)> put = [&](bssh_pane_node &node) {
+		if (node.session == vacancy.left) node.session = session;
+		for (bssh_session *&each : node.tabs)
+			if (each == vacancy.left) each = session;
+		for (bssh_pane_node &child : node.children) put(child);
+	};
+	put(vacancy.tree);
+
+	wire_session(session);
+	{
+		one_refresh_t once(m_panes);
+		m_shown.insert(qBound(0, vacancy.at, int(m_shown.size())), session);
+		m_layout->set_tree(vacancy.tree);
+		on_registry_changed();
+	}
+	if (!m_current) show_session(session);
+	update_status();
+	return true;
+}
+
 void bssh_main_window::swap_sessions(bssh_session *session, bssh_session *target) {
 	bssh_main_window *source = window_showing(session);
 
@@ -4809,7 +4879,22 @@ void bssh_main_window::finish_session_drag(bssh_session *session, const QPoint &
  * reach.
  */
 void bssh_main_window::take_from_another_process(const QString &path, const QString &handoff_id,
-                                                 const QPoint &global) {
+                                                 const QPoint &global, const QString &replaces) {
+	/*
+	 * The other half of a swap goes back where the session it replaces
+	 * was, and only there: with that place gone -- the moment passed, the
+	 * window closed -- it stays in the program that has it, as a tab.
+	 */
+	bssh_main_window *vacated = nullptr;
+	if (!replaces.isEmpty()) {
+		for (QWidget *widget : QApplication::topLevelWidgets()) {
+			bssh_main_window *window = qobject_cast<bssh_main_window *>(widget);
+			if (window && window->m_vacancy.id == replaces && !window->m_vacancy.until.hasExpired())
+				vacated = window;
+		}
+		if (!vacated) return;
+	}
+
 	bssh_session_registry *registry = bssh_session_registry::shared();
 	QString why;
 	bssh_session *session = bssh_handoff_point::take(path, handoff_id, registry, &why);
@@ -4820,7 +4905,22 @@ void bssh_main_window::take_from_another_process(const QString &path, const QStr
 	}
 	registry->adopt(session);
 
+	if (vacated) {
+		if (!vacated->fill_vacancy(session)) vacated->adopt_session(session);
+		return;
+	}
+
 	const drop_spot_t spot = drop_spot_at(global, session);
+
+	/*
+	 * Dropped on the middle of a terminal here: a swap, and the terminal
+	 * goes back to the program the arrival came from, into its place
+	 * (sec 8.4, *A swap between two programs*). Without this it stayed
+	 * here as a tab, and the other program closed up the space.
+	 */
+	const bool swap = spot.window && spot.target && !spot.on_tab_row
+	                  && spot.window->drop_zone_for(session, spot.target, spot.edge)
+	                             == bssh_layout_manager::EDGE_MIDDLE;
 	/*
 	 * Placed while the preview's tab strips are still up, as a drag of
 	 * this process's own is (see run_own_session_drag), and only then
@@ -4830,6 +4930,13 @@ void bssh_main_window::take_from_another_process(const QString &path, const QStr
 	if (spot.on_tab_row && spot.front) spot.window->drop_session_as_tab(session, spot.front, spot.slot);
 	else if (spot.window && spot.target) spot.window->drop_session_on(session, spot.target, spot.edge);
 	else if (spot.window) spot.window->adopt_session(session);
+	if (swap && spot.window->m_shown.contains(spot.target)) {
+		if (const bssh_handoff_point *point = bssh_handoff_point::instance()) {
+			if (!bssh_handoff_point::offer(path, point->path(), spot.target->handoff_id(), global, &why,
+			                               handoff_id))
+				qWarning("handoff: could not send the swapped terminal back: %s", qPrintable(why));
+		}
+	}
 	else {
 		bssh_main_window *window = new bssh_main_window;
 		window->setAttribute(Qt::WA_DeleteOnClose);

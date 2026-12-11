@@ -9969,6 +9969,23 @@ covered shape's divisions changed nothing measurable, so it went.
       Escape mid-drag                    X11: cancelled;            --
                                          QDrag: a new window
 
+  **A swap between two programs [FIXED 2026-12-11].** Reported by the
+  holder, with two BeerSSH programs of a 3x3 grid each: a terminal dropped
+  on the middle of the other program's terminal made that one a tab, and
+  the first program closed up the space. A swap within one program trades
+  windows and places; across two, the taking program found the arrival in
+  none of its windows and kept the target as a tab, and the giver had
+  already let its pane go. Now the same rule holds across programs. The
+  taker puts the arrival in the target's place and offers the target back
+  "in place of" the arrival's id (a fourth line of `offer`, which an older
+  program ignores, keeping the old outcome). The giver keeps its panes as
+  they were for 1.5 s after giving a terminal away, and the terminal
+  offered in place of it goes into that very place; nothing else moves. A
+  window emptied by a give waits the same 1.5 s before closing, so a
+  one-pane window can take its swap back. `handoff_test`'s
+  `a_swap_with_another_program_trades_places` runs both programs;
+  `tool/sabotage/swap-between-programs.toml`.
+
   *Defects found, independent of any decision:*
   1. **A drop on another BeerSSH process moves the wrong session.** The
      payload is a bare index, and no single-instance rule exists: under

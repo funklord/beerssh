@@ -108,9 +108,15 @@ public:
 	 * it was released, the target does not). The target answers at once
 	 * and takes the session from source after, so the source must return
 	 * to its event loop to serve that.
+	 *
+	 * With `replaces`, the session is the other half of a swap: it goes
+	 * where the session of that id was, which the target gave away a moment
+	 * ago (sec 8.4, *A swap between two programs*). A target older than
+	 * this ignores such an offer.
 	 */
 	static bool offer(const QString &target, const QString &source, const QString &handoff_id,
-	                  const QPoint &global, QString *why = nullptr);
+	                  const QPoint &global, QString *why = nullptr,
+	                  const QString &replaces = QString());
 
 	/* The ids the process at path would give a new version, and the
 	 * request, once it has given them, that it quit. */
@@ -174,7 +180,8 @@ signals:
 	void session_given(bssh_session *session);
 
 	/* Another process let a session go over this one; see offer(). */
-	void offered(const QString &source, const QString &handoff_id, const QPoint &global);
+	void offered(const QString &source, const QString &handoff_id, const QPoint &global,
+	             const QString &replaces);
 
 	/* Another process's drag is over this one, or no longer; see hover(). */
 	void hovered(const QPoint &global, bool active);

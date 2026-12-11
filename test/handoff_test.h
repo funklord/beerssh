@@ -18,6 +18,7 @@ private slots:
 	void a_taker_that_vanishes_leaves_the_session_running();
 	void a_drag_payload_names_where_to_ask();
 	void a_dropped_session_lands_in_this_process();
+	void a_swap_with_another_program_trades_places();
 	void a_new_version_takes_every_session();
 	void another_process_lists_its_terminals_by_title();
 	void an_arrangement_reads_back_what_it_wrote();
@@ -85,5 +86,9 @@ int bssh_handoff_give_mode();
  * everything was taken.
  */
 int bssh_handoff_arranged_mode();
+
+/* The other program of a swap: two panes, the left one given, and what
+ * comes back said. */
+int bssh_handoff_swap_mode();
 
 #endif /* BSSH_HANDOFF_TEST_H */

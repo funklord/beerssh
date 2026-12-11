@@ -1,6 +1,7 @@
 #ifndef BSSH_MAIN_WINDOW_H
 #define BSSH_MAIN_WINDOW_H
 
+#include <QDeadlineTimer>
 #include <QHash>
 #include <QJsonObject>
 #include <QPoint>
@@ -13,6 +14,7 @@
 
 #include "ssh/working_directory.h"
 #include "model/app_settings.h"
+#include "ui/layout_manager.h"
 #include "model/arrangement.h"
 #include "ui/input_mode.h"
 #include "ui/long_press.h"
@@ -813,8 +815,11 @@ public:
 	 */
 	static void preview_arrival(const QPoint &global, bool active);
 
+	/* With `replaces`, the other half of a swap this process began by
+	 * giving that session away: see fill_vacancy(). */
 	static void take_from_another_process(const QString &path, const QString &handoff_id,
-	                                      const QPoint &global);
+	                                      const QPoint &global,
+	                                      const QString &replaces = QString());
 
 	/*
 	 * Starts this program again with --adopt-from, so the new one takes
@@ -1255,6 +1260,22 @@ private:
 	 * records costing this project a feature twice.
 	 */
 	QSet<bssh_session *> m_wired_sessions;
+
+	/*
+	 * Where the session last given to another program was (sec 8.4, *A
+	 * swap between two programs*): the panes as they were with it, for a
+	 * moment, in case the other program sends back the terminal it was
+	 * dropped on. `left` is only compared, never followed: it is deleted.
+	 */
+	struct vacancy_t {
+		QString id;
+		bssh_session *left = nullptr;
+		bssh_pane_node tree;
+		int at = -1;
+		QDeadlineTimer until{ 0 };
+	};
+	vacancy_t m_vacancy;
+	bool fill_vacancy(bssh_session *session);
 
 	/*
 	 * A password the user asked to remember, held until the server takes

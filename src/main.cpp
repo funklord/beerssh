@@ -539,8 +539,9 @@ int main(int argc, char *argv[]) {
 			bssh_main_window::preview_arrival(global, active);
 		});
 		QObject::connect(handoff, &bssh_handoff_point::offered, &app,
-		                  [](const QString &source, const QString &id, const QPoint &global) {
-			bssh_main_window::take_from_another_process(source, id, global);
+		                  [](const QString &source, const QString &id, const QPoint &global,
+		                     const QString &replaces) {
+			bssh_main_window::take_from_another_process(source, id, global, replaces);
 		});
 		/* A new version has everything it could take. Anything it could
 		 * not -- a session reconnecting, say, or one too busy to stop in
