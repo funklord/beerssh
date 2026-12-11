@@ -38,6 +38,10 @@ private slots:
 	void a_jump_host_asks_for_a_code();
 	void a_jump_host_asks_for_a_locked_keys_passphrase();
 	void a_jump_host_that_is_not_known_is_never_logged_in_to();
+
+	/* ~/.ssh/config, which libssh reads: what BeerSSH was told wins. */
+	void what_was_typed_or_saved_beats_the_ssh_config();
+	void what_nobody_gave_is_the_ssh_configs_to_say();
 	void a_banner_comes_before_the_login_is_refused();
 
 private:

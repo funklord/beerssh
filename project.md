@@ -14660,6 +14660,14 @@ followed a retired one follows none.
   folded shut does not hide what is looked for. On a phone Enter opens the
   one that is left, and Back puts the keyboard away, then clears the search,
   then leaves. `tool/sabotage/host-find.toml`; seen on an API 36 emulator.
+- **What was typed or saved here beats `~/.ssh/config` [FIXED 2026-12-11].**
+  libssh reads that file while connecting (§16, whether it should is open),
+  and it came last and won: with `Host *` and a `User` in it, a host saved as
+  alice logged in as that user, and a `Port` sent it elsewhere. The file is
+  read first now and what BeerSSH was told is set over it, for a jump host
+  too. What nobody said is the file's: `beerssh nickname` is who and where the
+  file says, as with ssh, and the 22 a form always has is nobody's word for a
+  name the file makes an address of. `tool/sabotage/ssh-config-live.toml`.
 - **OpenSSH `~/.ssh/config` import — built** (`bssh_ssh_config`). An explicit
   import and never a live read: following the file at connect time would mean
   BeerSSH's behaviour changed when a different tool's configuration did, with
@@ -20588,6 +20596,26 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   under its own name; an unknown host key stays a refusal -- and BUILT**
   (§10.5).
 
+- **Should `~/.ssh/config` be read when connecting? [OPEN, found
+  2026-12-11.]** §10.5 settled that it is not, "with nothing on screen to
+  explain why", and it always has been: libssh reads it, and
+  `/etc/ssh/ssh_config`, inside `ssh_connect()`. Measured on the desktop with
+  one line under `Host *` at a time: `HostName`, `ProxyCommand`, `ProxyJump`,
+  `KexAlgorithms` and the like take effect, and a `Match exec` runs its
+  command. `User` and `Port` did too, over what was saved here, which was a
+  fault on any reading and is fixed. What is left can be switched off
+  (`SSH_OPTIONS_PROCESS_CONFIG`), kept, or kept and shown, in Connection
+  Details say. Off is what was decided, and it would take `beerssh nickname`
+  from anybody who uses it, and every host behind a `ProxyCommand`, which
+  BeerSSH has no setting of its own for. Best guess: keep it and show it, and
+  say so in §10.5. The holder's call. Android has no such file.
+- **Is agent forwarding wanted (`ssh -A`)? [OPEN, 2026-12-11.]** A shell on
+  a server that can use the keys here, for `git` over ssh from there. Not
+  built and not mentioned before; it stands next to port forwarding, which is
+  a non-goal. It would be per host and off, since whoever is root there can
+  use the keys while connected, and on a phone it needs an agent of our own
+  over BeerSSH's keys. Best guess: wanted on the desktop, per host, after the
+  release.
 - **What is left of the Fold run (2026-11-06).** Seen there: beersshd's
   `types=0x10`, serving past a 60 s limit, One UI's battery dialog, and
   BeerSSH's background reconnect (§5.3, which found the worst fault of the

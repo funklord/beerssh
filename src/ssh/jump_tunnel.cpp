@@ -153,6 +153,7 @@ bssh_jump_tunnel::hop_t bssh_jump_tunnel::parse(const QString &spec,
 	const int at = rest.lastIndexOf(QLatin1Char('@'));
 	if (at >= 0) {
 		hop.user = rest.left(at);
+		hop.user_given = !hop.user.isEmpty();
 		rest = rest.mid(at + 1);
 	} else {
 		hop.user = fallback_user;
@@ -181,6 +182,7 @@ bssh_jump_tunnel::hop_t bssh_jump_tunnel::parse(const QString &spec,
 			const uint value = after.mid(1).toUInt(&ok);
 			if (!ok || value == 0 || value > 65535) return hop;
 			hop.port = quint16(value);
+			hop.port_given = true;
 		} else if (!after.isEmpty()) {
 			return hop;
 		}
@@ -192,6 +194,7 @@ bssh_jump_tunnel::hop_t bssh_jump_tunnel::parse(const QString &spec,
 			const uint value = rest.mid(colon + 1).toUInt(&ok);
 			if (ok && value > 0 && value <= 65535) {
 				hop.port = quint16(value);
+				hop.port_given = true;
 				rest = rest.left(colon);
 			}
 		}
@@ -236,6 +239,16 @@ bool bssh_jump_tunnel::reach(const hop_t &hop, const QString &known_hosts, const
 	ssh_options_set(m_session, SSH_OPTIONS_HOST, host_utf8.constData());
 	ssh_options_set(m_session, SSH_OPTIONS_PORT, &port_value);
 	if (!user_utf8.isEmpty()) ssh_options_set(m_session, SSH_OPTIONS_USER, user_utf8.constData());
+
+	/* ~/.ssh/config, and then what the spec says over it; see the worker's
+	 * do_connect(). A nickname's user and port are the file's. */
+	if (ssh_options_parse_config(m_session, nullptr) != SSH_OK) {
+		m_why = QStringLiteral("the SSH configuration file could not be read");
+		close();
+		return false;
+	}
+	if (hop.port_given) ssh_options_set(m_session, SSH_OPTIONS_PORT, &port_value);
+	if (hop.user_given) ssh_options_set(m_session, SSH_OPTIONS_USER, user_utf8.constData());
 	if (!known_utf8.isEmpty()) {
 		ssh_options_set(m_session, SSH_OPTIONS_KNOWNHOSTS, known_utf8.constData());
 	}

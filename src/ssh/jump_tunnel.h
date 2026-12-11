@@ -53,6 +53,10 @@ public:
 		QString user;
 		quint16 port = 22;
 		bool valid = false;
+
+		/* Written in the spec, and so not ~/.ssh/config's to say. */
+		bool user_given = false;
+		bool port_given = false;
 	};
 
 	static hop_t parse(const QString &spec, const QString &fallback_user);

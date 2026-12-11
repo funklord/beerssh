@@ -233,6 +233,10 @@ public slots:
 	void do_restart_shell(const QStringList &command);
 	void do_set_compression(bool compression);
 	void do_set_old_algorithms(bool allowed);
+	void do_set_assumed(bool user, bool port) {
+		m_user_assumed = user;
+		m_port_assumed = port;
+	}
 	void do_set_identity_file(const QString &path);
 	void do_set_offered_keys(const QList<QByteArray> &keys) { m_offered_keys = keys; }
 	void do_set_proxy_jump(const QString &spec);
@@ -489,6 +493,8 @@ private:
 	/* ProxyJump, and the tunnel it needs while a session is up. */
 	QString m_proxy_jump;
 	bool m_old_algorithms = false;
+	bool m_user_assumed = false;
+	bool m_port_assumed = false;
 	bssh_jump_tunnel *m_jump = nullptr;
 	bool m_compression;
 };
@@ -1051,7 +1057,30 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 	if (!set_option(SSH_OPTIONS_SSH_DIR, bssh_key_directory().toUtf8().constData(), "the key directory") ||
 	     !set_option(SSH_OPTIONS_HOST, host_utf8.constData(), "the host") ||
 	     !set_option(SSH_OPTIONS_PORT, &port_value, "the port") ||
-	     !set_option(SSH_OPTIONS_USER, user_utf8.constData(), "the user")) {
+	     (!user.isEmpty() && !set_option(SSH_OPTIONS_USER, user_utf8.constData(), "the user"))) {
+		return;
+	}
+
+	/*
+	 * ~/.ssh/config, read here rather than by ssh_connect(), where it came
+	 * after everything above and won: with `Host *` and a User in it, a
+	 * host saved here as alice logged in as that one. A setting given to
+	 * ssh beats the file, and what this program shows does so here. What
+	 * nobody gave is left to it, so `beerssh nickname` is who and where the
+	 * file says. Whether to read it at all is open (project.md sec 16).
+	 */
+	if (ssh_options_parse_config(m_session, nullptr) != SSH_OK) {
+		fail(QStringLiteral("the SSH configuration file could not be read"));
+		return;
+	}
+	/* A nickname the file makes an address of: a form has 22 in it whether
+	 * or not anybody meant it, and the file's port goes with the address. */
+	char *address = nullptr;
+	const bool nickname = ssh_options_get(m_session, SSH_OPTIONS_HOST, &address) == SSH_OK && host_utf8 != address;
+	ssh_string_free_char(address);
+	const bool port_given = !m_port_assumed && !(nickname && port == 22);
+	if ((port_given && !set_option(SSH_OPTIONS_PORT, &port_value, "the port")) ||
+	    (!user.isEmpty() && !m_user_assumed && !set_option(SSH_OPTIONS_USER, user_utf8.constData(), "the user"))) {
 		return;
 	}
 	/*
@@ -2929,6 +2958,12 @@ void bssh_ssh_session_libssh::set_raw_channel(bool raw) {
 void bssh_ssh_session_libssh::set_command(const QStringList &command) {
 	QMetaObject::invokeMethod(m_worker, [this, command] {
 		m_worker->do_set_command(command);
+	}, Qt::QueuedConnection);
+}
+
+void bssh_ssh_session_libssh::set_assumed(bool user, bool port) {
+	QMetaObject::invokeMethod(m_worker, [this, user, port] {
+		m_worker->do_set_assumed(user, port);
 	}, Qt::QueuedConnection);
 }
 

@@ -344,6 +344,7 @@ void bssh_session::connect_to_host() {
 	m_last_out = QDateTime();
 	m_connected_at = QDateTime();
 	wire_transport();
+	m_transport->set_assumed(m_profile.user_assumed, m_profile.port_assumed);
 	m_transport->connect_to_host(m_profile.host, m_profile.port, m_profile.user);
 }
 

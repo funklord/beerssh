@@ -190,6 +190,10 @@ public:
 	 * (ssh/old_algorithms.h); SSH alone has any. */
 	virtual void set_old_algorithms(bool allowed) { Q_UNUSED(allowed); }
 
+	/* Which of the user and the port given to connect_to_host() nobody
+	 * gave, and ~/.ssh/config may (bssh_profile_t::user_assumed). */
+	virtual void set_assumed(bool user, bool port) { Q_UNUSED(user); Q_UNUSED(port); }
+
 	/*
 	 * A specific private key to offer, or empty for the default
 	 * identities (sec 10.5, sec 11). Set before authentication; it is an

@@ -1,0 +1,30 @@
+# Sabotages for sec 10.5: ~/.ssh/config, which libssh reads at the connect,
+# says what nobody said here and nothing else.
+
+[[sabotage]]
+name = "the file changes who a saved host logs in as"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\t    (!user.isEmpty() && !m_user_assumed && !set_option("
+replace = "\t    (false && !set_option("
+expect = "what_was_typed_or_saved_beats_the_ssh_config"
+
+[[sabotage]]
+name = "a nickname's user is this account's"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\t    (!user.isEmpty() && !m_user_assumed && !set_option("
+replace = "\t    (!user.isEmpty() && !set_option("
+expect = "what_nobody_gave_is_the_ssh_configs_to_say"
+
+[[sabotage]]
+name = "the file changes who a jump host is asked as"
+file = "src/ssh/jump_tunnel.cpp"
+find = "\tif (hop.user_given) ssh_options_set("
+replace = "\tif (false) ssh_options_set("
+expect = "what_was_typed_or_saved_beats_the_ssh_config"
+
+[[sabotage]]
+name = "a saved nickname is dialled on the form's 22"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "!m_port_assumed && !(nickname && port == 22);"
+replace = "!m_port_assumed;"
+expect = "what_nobody_gave_is_the_ssh_configs_to_say"

@@ -1,6 +1,8 @@
 #include "login_test.h"
 
 #include <QDir>
+#include <QFileInfo>
+#include <QScopeGuard>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSignalSpy>
@@ -22,6 +24,7 @@
 #include <libssh/libssh.h>
 #include <libssh/server.h>
 
+#include "model/session.h"
 #include "ssh/key_material.h"
 #include "ssh/ssh_session.h"
 #include "ssh/ssh_session_libssh.h"
@@ -93,6 +96,12 @@ public:
 		return key;
 	}
 
+	/* Who asked to log in, last. */
+	QString user() {
+		std::lock_guard<std::mutex> held(m_lock);
+		return m_user;
+	}
+
 	/* The passwords this server was sent, by whichever method. */
 	QStringList passwords() {
 		std::lock_guard<std::mutex> held(m_lock);
@@ -140,6 +149,10 @@ private:
 				continue;
 			}
 			if (ssh_message_type(message) == SSH_REQUEST_AUTH) {
+				{
+					std::lock_guard<std::mutex> held(m_lock);
+					m_user = QString::fromUtf8(ssh_message_auth_user(message));
+				}
 				answer(session, message, round, right);
 			} else if (ssh_message_type(message) == SSH_REQUEST_CHANNEL_OPEN
 			           && ssh_message_subtype(message) == SSH_CHANNEL_DIRECT_TCPIP) {
@@ -308,6 +321,7 @@ private:
 	std::atomic<int> m_refused_keys{ 0 };
 	std::mutex m_lock;
 	QStringList m_passwords;
+	QString m_user;
 	std::thread m_thread;
 };
 
@@ -807,4 +821,73 @@ void login_test::a_jump_host_that_is_not_known_is_never_logged_in_to() {
 	QVERIFY2(why.contains(QStringLiteral("not a known host")), qPrintable(why));
 	QCOMPARE(client.jump.count(), 0);
 	QCOMPARE(target.connections(), 0);
+}
+
+namespace {
+
+/* The sandbox's ~/.ssh/config for as long as this lives. */
+struct ssh_config_t {
+	const QString path = QDir::homePath() + QStringLiteral("/.ssh/config");
+	explicit ssh_config_t(const QString &text) {
+		QDir().mkpath(QFileInfo(path).path());
+		QFile file(path);
+		if (file.open(QIODevice::WriteOnly)) file.write(text.toUtf8());
+	}
+	~ssh_config_t() { QFile::remove(path); }
+};
+
+QString who_got_in(const bssh_profile_t &profile, scripted_server &server) {
+	bssh_session session(profile);
+	QObject::connect(&session, &bssh_session::host_key_unknown, &session, [&session] { session.accept_host_key(); });
+	QSignalSpy failed(&session, &bssh_session::failed);
+	session.connect_to_host();
+	(void)QTest::qWaitFor([&] { return session.state() == bssh_ssh_session::CONNECTED || failed.count(); }, 15000);
+	return session.state() == bssh_ssh_session::CONNECTED
+	               ? server.user() : QStringLiteral("failed: ") + failed.value(0).value(0).toString();
+}
+
+} /* namespace */
+
+void login_test::what_was_typed_or_saved_beats_the_ssh_config() {
+	script_t script;
+	script.open_to_all = true;
+	scripted_server server(script);
+	scripted_server bastion(script);
+	QVERIFY(server.port() && bastion.port());
+	const QString through = known_bastion(bastion);
+	const ssh_config_t config(QStringLiteral("Host *\n\tUser somebody-else\n\tPort 1\n"));
+
+	bssh_profile_t saved;
+	saved.host = QStringLiteral("127.0.0.1");
+	saved.port = server.port();
+	saved.user = QStringLiteral("alice");
+	QCOMPARE(who_got_in(saved, server), QStringLiteral("alice"));
+
+	const bssh_profile_t typed = bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port()));
+	QCOMPARE(who_got_in(typed, server), QStringLiteral("bob"));
+
+	saved.proxy_jump = through;
+	QCOMPARE(who_got_in(saved, server), QStringLiteral("alice"));
+	QCOMPARE(bastion.user(), QStringLiteral("gatekeeper"));
+}
+
+void login_test::what_nobody_gave_is_the_ssh_configs_to_say() {
+	script_t script;
+	script.open_to_all = true;
+	scripted_server server(script);
+	QVERIFY(server.port());
+	const ssh_config_t config(QStringLiteral("Host nickname\n\tHostName 127.0.0.1\n\tUser deploy\n\tPort %1\n")
+	                                  .arg(server.port()));
+	QCOMPARE(who_got_in(bssh_profile_t::from_target(QStringLiteral("nickname")), server), QStringLiteral("deploy"));
+	QCOMPARE(who_got_in(bssh_profile_t::from_target(QStringLiteral("carol@nickname")), server),
+	         QStringLiteral("carol"));
+
+	/* Saved by its nickname: the form's 22 is nobody's word, and neither
+	 * is a user left empty. */
+	bssh_profile_t saved;
+	saved.host = QStringLiteral("nickname");
+	QCOMPARE(saved.port, quint16(22));
+	QCOMPARE(who_got_in(saved, server), QStringLiteral("deploy"));
+	saved.user = QStringLiteral("alice");
+	QCOMPARE(who_got_in(saved, server), QStringLiteral("alice"));
 }

@@ -146,6 +146,14 @@ struct bssh_profile_t {
 	bool old_algorithms;
 
 	/*
+	 * Typed without a user or a port, which are this account's and 22 then
+	 * and may be said by ~/.ssh/config instead, as with ssh. What was typed
+	 * or saved is not for that file to change. Never stored.
+	 */
+	bool user_assumed = false;
+	bool port_assumed = false;
+
+	/*
 	 * Keep the shell on the server across a drop, where the host runs
 	 * beerssh-session (sec 5.6). A choice and not a value, because this default
 	 * is meant to change: off today, since the probe is a round trip on every
@@ -266,6 +274,7 @@ struct bssh_profile_t {
 	 */
 	static bssh_profile_t from_target(const QString &target) {
 		bssh_profile_t profile;
+		profile.port = 0;
 		QString rest = target;
 
 		const int at = rest.lastIndexOf(QLatin1Char('@'));
@@ -305,7 +314,14 @@ struct bssh_profile_t {
 			}
 		}
 		profile.host = rest;
-		if (profile.user.isEmpty()) profile.user = qEnvironmentVariable("USER");
+		if (profile.port == 0) {
+			profile.port = 22;
+			profile.port_assumed = true;
+		}
+		if (profile.user.isEmpty()) {
+			profile.user = qEnvironmentVariable("USER");
+			profile.user_assumed = true;
+		}
 
 		return profile;
 	}
