@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QScrollArea>
+#include <QScroller>
 #include <QSettings>
 #include <QPlainTextEdit>
 #include <QProcess>
@@ -114,6 +115,9 @@ void sshd_window_test::without_access_it_asks_and_does_not_start() {
 	bssh_sshd_window window(&platform);
 	QVERIFY(!child<QWidget>(window, "sshd-access")->isHidden());
 	QVERIFY(!child<QPushButton>(window, "sshd-toggle")->isEnabled());
+
+	/* Taller than a phone: a finger has to be able to move it. */
+	QVERIFY(QScroller::hasScroller(window.findChild<QScrollArea *>()->viewport()));
 
 	child<QPushButton>(window, "sshd-grant")->click();
 	QCOMPARE(platform.requests, 1);

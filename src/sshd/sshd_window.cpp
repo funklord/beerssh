@@ -1,8 +1,8 @@
 #include "sshd/sshd_window.h"
 
-#include <QCoreApplication>
 #include <QCheckBox>
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QMessageBox>
 #include <QDir>
 #include <QFile>
@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QScroller>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTime>
@@ -253,6 +254,8 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	scroll->setWidget(content);
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
+	/* By a finger anywhere on it, not only by its thin bar. */
+	QScroller::grabGesture(scroll->viewport(), QScroller::LeftMouseButtonGesture);
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(0, 0, 0, 0);
 	outer->addWidget(scroll);
