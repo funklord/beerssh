@@ -18437,3 +18437,40 @@ void layout_test::a_column_becomes_tiles_under_the_keyboard_focus() {
 		QTRY_VERIFY(panes->view_for(typed_in)->hasFocus());
 	}
 }
+
+/*
+ * The forms' keyboard is in the main window and Android's is held down for
+ * it, so the custom key row could not be typed in on a phone at all.
+ */
+void layout_test::a_dialog_with_a_field_has_the_forms_keyboard() {
+	const forced_touch_t phone(1);
+	const bool sip = qApp->autoSipEnabled();
+	const auto back = qScopeGuard([sip] { qApp->setAutoSipEnabled(sip); });
+
+	const QString spec = QStringLiteral("esc tab");
+	qApp->setAutoSipEnabled(true);
+	{
+		bssh_key_row_editor editor(spec);
+		QVERIFY2(!editor.findChild<sk_keyboard *>(), "two keyboards where Android's is the one in use");
+	}
+
+	qApp->setAutoSipEnabled(false);
+	bssh_key_row_editor editor(spec);
+	editor.show();
+	editor.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&editor));
+	QLineEdit *field = editor.findChild<QLineEdit *>();
+	QVERIFY(field);
+	field->setFocus();
+	sk_keyboard *keyboard = editor.findChild<sk_keyboard *>();
+	QVERIFY(keyboard);
+	QTRY_VERIFY(keyboard->isVisible());
+
+	emit keyboard->hide_requested();
+	QTRY_VERIFY(!keyboard->isVisible());
+	field->setFocus();
+	QTRY_VERIFY(keyboard->isVisible());
+	emit keyboard->system_keyboard_requested();
+	QVERIFY(!keyboard->isVisible());
+	QVERIFY(qApp->autoSipEnabled());
+}

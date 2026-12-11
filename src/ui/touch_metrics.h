@@ -111,6 +111,7 @@ void bssh_fit_menu_to_input(QMenu *menu);
  * For a dialog, at the end of its constructor: on a phone it is the whole
  * screen and its controls are a finger's. Left to the size it asks for, the
  * import of an SSH config was wider than the phone, with Import past the edge.
+ * With a field to type in it gets the forms' keyboard, where that is in use.
  */
 void bssh_fit_dialog_to_input(QDialog *dialog);
 

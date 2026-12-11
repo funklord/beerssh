@@ -94,6 +94,7 @@ private slots:
 	void hidden_bars_are_reached_from_the_corner();
 	void several_terminals_each_have_their_own_menu_entries();
 	void a_column_becomes_tiles_under_the_keyboard_focus();
+	void a_dialog_with_a_field_has_the_forms_keyboard();
 	void the_drum_steps_with_the_wheel_and_a_drag_and_wraps();
 
 	/*

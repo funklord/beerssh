@@ -1,5 +1,6 @@
 #include "ui/colour_editor.h"
 
+#include <QApplication>
 #include <QColorDialog>
 #include <QDialogButtonBox>
 #include <QGridLayout>
@@ -8,6 +9,7 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QToolButton>
+#include <QScopeGuard>
 #include <QScrollArea>
 #include <QScroller>
 #include <QVBoxLayout>
@@ -221,6 +223,11 @@ void bssh_colour_editor::pick(int slot, QRgb *target, QToolButton *swatch, const
 	 * already knows, it remembers custom colours across the session, and
 	 * on every platform it is the one place a colour is chosen.
 	 */
+	/* Its fields are Qt's and get Android's keyboard, which is otherwise kept
+	 * down where the forms have one of their own (sec 6.2). */
+	const bool held_down = !qApp->autoSipEnabled();
+	if (held_down) qApp->setAutoSipEnabled(true);
+	const auto back = qScopeGuard([held_down] { if (held_down) qApp->setAutoSipEnabled(false); });
 	const QColor chosen = QColorDialog::getColor(
 	        QColor(*target), this, QStringLiteral("Choose %1").arg(label.toLower()));
 

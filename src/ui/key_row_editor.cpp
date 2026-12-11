@@ -109,6 +109,7 @@ bssh_key_row_editor::bssh_key_row_editor(const QString &spec, QWidget *parent)
 		}
 	});
 
+	column->addStretch(1);
 	column->addWidget(m_buttons);
 
 	connect(m_spec, &QLineEdit::textChanged, this, &bssh_key_row_editor::refresh);

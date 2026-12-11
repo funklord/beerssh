@@ -1,7 +1,10 @@
 #include "ui/touch_metrics.h"
 
 #include "platform/platform.h"
+#include "softkeys/focus_target.h"
+#include "softkeys/keyboard.h"
 
+#include <QApplication>
 #include <QDialog>
 #include <QFont>
 #include <QMenu>
@@ -13,7 +16,10 @@
 #include <QEvent>
 #include <QSlider>
 #include <QKeySequenceEdit>
+#include <QInputMethod>
+#include <QLayout>
 #include <QLineEdit>
+#include <QPointer>
 #include <QStyledItemDelegate>
 #include <QWidget>
 
@@ -124,6 +130,54 @@ void bssh_apply_touch_menu(QMenu *menu, bool touch) {
 	                            .arg(BSSH_TOUCH_TARGET_DP - 16));
 }
 
+namespace {
+
+/*
+ * The forms' keyboard, for a dialog (sec 6.2). Theirs is in the main window
+ * and a dialog is another, and Android's is held down while theirs is the one
+ * in use -- so a field in a dialog had none at all.
+ */
+class dialog_keyboard : public QObject {
+public:
+	explicit dialog_keyboard(QDialog *dialog) : QObject(dialog), m_dialog(dialog) {
+		m_keyboard = new sk_keyboard(&m_target, dialog);
+		m_keyboard->setObjectName(QStringLiteral("dialog-keyboard"));
+		m_keyboard->set_pages({ QStringLiteral("letters"), QStringLiteral("editing"),
+		                        QStringLiteral("numbers") });
+		m_keyboard->set_system_key_shown(true);
+		m_keyboard->hide();
+		dialog->layout()->addWidget(m_keyboard);
+
+		connect(m_keyboard, &sk_keyboard::hide_requested, this, [] {
+			if (QWidget *focus = QApplication::focusWidget()) focus->clearFocus();
+		});
+		/* Android's for the rest of this dialog; the main window says again
+		 * which it is when the focus comes back to it. */
+		connect(m_keyboard, &sk_keyboard::system_keyboard_requested, this, [this] {
+			m_system = true;
+			m_keyboard->hide();
+			qApp->setAutoSipEnabled(true);
+			QGuiApplication::inputMethod()->show();
+		});
+		connect(qApp, &QApplication::focusChanged, this, [this](QWidget *, QWidget *now) {
+			if (!m_keyboard || !m_dialog->isVisible()) return;
+			m_keyboard->setVisible(!m_system && now && m_dialog->isAncestorOf(now)
+			                       && now->inputMethodQuery(Qt::ImEnabled).toBool());
+		});
+	}
+
+	/* Before the target it types into. */
+	~dialog_keyboard() override { delete m_keyboard; }
+
+private:
+	QDialog *m_dialog;
+	sk_focus_target m_target;
+	QPointer<sk_keyboard> m_keyboard;
+	bool m_system = false;
+};
+
+} /* namespace */
+
 void bssh_apply_touch_heights(QWidget *root, bool touch) {
 	if (!root || !touch) return;
 
@@ -187,6 +241,7 @@ void bssh_fit_dialog_to_input(QDialog *dialog) {
 	if (!dialog || !platform || !platform->is_touch_primary()) return;
 	bssh_apply_touch_heights(dialog, true);
 	dialog->setWindowState(dialog->windowState() | Qt::WindowMaximized);
+	if (!qApp->autoSipEnabled() && !dialog->findChildren<QLineEdit *>().isEmpty()) new dialog_keyboard(dialog);
 }
 
 void bssh_fit_menu_to_input(QMenu *menu) {

@@ -6,3 +6,10 @@ file = "src/ui/touch_metrics.cpp"
 find = "\tdialog->setWindowState(dialog->windowState() | Qt::WindowMaximized);\n"
 replace = ""
 expect = "every_touch_surface_fits_a_phone"
+
+[[sabotage]]
+name = "a dialog with a field has no keyboard"
+file = "src/ui/touch_metrics.cpp"
+find = "new dialog_keyboard(dialog);\n"
+replace = "{}\n"
+expect = "a_dialog_with_a_field_has_the_forms_keyboard"
