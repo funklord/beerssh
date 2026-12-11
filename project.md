@@ -475,6 +475,20 @@ wolfSSL are lighter but add integration risk. Settled at build setup, which is
 where this said it would be: desktop links the system OpenSSL, and
 `tool/build-deps-android.sh` cross-builds a pinned copy for Android.
 
+### 4.0 Reaching a host with several addresses -- **[FIXED 2026-12-11]**
+
+libssh kept the first address whose connection was under way and dropped the
+rest, so a host whose IPv6 is behind a firewall, or a phone on a network
+whose IPv6 goes nowhere, could not be reached by its name, where `ssh` gets
+there after a wait. `libssh-patch/0004` gives each address 250 ms before the
+next is tried beside it, and takes the first that answers (RFC 8305). In
+libssh rather than a dialler of ours handing over a socket, because a
+`ProxyCommand` from `~/.ssh/config` is run in the same place (§16).
+`an_address_that_does_not_answer_does_not_cost_the_host`.
+
+Nagle's algorithm is off too, as ssh has it for a terminal: a key typed
+before the last was acknowledged waited a round trip to be sent.
+
 ### 4.1 Old equipment -- **[BUILT 2026-12-11]**
 
 A switch, a router or a disk box of ten years ago offers SHA-1 key exchange

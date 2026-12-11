@@ -1,0 +1,182 @@
+Subject: [PATCH] connect: try a host's addresses side by side
+
+ssh_connect_host_nonblocking() keeps the first address whose connect() is
+under way and closes every later one, so a host with an IPv6 address that
+does not answer and an IPv4 one that does cannot be reached. OpenSSH's
+client reaches it, after a timeout.
+
+Give each address a head start of 250 ms over the next, as RFC 8305
+recommends, and take the first that is connected. A host with one address
+is connected to as before.
+
+--- a/src/connect.c
++++ b/src/connect.c
+@@ -151,6 +151,86 @@
+                       sizeof(opt));
+ }
+ 
++/* How long an address has before the next is tried beside it: what RFC 8305
++ * recommends, and not noticed where the first one works. */
++#define CONNECT_HEAD_START_MS 250
++
++/* As many addresses as are tried at once. */
++#define CONNECT_MAX_PENDING 8
++
++/**
++ * @internal
++ *
++ * @brief Wait for the first of some connecting sockets to be connected.
++ *
++ * The ones that fail are closed and taken out of the list, and the error of
++ * the last of them is set on the session.
++ *
++ * @param[in]     session     The session to report an error on.
++ * @param[in,out] pending     The sockets, each with a connect() in progress.
++ * @param[in,out] count       How many there are, and how many are left.
++ * @param[in]     timeout_ms  How long to wait.
++ *
++ * @return  The connected socket, which is out of the list, or
++ *          SSH_INVALID_SOCKET if there is none yet or none left.
++ */
++static socket_t connect_wait_any(ssh_session session,
++                                 socket_t *pending,
++                                 size_t *count,
++                                 int timeout_ms)
++{
++    struct ssh_timestamp ts;
++
++    ssh_timestamp_init(&ts);
++    while (*count > 0) {
++        ssh_pollfd_t fds[CONNECT_MAX_PENDING];
++        int left = ssh_timeout_update(&ts, timeout_ms);
++        size_t i;
++        int rc;
++
++        for (i = 0; i < *count; i++) {
++            fds[i].fd = pending[i];
++            fds[i].events = POLLOUT;
++            fds[i].revents = 0;
++        }
++        rc = ssh_poll(fds, *count, left);
++        if (rc < 0 && errno == EINTR) {
++            continue;
++        }
++        if (rc <= 0) {
++            return SSH_INVALID_SOCKET;
++        }
++
++        /* From the last, so that taking one out moves none still to see */
++        for (i = *count; i-- > 0;) {
++            char err_msg[SSH_ERRNO_MSG_MAX] = {0};
++            int err = 0;
++            socklen_t len = sizeof(err);
++            socket_t s = pending[i];
++
++            if (fds[i].revents == 0) {
++                continue;
++            }
++            memmove(&pending[i],
++                    &pending[i + 1],
++                    (*count - i - 1) * sizeof(pending[0]));
++            (*count)--;
++
++            if (getsockopt(s, SOL_SOCKET, SO_ERROR, (char *)&err, &len) == 0 &&
++                err == 0) {
++                return s;
++            }
++            ssh_set_error(session,
++                          SSH_FATAL,
++                          "Failed to connect: %s",
++                          ssh_strerror(err, err_msg, SSH_ERRNO_MSG_MAX));
++            ssh_connect_socket_close(s);
++        }
++    }
++
++    return SSH_INVALID_SOCKET;
++}
++
+ /**
+  * @internal
+  *
+@@ -163,7 +243,11 @@
+ socket_t ssh_connect_host_nonblocking(ssh_session session, const char *host,
+                                       const char *bind_addr, int port)
+ {
+-    socket_t s = -1, first = -1;
++    socket_t s = -1;
++    socket_t pending[CONNECT_MAX_PENDING];
++    size_t count = 0;
++    size_t i;
++    long timeout_ms;
+     int rc;
+     struct addrinfo *ai = NULL;
+     struct addrinfo *itr = NULL;
+@@ -260,16 +344,25 @@
+                               ssh_strerror(errno, err_msg, SSH_ERRNO_MSG_MAX));
+                 ssh_connect_socket_close(s);
+                 s = -1;
+-            } else {
+-                if (first == -1) {
+-                    first = s;
+-                } else { /* errno == EINPROGRESS */
+-                    /* save only the first "working" socket */
+-                    ssh_connect_socket_close(s);
+-                    s = -1;
+-                }
++                continue;
++            }
++
++            /* In progress. The last address is waited for by the caller if
++             * it is the only one, as always; otherwise it has a head start
++             * over the next, and whichever answers first is taken. */
++            pending[count++] = s;
++            s = -1;
++            if (itr->ai_next == NULL || count == CONNECT_MAX_PENDING) {
++                break;
++            }
++            s = connect_wait_any(session,
++                                 pending,
++                                 &count,
++                                 CONNECT_HEAD_START_MS);
++            if (s == SSH_INVALID_SOCKET) {
++                s = -1;
++                continue;
+             }
+-            continue;
+         }
+ 
+         break;
+@@ -277,13 +370,26 @@
+ 
+     freeaddrinfo(ai);
+ 
+-    /* first let's go through all the addresses looking for immediate
+-     * connection, otherwise return the first address without error or error */
+-    if (s == -1) {
+-        s = first;
+-    } else if (s != first && first != -1) {
+-        /* Clean up the saved socket if any */
+-        ssh_connect_socket_close(first);
++    if (s == -1 && count == 1) {
++        /* The one that is left: the caller waits for it */
++        return pending[0];
++    }
++    if (s == -1 && count > 1) {
++        timeout_ms = session->opts.timeout * 1000L +
++                     session->opts.timeout_usec / 1000;
++        if (timeout_ms <= 0) {
++            timeout_ms = 10000;
++        }
++        s = connect_wait_any(session, pending, &count, (int)timeout_ms);
++        if (s == SSH_INVALID_SOCKET && count > 0) {
++            ssh_set_error(session,
++                          SSH_FATAL,
++                          "Timeout connecting to %s",
++                          host);
++        }
++    }
++    for (i = 0; i < count; i++) {
++        ssh_connect_socket_close(pending[i]);
+     }
+ 
+     return s;

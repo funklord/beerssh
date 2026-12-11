@@ -213,8 +213,8 @@ outcome_t attempt(const QString &identity, bool trust_host_key = true,
 	if (!identity.isEmpty()) session->set_identity_file(identity);
 	if (!jump.isEmpty()) session->set_proxy_jump(jump);
 	if (!command.isEmpty()) session->set_command(command);
-	session->connect_to_host(QStringLiteral("127.0.0.1"), test_port(),
-	                          qEnvironmentVariable("USER"));
+	session->connect_to_host(qEnvironmentVariable("BSSH_TEST_SSH_HOST", QStringLiteral("127.0.0.1")),
+	                          test_port(), qEnvironmentVariable("USER"));
 
 	QTimer guard;
 	guard.setSingleShot(true);

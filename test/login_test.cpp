@@ -16,6 +16,8 @@
 #include <thread>
 #include <vector>
 
+#include <fcntl.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -890,4 +892,60 @@ void login_test::what_nobody_gave_is_the_ssh_configs_to_say() {
 	QCOMPARE(who_got_in(saved, server), QStringLiteral("deploy"));
 	saved.user = QStringLiteral("alice");
 	QCOMPARE(who_got_in(saved, server), QStringLiteral("alice"));
+}
+
+/*
+ * A name with two addresses, where the one tried first says nothing: a host
+ * whose IPv6 is behind a firewall. localhost is both here, and ::1 is made
+ * one that says nothing by filling the queue of a listener nobody accepts
+ * from.
+ */
+void login_test::an_address_that_does_not_answer_does_not_cost_the_host() {
+	struct addrinfo hints, *found = nullptr;
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_socktype = SOCK_STREAM;
+	if (::getaddrinfo("localhost", nullptr, &hints, &found) != 0) QSKIP("no localhost here");
+	QList<int> families;
+	for (const struct addrinfo *each = found; each; each = each->ai_next) families << each->ai_family;
+	::freeaddrinfo(found);
+	if (families.value(0) != AF_INET6 || !families.contains(AF_INET))
+		QSKIP("localhost is not an IPv6 address and then an IPv4 one here");
+
+	script_t script;
+	script.open_to_all = true;
+	scripted_server server(script);
+	QVERIFY(server.port());
+
+	struct sockaddr_in6 there;
+	memset(&there, 0, sizeof(there));
+	there.sin6_family = AF_INET6;
+	there.sin6_addr = in6addr_loopback;
+	there.sin6_port = htons(server.port());
+	QList<int> held;
+	const auto release = qScopeGuard([&held] { for (int fd : held) ::close(fd); });
+	const int deaf = ::socket(AF_INET6, SOCK_STREAM, 0);
+	held << deaf;
+	const int on = 1;
+	::setsockopt(deaf, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof(on));
+	if (::bind(deaf, reinterpret_cast<struct sockaddr *>(&there), sizeof(there)) != 0 || ::listen(deaf, 0) != 0)
+		QSKIP("no IPv6 loopback here");
+	bool silent = false;
+	for (int i = 0; i < 64 && !silent; ++i) {
+		const int fd = ::socket(AF_INET6, SOCK_STREAM, 0);
+		held << fd;
+		::fcntl(fd, F_SETFL, O_NONBLOCK);
+		::connect(fd, reinterpret_cast<struct sockaddr *>(&there), sizeof(there));
+		struct pollfd answer = { fd, POLLOUT, 0 };
+		silent = ::poll(&answer, 1, 150) == 0;
+	}
+	if (!silent) QSKIP("a full queue answers here");
+
+	bssh_profile_t host;
+	host.host = QStringLiteral("localhost");
+	host.port = server.port();
+	host.user = QStringLiteral("alice");
+	QElapsedTimer timer;
+	timer.start();
+	QCOMPARE(who_got_in(host, server), QStringLiteral("alice"));
+	QVERIFY2(timer.elapsed() < 6000, qPrintable(QString::number(timer.elapsed())));
 }

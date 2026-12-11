@@ -1054,6 +1054,11 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 	long timeout_s = BSSH_SSH_TIMEOUT_S;
 	ssh_options_set(m_session, SSH_OPTIONS_TIMEOUT, &timeout_s);
 
+	/* Nagle off, as ssh has it for a terminal: with it on, a key typed
+	 * before the last one was acknowledged waits a round trip to be sent. */
+	const int at_once = 1;
+	ssh_options_set(m_session, SSH_OPTIONS_NODELAY, &at_once);
+
 	if (!set_option(SSH_OPTIONS_SSH_DIR, bssh_key_directory().toUtf8().constData(), "the key directory") ||
 	     !set_option(SSH_OPTIONS_HOST, host_utf8.constData(), "the host") ||
 	     !set_option(SSH_OPTIONS_PORT, &port_value, "the port") ||

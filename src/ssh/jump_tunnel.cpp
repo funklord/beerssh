@@ -234,6 +234,8 @@ bool bssh_jump_tunnel::reach(const hop_t &hop, const QString &known_hosts, const
 	 */
 	long timeout_s = 10;
 	ssh_options_set(m_session, SSH_OPTIONS_TIMEOUT, &timeout_s);
+	const int at_once = 1;   /* Nagle off; it carries what is typed */
+	ssh_options_set(m_session, SSH_OPTIONS_NODELAY, &at_once);
 
 	ssh_options_set(m_session, SSH_OPTIONS_SSH_DIR, bssh_key_directory().toUtf8().constData());
 	ssh_options_set(m_session, SSH_OPTIONS_HOST, host_utf8.constData());
