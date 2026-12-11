@@ -7,6 +7,7 @@
 
 #include "softkeys/focus_target.h"
 
+class QTimer;
 class QBoxLayout;
 class QCheckBox;
 class QDialogButtonBox;
@@ -96,6 +97,7 @@ private:
 	sk_keyboard_switch *m_switch = nullptr;
 	sk_focus_target m_target;
 	bool m_softkeys = false;
+	QTimer *m_turned = nullptr;   /* running while the screen is being turned */
 };
 
 /*

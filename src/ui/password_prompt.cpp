@@ -359,9 +359,29 @@ void bssh_password_prompt::place_remember(int wide) {
 	}
 }
 
+/* Android's own turn takes about this long to be drawn. */
+static const int BSSH_TURN_SETTLE_MS = 300;
+
 void bssh_password_prompt::showEvent(QShowEvent *event) {
 	QDialog::showEvent(event);
 	update_keyboard();
+
+	/*
+	 * A turn or a fold while it is up. Turned to landscape, its margins
+	 * changed as well and it was fitted again for that; turned back, it
+	 * stayed at the top of the screen with the low keys of the other way up
+	 * (API 36 emulator, 2026-12-11). A moment after the last word of it:
+	 * the screen's size, the space on it and the safe area come one by one,
+	 * and fitted to some of them the prompt was cut off, or off the screen.
+	 */
+	if (m_keyboard && screen() && !m_turned) {
+		m_turned = new QTimer(this);
+		m_turned->setSingleShot(true);
+		m_turned->setInterval(BSSH_TURN_SETTLE_MS);
+		connect(m_turned, &QTimer::timeout, this, &bssh_password_prompt::update_keyboard);
+		connect(screen(), &QScreen::geometryChanged, m_turned, qOverload<>(&QTimer::start));
+		connect(screen(), &QScreen::availableGeometryChanged, m_turned, qOverload<>(&QTimer::start));
+	}
 
 	/*
 	 * The system keyboard, asked for: the field had the focus and no
@@ -401,7 +421,10 @@ void bssh_password_prompt::keyPressEvent(QKeyEvent *event) {
 
 bool bssh_password_prompt::event(QEvent *event) {
 	const bool handled = QDialog::event(event);
-	if (event->type() == QEvent::ContentsRectChange) fit_to_screen();
+	if (event->type() == QEvent::ContentsRectChange) {
+		fit_to_screen();
+		if (m_turned && m_turned->isActive()) m_turned->start();
+	}
 	return handled;
 }
 
