@@ -1,0 +1,87 @@
+Subject: [PATCH] channels: send an environment variable without waiting
+
+ssh_channel_request_env() asks for an answer to each variable and waits
+for it, so a client passing on the locale as OpenSSH's does pays a round
+trip for every one of them before its shell, and reports an error for
+each the server does not accept, which is most servers and most
+variables.
+
+Add ssh_channel_send_env(), which sends the same request and asks for no
+answer, as OpenSSH's client does.
+
+--- a/src/channels.c
++++ b/src/channels.c
+@@ -2732,6 +2732,53 @@
+ }
+ 
+ /**
++ * @brief Set an environment variable without waiting to hear whether the
++ * server took it.
++ *
++ * ssh_channel_request_env() waits for the answer, a round trip for each
++ * variable, and a server taking none of them is the usual case and no error.
++ * OpenSSH's client asks for no answer, and neither does this.
++ *
++ * @param[in]  channel  The channel, open and with no request outstanding.
++ *
++ * @param[in]  name     The name of the variable.
++ *
++ * @param[in]  value    The value to set.
++ *
++ * @return              SSH_OK if it was sent, SSH_ERROR if an error occurred.
++ */
++int ssh_channel_send_env(ssh_channel channel, const char *name, const char *value)
++{
++    ssh_buffer buffer = NULL;
++    int rc;
++
++    if (channel == NULL) {
++        return SSH_ERROR;
++    }
++    if (name == NULL || value == NULL ||
++        channel->request_state != SSH_CHANNEL_REQ_STATE_NONE) {
++        ssh_set_error_invalid(channel->session);
++        return SSH_ERROR;
++    }
++
++    buffer = ssh_buffer_new();
++    if (buffer == NULL) {
++        ssh_set_error_oom(channel->session);
++        return SSH_ERROR;
++    }
++    rc = ssh_buffer_pack(buffer, "ss", name, value);
++    if (rc != SSH_OK) {
++        ssh_set_error_oom(channel->session);
++        SSH_BUFFER_FREE(buffer);
++        return SSH_ERROR;
++    }
++
++    rc = channel_request(channel, "env", buffer, 0);
++    SSH_BUFFER_FREE(buffer);
++    return rc;
++}
++
++/**
+  * @brief Set environment variables.
+  *
+  * @param[in]  channel  The channel to set the environment variables.
+--- a/src/libssh.map
++++ b/src/libssh.map
+@@ -486,6 +486,7 @@
+ {
+     global:
+         ssh_session_detach_transport;
++        ssh_channel_send_env;
+         ssh_session_export_transport;
+         ssh_session_get_channel;
+         ssh_session_import_transport;
+--- a/include/libssh/libssh.h
++++ b/include/libssh/libssh.h
+@@ -488,6 +488,7 @@
+ LIBSSH_API int ssh_channel_read_nonblocking(ssh_channel channel, void *dest, uint32_t count,
+     int is_stderr);
+ LIBSSH_API int ssh_channel_request_env(ssh_channel channel, const char *name, const char *value);
++LIBSSH_API int ssh_channel_send_env(ssh_channel channel, const char *name, const char *value);
+ LIBSSH_API int ssh_channel_request_exec(ssh_channel channel, const char *cmd);
+ LIBSSH_API int ssh_channel_request_pty(ssh_channel channel);
+ LIBSSH_API int ssh_channel_request_pty_size(ssh_channel channel, const char *term,

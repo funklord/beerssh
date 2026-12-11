@@ -1,0 +1,30 @@
+# Sabotages for sec 7.0b: what a shell is told about the terminal and the
+# person at it, here and on a server. That it arrives is live_ssh_test's.
+
+[[sabotage]]
+name = "a bare LANG=C takes a server's UTF-8 away"
+file = "src/ssh/shell_environment.cpp"
+find = "\t\tif (encoding.contains(key) && !utf8.match(value).hasMatch()) continue;\n"
+replace = ""
+expect = "a_server_is_told_the_locale_and_the_colours"
+
+[[sabotage]]
+name = "a TERM without colours is said to have them"
+file = "src/ssh/shell_environment.cpp"
+find = "\t               ? QByteArrayLiteral(\"truecolor\") : QByteArray();\n"
+replace = "\t               ? QByteArrayLiteral(\"truecolor\") : QByteArrayLiteral(\"truecolor\");\n"
+expect = "a_server_is_told_the_locale_and_the_colours"
+
+[[sabotage]]
+name = "a local shell is taken for the terminal BeerSSH came from"
+file = "src/ssh/pty_session.cpp"
+find = "\t\tfor (const char *const *other = BSSH_OTHER_TERMINALS; *other; ++other) unsetenv(*other);\n"
+replace = ""
+expect = "a_shell_knows_the_terminal_it_is_in"
+
+[[sabotage]]
+name = "a local shell is not told of the colours"
+file = "src/ssh/pty_session.cpp"
+find = "\t\tif (!colorterm.isEmpty()) setenv(\"COLORTERM\", colorterm.constData(), 1);\n\t\telse unsetenv(\"COLORTERM\");\n"
+replace = ""
+expect = "a_shell_knows_the_terminal_it_is_in"

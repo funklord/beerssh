@@ -530,6 +530,7 @@ int bssh_session_host_run(const bssh_session_host_options_t *options) {
 	}
 	if (host->child == 0) {
 		setenv("TERM", "xterm-256color", 1);
+		setenv("COLORTERM", "truecolor", 1);
 		execvp(options->argv[0], options->argv);
 		_exit(127);
 	}

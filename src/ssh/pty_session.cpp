@@ -1,4 +1,5 @@
 #include "ssh/pty_session.h"
+#include "ssh/shell_environment.h"
 
 #include "platform/platform.h"
 
@@ -234,6 +235,7 @@ void bssh_pty_session::open_shell(int cols, int rows) {
 
 	const QByteArray directory = m_working_directory.toLocal8Bit();
 	const QByteArray term = m_term.toLocal8Bit();
+	const QByteArray colorterm = bssh_colorterm(m_term);
 	/*
 	 * Converted here for the reason the comment above gives: the child
 	 * may not allocate, and toLocal8Bit does.
@@ -257,6 +259,9 @@ void bssh_pty_session::open_shell(int cols, int rows) {
 		 * processes running the same event loop.
 		 */
 		if (!term.isEmpty()) setenv("TERM", term.constData(), 1);
+		for (const char *const *other = BSSH_OTHER_TERMINALS; *other; ++other) unsetenv(*other);
+		if (!colorterm.isEmpty()) setenv("COLORTERM", colorterm.constData(), 1);
+		else unsetenv("COLORTERM");
 
 		/*
 		 * And WHERE to look that TERM up, when the platform ships a

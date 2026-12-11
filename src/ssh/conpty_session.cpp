@@ -1,4 +1,5 @@
 #include "ssh/ssh_session.h"
+#include "ssh/shell_environment.h"
 
 #include <QByteArray>
 #include <QDir>
@@ -249,6 +250,8 @@ void bssh_conpty_session::open_shell(int cols, int rows) {
 	 */
 	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
 	if (!m_term.isEmpty()) environment.insert(QStringLiteral("TERM"), m_term);
+	const QByteArray colour = bssh_colorterm(m_term);
+	if (!colour.isEmpty()) environment.insert(QStringLiteral("COLORTERM"), QString::fromLatin1(colour));
 	QStringList pairs = environment.toStringList();
 	pairs.sort(Qt::CaseInsensitive);
 	QString block;

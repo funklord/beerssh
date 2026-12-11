@@ -1,3 +1,4 @@
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QtTest>
 #include <QTemporaryDir>
@@ -12,6 +13,7 @@
 #include "term/emulator.h"
 #include "platform/platform.h"
 #include "ssh/pty_session.h"
+#include "ssh/shell_environment.h"
 #include "ssh/working_directory.h"
 #include "input/input_router.h"
 
@@ -336,6 +338,63 @@ void pty_session_test::the_factory_asks_the_platform_for_the_terminfo_directory(
 
 	delete made;
 	delete quiet;
+}
+
+void pty_session_test::a_server_is_told_the_locale_and_the_colours() {
+	const auto sent = [](const QString &term, const QList<QPair<QString, QString>> &own) {
+		QProcessEnvironment environment;
+		for (const auto &each : own) environment.insert(each.first, each.second);
+		QStringList out;
+		for (const auto &each : bssh_environment_for_server(term, environment))
+			out << QString::fromLatin1(each.first + '=' + each.second);
+		return out;
+	};
+	const QString ours = QStringLiteral("xterm-256color");
+	QCOMPARE(sent(ours, { { "LANG", "sv_SE.UTF-8" }, { "LC_TIME", "en_DK.utf8" }, { "LC_COLLATE", "C" },
+	                      { "HOME", "/home/me" }, { "LANGUAGE", "sv" } }),
+	         QStringList({ "COLORTERM=truecolor", "LANG=sv_SE.UTF-8", "LC_COLLATE=C", "LC_TIME=en_DK.utf8" }));
+
+	/* What would take a server's own UTF-8 away, a Mac's name that is no
+	 * locale elsewhere, and what is no locale's name at all. */
+	QCOMPARE(sent(ours, { { "LANG", "C" }, { "LC_ALL", "sv_SE.ISO-8859-1" }, { "LC_CTYPE", "UTF-8" },
+	                      { "LC_TIME", "a b" }, { "LC_PAPER", "" } }),
+	         QStringList({ "COLORTERM=truecolor" }));
+	QCOMPARE(sent(ours, { { "LANG", "C.UTF-8" }, { "LC_CTYPE", "ca_ES.UTF-8@valencia" } }),
+	         QStringList({ "COLORTERM=truecolor", "LANG=C.UTF-8", "LC_CTYPE=ca_ES.UTF-8@valencia" }));
+
+	/* Less colour is a TERM without it. */
+	QCOMPARE(sent(QStringLiteral("vt100"), {}), QStringList());
+	QCOMPARE(sent(QStringLiteral("xterm"), {}), QStringList());
+	QCOMPARE(sent(QStringLiteral("xterm-direct"), {}), QStringList({ "COLORTERM=truecolor" }));
+}
+
+/* And not of the one BeerSSH was started from. */
+void pty_session_test::a_shell_knows_the_terminal_it_is_in() {
+	if (QStandardPaths::findExecutable(QStringLiteral("sh")).isEmpty()) QSKIP("no sh to ask");
+	const QByteArray konsole = qgetenv("KONSOLE_VERSION"), colour = qgetenv("COLORTERM");
+	qputenv("KONSOLE_VERSION", "230804");
+	qputenv("COLORTERM", "other");
+	const auto back = qScopeGuard([&] {
+		if (konsole.isNull()) qunsetenv("KONSOLE_VERSION");
+		else qputenv("KONSOLE_VERSION", konsole);
+		if (colour.isNull()) qunsetenv("COLORTERM");
+		else qputenv("COLORTERM", colour);
+	});
+	const struct { const char *term; const char *says; } cases[] = {
+		{ "xterm-256color", "truecolor//xterm-256color" }, { "vt100", "//vt100" },
+	};
+	for (const auto &one : cases) {
+		bssh_pty_session session;
+		QByteArray seen;
+		connect(&session, &bssh_ssh_session::bytes_received, this,
+		        [&seen](const QByteArray &bytes) { seen += bytes; });
+		session.set_command({ QStringLiteral("sh"), QStringLiteral("-c"),
+		                      QStringLiteral("echo \"<$COLORTERM/$KONSOLE_VERSION/$TERM>\"") });
+		session.set_term(QString::fromLatin1(one.term));
+		session.open_shell(80, 24);
+		QTRY_VERIFY_WITH_TIMEOUT(seen.contains('>'), 15000);
+		QCOMPARE(seen.mid(seen.indexOf('<') + 1, seen.indexOf('>') - seen.indexOf('<') - 1), QByteArray(one.says));
+	}
 }
 
 void pty_session_test::a_shipped_terminfo_reaches_the_shell() {

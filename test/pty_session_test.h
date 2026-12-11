@@ -20,6 +20,8 @@ private slots:
 	void a_session_mid_resize_still_moves();
 	void kitty_itself_decodes_what_the_router_sends();
 	void a_shell_starts_and_echoes_what_it_is_given();
+	void a_shell_knows_the_terminal_it_is_in();
+	void a_server_is_told_the_locale_and_the_colours();
 	void a_local_shell_lists_tmux_and_screen_beside_itself();
 
 	/* sec 6.4's dropped files: where "here" is, found without the shell's

@@ -1,5 +1,6 @@
 #include "ssh/ssh_session_libssh.h"
 #include "ssh/old_algorithms.h"
+#include "ssh/shell_environment.h"
 #include "ssh/key_material.h"
 
 #include "ssh/jump_tunnel.h"
@@ -1295,6 +1296,13 @@ void bssh_libssh_worker::do_open_shell(int cols, int rows) {
 		fail(session_error());
 		return;
 	}
+	/* No answer is waited for, and none refused is anybody's concern: a
+	 * server takes what its AcceptEnv says. The helper that keeps a shell
+	 * is told as well, though its channel is no terminal: the shell it
+	 * starts has what it was given. */
+	for (const auto &each : bssh_environment_for_server(m_term))
+		ssh_channel_send_env(m_channel, each.first.constData(), each.second.constData());
+
 	/*
 	 * A shell, or the command sec 8.6's -e named -- and the PTY above is
 	 * requested either way, which is what `ssh -t host htop` does and why

@@ -299,6 +299,53 @@ void live_ssh_test::a_named_key_authenticates()
 }
 
 /*
+ * As far as the shell: the one on the channel, and the one a helper starts
+ * and keeps (sec 5.6). LC_PAPER stands for the locale, since a login
+ * profile here may set LANG itself.
+ */
+void live_ssh_test::a_shell_there_has_the_locale_and_the_colours()
+{
+	if (!server_available()) return;
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	const QByteArray before = qgetenv("LC_PAPER");
+	qputenv("LC_PAPER", "sv_SE.UTF-8");
+	const auto back = qScopeGuard([&before] {
+		if (before.isNull()) qunsetenv("LC_PAPER");
+		else qputenv("LC_PAPER", before);
+	});
+
+	const bool helper = QFile::exists(qEnvironmentVariable("BSSH_TEST_SESSION_BIN"));
+	for (const bool kept : { false, true }) {
+		if (kept && !helper) continue;
+		bssh_profile_t profile;
+		profile.host = QStringLiteral("127.0.0.1");
+		profile.port = test_port();
+		profile.user = qEnvironmentVariable("USER");
+		profile.identity_file = test_key();
+		profile.resume_choice = kept ? bssh_profile_t::RESUME_ALWAYS : bssh_profile_t::RESUME_NEVER;
+		bssh_session session(profile);
+		session.resize(100, 20);
+		connect(&session, &bssh_session::host_key_unknown, &session, [&session] { session.accept_host_key(); });
+		session.connect_to_host();
+		const QRegularExpression said(QStringLiteral("got=([^\\s]*)\\."));
+		QRegularExpressionMatch match;
+		for (int tries = 0; tries < 10 && !match.hasMatch(); ++tries) {
+			session.emulator()->send_paste(QStringLiteral("echo \"go\"\"t=$LC_PAPER/$COLORTERM/$TERM.\""));
+			session.emulator()->send_char(U'\r', 0);
+			(void)QTest::qWaitFor([&] {
+				match = said.match(session.emulator()->screen().to_text());
+				return match.hasMatch();
+			}, 2000);
+		}
+		QVERIFY2(match.hasMatch(), qPrintable(session.emulator()->screen().to_text()));
+		QCOMPARE(match.captured(1), QStringLiteral("sv_SE.UTF-8/truecolor/xterm-256color"));
+		/* However it ends, a kept shell is not left on the host. */
+		session.disconnect_from_host();
+		QTest::qWait(300);
+	}
+}
+
+/*
  * The key alone is refused, by the server that takes it signed: as one of
  * BeerSSH's own, and as a file with its certificate beside it, locked too.
  */

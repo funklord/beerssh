@@ -6925,6 +6925,34 @@ rather than saving, in every script that uses it.
 - A few wide-glyph cases with wrapping switched off while a wrap is pending
   (`wide`). Guarded by `tool/sabotage/xterm-parity.toml`.
 
+### 7.0b What a shell is told, beside TERM -- **[BUILT 2026-12-11]**
+
+`ssh/shell_environment.h`. Two things every terminal and every
+distribution's `ssh` do, and BeerSSH did not:
+
+- **`COLORTERM=truecolor`**, in a local shell and sent to a server. Many
+  programs draw in 256 colours until they see it, whatever the terminal can
+  do. Not for a TERM whose name has no such colours: changing TERM is how a
+  person asks for less.
+- **The locale BeerSSH was started with, to a server**: `LANG` and `LC_*`, as
+  the `ssh` of Debian, Fedora and macOS sends them. A server with no default
+  of its own otherwise runs the session in plain ASCII (`locale charmap`
+  said `ANSI_X3.4-1968`). Never one that is not UTF-8, which `LANG=C` from a
+  bare desktop would force on a server that had better, and not a Mac's bare
+  `UTF-8`, which no other system has.
+
+A server takes what its `AcceptEnv` names. Sent without waiting for an
+answer, as OpenSSH does (`libssh-patch/0003`): libssh's own call costs a
+round trip for each variable. The helper that keeps a shell is told too,
+since it starts the shell. **A phone has no locale of the user's to send and
+none is made up**: `C.UTF-8` is unknown to some servers, and a name a server
+does not know turns every category to ASCII, its own good `LANG` included.
+
+A local shell is also no longer told that it is in the terminal BeerSSH was
+started from (`KONSOLE_VERSION`, `KITTY_WINDOW_ID` and the like).
+`a_shell_there_has_the_locale_and_the_colours` in `make check-ssh`, plain
+and kept; `tool/sabotage/shell-environment.toml`.
+
 ### 7.1 Modern terminal extensions — **[DECIDED to support, tiered]**
 
 VT100/xterm is the floor, not the target. Terminals have moved a long way

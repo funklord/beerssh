@@ -100,6 +100,7 @@ UsePAM no
 StrictModes no
 Subsystem sftp internal-sftp
 SetEnv PATH=$DIR/bin:/usr/bin:/bin XDG_RUNTIME_DIR=$DIR/run
+AcceptEnv LANG LC_* COLORTERM
 EOF
 
 # The program a kept session runs on the host (sec 5.6), found by PATH as it

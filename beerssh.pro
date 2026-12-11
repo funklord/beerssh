@@ -121,6 +121,7 @@ SOURCES += \
     src/ssh/jump_tunnel.cpp \
     src/ssh/login.cpp \
     src/ssh/old_algorithms.cpp \
+    src/ssh/shell_environment.cpp \
     src/ssh/ssh_session_libssh.cpp \
     src/term/emulator_vterm.cpp \
     src/term/vterm_modes.c \
@@ -217,6 +218,7 @@ HEADERS += \
     src/ssh/jump_tunnel.h \
     src/ssh/login.h \
     src/ssh/old_algorithms.h \
+    src/ssh/shell_environment.h \
     src/ssh/ssh_session_libssh.h \
     src/term/emulator.h \
     src/term/colour_scheme.h \
