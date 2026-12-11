@@ -1571,10 +1571,17 @@ int bssh_handoff_swap_mode() {
 				return each;
 		return nullptr;
 	};
+	/* Each step said as it happens, for a run that does not finish. */
+	const auto said = [](const char *what) {
+		printf("%s\n", what);
+		fflush(stdout);
+	};
+	QObject::connect(registry, &bssh_session_registry::session_given_away, [&said] { said("gave"); });
 	QElapsedTimer serving;
 	serving.start();
 	while (!back() && serving.elapsed() < 60000)
 		QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents, 50);
+	said(back() ? "took back" : "nothing came back");
 	QCoreApplication::processEvents();
 
 	QStringList panes;
@@ -1588,6 +1595,7 @@ int bssh_handoff_swap_mode() {
 	       window.isVisible() ? "open" : "closed");
 	fflush(stdout);
 	while (registry->count() > 0) registry->close(registry->at(0));
+	said("closed");
 	return arrived ? 0 : 1;
 }
 
@@ -1620,6 +1628,7 @@ void handoff_test::a_swap_with_another_program_trades_places() {
 	QVERIFY(point.listen());
 
 	QProcess other;
+	other.setProcessChannelMode(QProcess::SeparateChannels);
 	other.start(QCoreApplication::applicationFilePath(), { QStringLiteral("--handoff-swap") });
 	QVERIFY(other.waitForStarted(10000));
 	const auto stop = qScopeGuard([&other] {
@@ -1657,9 +1666,10 @@ void handoff_test::a_swap_with_another_program_trades_places() {
 	QCOMPARE(window.panes()->view_for(beside)->geometry(), beside_place);
 
 	/* There: the target where the given one was. */
-	QVERIFY(other.waitForFinished(30000));
-	const QByteArray said = (line + other.readAllStandardOutput()).trimmed();
-	QVERIFY2(said.endsWith("panes target kept, in its place, open"), said.constData());
+	const bool finished = other.waitForFinished(30000);
+	const QByteArray said = (line + other.readAllStandardOutput() + other.readAllStandardError()).trimmed();
+	QVERIFY2(finished, said.constData());
+	QVERIFY2(said.contains("panes target kept, in its place, open"), said.constData());
 	QCOMPARE(other.exitCode(), 0);
 
 	while (registry->count() > 0) registry->close(registry->at(0));
