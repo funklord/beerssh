@@ -969,26 +969,39 @@ void login_test::what_the_ssh_config_set_is_shown() {
 			if (line.startsWith(QStringLiteral("Set by your SSH config files: "))) return line.section(QStringLiteral(": "), 1);
 		return QString();
 	};
+	/*
+	 * The machine's own /etc/ssh/ssh_config is read too, and is not the
+	 * test's: macOS's sets Ciphers and MACs (CI, 2026-12-11). What it says
+	 * with no ~/.ssh/config is left out of both sides.
+	 */
+	const QStringList the_machines = said_of(bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port())))
+	                                         .split(QStringLiteral(", "), Qt::SkipEmptyParts);
+	const auto ours = [&](const QString &said) {
+		QStringList kept;
+		for (const QString &entry : said.split(QStringLiteral(", "), Qt::SkipEmptyParts))
+			if (!the_machines.contains(entry)) kept << entry;
+		return kept.join(QStringLiteral(", "));
+	};
 	{
 		const ssh_config_t config(QStringLiteral("Host nickname\n\tHostName 127.0.0.1\n\tUser deploy\n\tPort %1\n"
 		                                         "\tKexAlgorithms curve25519-sha256\n").arg(server.port()));
-		QCOMPARE(said_of(bssh_profile_t::from_target(QStringLiteral("nickname"))),
-		         QStringLiteral("HostName 127.0.0.1, User deploy, KexAlgorithms, Port %1").arg(server.port()));
+		QCOMPARE(ours(said_of(bssh_profile_t::from_target(QStringLiteral("nickname")))),
+		         ours(QStringLiteral("HostName 127.0.0.1, User deploy, KexAlgorithms, Port %1").arg(server.port())));
 	}
 	{
 		/* Nothing of this is used: the host says otherwise. */
 		const ssh_config_t config(QStringLiteral("Host *\n\tUser somebody-else\n\tPort 1\n"));
-		QCOMPARE(said_of(bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port()))), QString());
+		QCOMPARE(ours(said_of(bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port())))), QString());
 	}
 	{
 		/* Through nobody who answers, so it fails, which is when it is asked. */
 		const ssh_config_t config(QStringLiteral("Host *\n\tProxyJump gate@127.0.0.1:1\n"));
-		QCOMPARE(said_of(bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port()))),
-		         QStringLiteral("ProxyJump gate@127.0.0.1:1"));
+		QCOMPARE(ours(said_of(bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port())))),
+		         ours(QStringLiteral("ProxyJump gate@127.0.0.1:1")));
 	}
 	{
 		const ssh_config_t config(QStringLiteral("Host *\n\tProxyCommand false\n"));
-		QCOMPARE(said_of(bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port()))),
-		         QStringLiteral("ProxyCommand false"));
+		QCOMPARE(ours(said_of(bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port())))),
+		         ours(QStringLiteral("ProxyCommand false")));
 	}
 }
