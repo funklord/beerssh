@@ -550,6 +550,21 @@ A backgrounded app cannot reliably hold a socket open; Android will kill it.
 Solution: a **foreground service** with an ongoing notification, started when the
 first session connects and stopped when the last disconnects.
 
+**Swiped out of the recent apps, BeerSSH ends -- [FIXED 2026-12-11].** With a
+session open it could not be opened again: the service kept the process, Qt
+waited on Android's thread for `main()` to return, with no limit, and nobody had
+asked it to. Qt asks only where its event loop stops in the background, and
+`background_running` keeps ours going. The launcher showed the splash screen
+until a force-stop. `BsshLifecycle.onActivityDestroyed` has the program quit
+without the question about open sessions, which nobody could see, and ends the
+process after four seconds if that is not enough. `_exit()` once `main()`'s own
+are gone, since Qt's `System.exit()` crashed under Android's drawing threads one
+time in three. Seen on API 36: gone within 1.2 s, shell and notification with
+it, and it opens again. **Its sessions end with it**: a Qt 6 program cannot give
+its running self to a new activity (`QtActivityBase.onCreate` restarts it), so
+keeping them would mean a second process to hold them. A host with its shell
+kept on the server comes back to it.
+
 **Its status-bar mark is a prompt, not an upload's arrow -- [FIXED
 2026-11-11].** Both apps' notifications took the platform's
 `stat_sys_upload_done`, an upload-finished arrow, as the small icon,

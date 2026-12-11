@@ -26,6 +26,8 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 
+#include <unistd.h>
+
 namespace {
 
 /*
@@ -199,6 +201,24 @@ void scale_changed(JNIEnv *, jclass) {
 		for (QWindow *window : QGuiApplication::topLevelWindows())
 			if (window->handle())
 				QWindowSystemInterface::handleGeometryChange(window, window->handle()->geometry());
+	}, Qt::QueuedConnection);
+}
+
+/*
+ * The activity is gone for good (BsshLifecycle.onActivityDestroyed). exit()
+ * and not quit(), which asks the windows first, and one with a session open
+ * says no, to nobody.
+ */
+void gone(JNIEnv *, jclass) {
+	if (!qApp) return;
+	QMetaObject::invokeMethod(qApp, [] {
+		/*
+		 * And the process with it, once everything main() made is gone. Left
+		 * to Qt it is ended by System.exit(), which takes the globals away
+		 * under Android's drawing threads: a crash, in the phone's books.
+		 */
+		QObject::connect(qApp, &QObject::destroyed, [] { _exit(0); });
+		QCoreApplication::exit(0);
 	}, Qt::QueuedConnection);
 }
 
@@ -500,10 +520,11 @@ public:
 
 		const JNINativeMethod methods[] = {
 			{ "nativeForeground", "(Z)V", reinterpret_cast<void *>(foreground_changed) },
-			{ "nativeScaleChanged", "()V", reinterpret_cast<void *>(scale_changed) }
+			{ "nativeScaleChanged", "()V", reinterpret_cast<void *>(scale_changed) },
+			{ "nativeGone", "()V", reinterpret_cast<void *>(gone) }
 		};
 		QJniEnvironment env;
-		if (!env.registerNativeMethods("se/vibes/beerssh/BsshLifecycle", methods, 2)) {
+		if (!env.registerNativeMethods("se/vibes/beerssh/BsshLifecycle", methods, std::size(methods))) {
 			g_foreground_changed = nullptr;
 			return false;
 		}

@@ -11,6 +11,7 @@ import android.media.ImageReader;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -43,11 +44,15 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 	/* Registered from C++ before watch() is called. */
 	private static native void nativeForeground(boolean foreground);
 	private static native void nativeScaleChanged();
+	private static native void nativeGone();
 
 	/* How long a display may take to go, and how long a window has to be
 	 * unfocusable for Android to notice. */
 	private static final int BSSH_FOCUS_SETTLE_MS = 1000;
 	private static final int BSSH_FOCUS_OUT_MS = 200;
+
+	/* For saying goodbye to the servers; what has not ended by then is ended. */
+	private static final int BSSH_GONE_LIMIT_MS = 4000;
 
 	/* The activity while it is stopped, and null otherwise. */
 	private static volatile Activity stopped;
@@ -181,5 +186,25 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 	@Override
 	public void onActivityDestroyed(Activity activity) {
 		if (stopped == activity) stopped = null;
+		if (activity != BsshDisplayScale.activity() || activity.isChangingConfigurations()) return;
+
+		/*
+		 * Swiped out of the recent apps, with the service keeping the
+		 * process (project.md sec 5.1). Qt now waits on this thread for its
+		 * main() to return, with no limit, and asks it to only where the
+		 * event loop stops in the background, which ours does not. So BeerSSH
+		 * could not be opened again until it was stopped by force.
+		 */
+		nativeGone();
+		final Thread limit = new Thread(() -> {
+			try {
+				Thread.sleep(BSSH_GONE_LIMIT_MS);
+			} catch (InterruptedException e) {
+				/* Then it ends now. */
+			}
+			Process.killProcess(Process.myPid());
+		});
+		limit.setDaemon(true);
+		limit.start();
 	}
 }
