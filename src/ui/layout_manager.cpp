@@ -505,7 +505,15 @@ bool bssh_layout_manager::tile(int columns) {
 		if (row.children.size() == 1) grid.children.push_back(row.children.front());
 		else grid.children.push_back(row);
 	}
-	if (grid.children.size() == 1) grid = grid.children.front();
+	/*
+	 * One row: the row itself. Taken out before it is assigned -- assigning
+	 * grid a node held inside it destroyed that node first under libc++,
+	 * and macOS's CI got a grid of nothing (2026-12-12).
+	 */
+	if (grid.children.size() == 1) {
+		bssh_pane_node only = std::move(grid.children.front());
+		grid = std::move(only);
+	}
 	set_tree(grid);
 	return true;
 }

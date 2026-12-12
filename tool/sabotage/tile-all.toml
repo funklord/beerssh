@@ -4,8 +4,8 @@
 [[sabotage]]
 name = "Tile All leaves the shape as it was"
 file = "src/ui/layout_manager.cpp"
-find = "\tif (grid.children.size() == 1) grid = grid.children.front();\n\tset_tree(grid);\n"
-replace = "\tif (grid.children.size() == 1) grid = grid.children.front();\n"
+find = "\t\tgrid = std::move(only);\n\t}\n\tset_tree(grid);\n"
+replace = "\t\tgrid = std::move(only);\n\t}\n"
 expect = "tile_all_lays_the_panes_out_as_a_grid"
 
 [[sabotage]]
