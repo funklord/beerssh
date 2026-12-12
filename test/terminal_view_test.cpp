@@ -221,12 +221,14 @@ void terminal_view_test::an_emoji_is_drawn_in_colour() {
 	view.attach_screen(&screen);
 	const QImage frame = view.grab().toImage();
 
-	/* Drawn, and kept to its one cell: nothing in the cells either side. */
+	/* Drawn, and kept to its one cell: nothing in the cells either side.
+	 * A pixel's slack at each edge, the grid sitting a pixel in from the
+	 * widget's on some platforms (macOS, 2026-12-12). */
 	const QColor ground = frame.pixelColor(10 * view.cell_width(), 2);
 	int inside = 0;
 	for (int y = 0; y < view.cell_height(); ++y) {
 		for (int x = 3 * view.cell_width(); x < 6 * view.cell_width(); ++x) {
-			const bool own = x >= 4 * view.cell_width() && x < 5 * view.cell_width();
+			const bool own = x >= 4 * view.cell_width() - 1 && x <= 5 * view.cell_width();
 			if (frame.pixelColor(x, y) == ground) continue;
 			if (own) ++inside;
 			else QFAIL(qPrintable(QStringLiteral("the chipmunk spilled to x=%1 (its cell %2..%3)")

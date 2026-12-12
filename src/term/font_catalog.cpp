@@ -368,9 +368,32 @@ QString bssh_font_catalog::family_for_glyph(const QString &id, char32_t ch) cons
 	QString chosen = chain.isEmpty() ? QString() : chain.first();
 
 	/*
+	 * Only where an emoji can be: an emoji face also carries letters and
+	 * ideographs, proportional ones -- on Windows, with none of the chain
+	 * installed, Segoe UI Emoji was named for a Chinese character.
+	 */
+	const auto pictographic = [](char32_t c) {
+		/* Unicode's Extended_Pictographic, by block: never box drawing,
+		 * arrows in general or letters. */
+		if ((c >= 0x2600 && c <= 0x27bf) || (c >= 0x2300 && c <= 0x23ff) || (c >= 0x2b00 && c <= 0x2bff)
+		    || (c >= 0x1f000 && c <= 0x1faff))
+			return true;
+		switch (c) {
+		case 0x00a9: case 0x00ae: case 0x203c: case 0x2049: case 0x2122: case 0x2139:
+		case 0x2194: case 0x2195: case 0x2196: case 0x2197: case 0x2198: case 0x2199:
+		case 0x21a9: case 0x21aa: case 0x24c2: case 0x25aa: case 0x25ab: case 0x25b6:
+		case 0x25c0: case 0x25fb: case 0x25fc: case 0x25fd: case 0x25fe: case 0x2934:
+		case 0x2935: case 0x3030: case 0x303d: case 0x3297: case 0x3299:
+			return true;
+		default:
+			return false;
+		}
+	};
+
+	/*
 	 * An emoji is a picture before it is any font's monochrome outline:
 	 * DejaVu and Unifont carry some, and a colour face is what the person
-	 * sending it saw. Anything else the chain lacks gets the emoji face
+	 * sending it saw. A pictograph the chain lacks gets the emoji face
 	 * last, since a picture squeezed into a cell beats an empty box (the
 	 * holder, 2026-12-12: "ordinary colour emoji show as empty boxes").
 	 */
@@ -393,7 +416,7 @@ QString bssh_font_catalog::family_for_glyph(const QString &id, char32_t ch) cons
 			break;
 		}
 	}
-	if (!found && ch > U' ' && emoji_has()) chosen = emoji;
+	if (!found && pictographic(ch) && emoji_has()) chosen = emoji;
 
 	glyphs.insert(ch, chosen);
 	return chosen;

@@ -229,9 +229,11 @@ void font_catalog_test::glyph_lookup_answers_from_the_chain_and_repeats_itself()
 	 * for) and a CJK ideograph (what Noto is in the chain for). Which
 	 * family serves each depends on what is installed, so the assertion is
 	 * the invariant rather than the outcome: the answer is always a member
-	 * of the chain, never some family Qt found on its own.
+	 * of the chain, never some family Qt found on its own -- nor the colour
+	 * emoji face, which has letters too (Segoe UI Emoji was named for U+4E2D on
+	 * Windows, 2026-12-12).
 	 */
-	const char32_t samples[] = { U'A', U'─', U'中' };
+	const char32_t samples[] = { U'A', U'─', U'中', U'é', U'Ж' };
 
 	for (char32_t sample : samples) {
 		const QString family = catalog.family_for_glyph(id, sample);
