@@ -68,6 +68,7 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 	public static void watch(Context context) {
 		Application application = (Application) context.getApplicationContext();
 		application.registerActivityLifecycleCallbacks(new BsshLifecycle());
+		BsshExits.record(context);
 		final Activity activity = BsshDisplayScale.activity();
 		if (activity != null) activity.runOnUiThread(() -> scale_watch(activity));
 	}
@@ -195,6 +196,7 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 		 * event loop stops in the background, which ours does not. So BeerSSH
 		 * could not be opened again until it was stopped by force.
 		 */
+		BsshExits.note("its activity was destroyed (swiped from the recent apps, or Android took it)");
 		nativeGone();
 		final Thread limit = new Thread(() -> {
 			try {

@@ -1401,6 +1401,21 @@ BeerSSH the next time its page is built).
 ("Stop optimising battery usage?", `RequestIgnoreBatteryOptimizations`), not a
 vendor page; Allow put beersshd on the list and the line went.
 
+**Why BeerSSH last ended, readable without adb [BUILT 2026-12-12].** The
+holder: "when terminal is in the bg it often resets on mobile". Three causes
+look alike from the phone: the connection dropping and a reconnect starting
+a new shell (answered by kept shells being on by default, sec 5.6); Android
+killing the process (memory, a vendor's battery manager); and the activity
+being destroyed, after which BeerSSH ends itself on purpose (a swipe from the
+recent apps, `BsshLifecycle.onActivityDestroyed`). Which one needs evidence,
+and the phone's debugging is off. So at each start `BsshExits` appends the
+exit reasons Android keeps for the app (`getHistoricalProcessExitReasons`,
+Android 11) to `Documents/BeerSSH/exits.txt` -- shared storage, no permission
+needed to make it, served by beersshd (sec 19.8) -- and the self-ending writes
+its own line first, since Android records it only as a signal. Seen on the API
+36 emulator: a `kill -9` in the background read back over beersshd's SFTP as
+"signaled status=9 importance=400". Bounded at 64 KiB, the older half dropped.
+
 ### 5.5 The desktop equivalent — **[DECIDED, and built]**
 No service, no notification channel, no OS permission: a desktop process that
 holds a socket open simply keeps holding it. What still needs deciding is what
