@@ -1619,6 +1619,16 @@ android-check-beerssh:
 		echo "android:   run: tool/build-deps-android.sh $(ANDROID_ABI), which rebuilds it" >&2; \
 		exit 1; \
 	fi
+	@# Nor one built before a patch in libssh-patch/ was added or changed:
+	@# a new function fails the compile, but a patch that changes what
+	@# libssh does would build an APK on the old libssh without a word.
+	@# The checksum is the one tool/build-deps-android.sh records.
+	@patches=$$(cat libssh-patch/*.patch | sha256sum | cut -d' ' -f1); \
+	if ! grep -q "patches=$$patches" deps/android/$(ANDROID_ABI)/lib/libssh.config 2>/dev/null; then \
+		echo "android: deps/android/$(ANDROID_ABI) has libssh without the current libssh-patch/." >&2; \
+		echo "android:   run: tool/build-deps-android.sh $(ANDROID_ABI), which rebuilds it" >&2; \
+		exit 1; \
+	fi
 
 .PHONY: android-check-beerssh
 
