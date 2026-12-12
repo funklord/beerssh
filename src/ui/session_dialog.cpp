@@ -415,18 +415,15 @@ QWidget *bssh_session_dialog::build_session_page() {
 	QHBoxLayout *server = new QHBoxLayout();
 	server->addWidget(m_resume_session, 1);
 	server->addWidget(m_old_algorithms);
-	/*
-	 * Only where there is an agent to forward: a phone has none of its own
-	 * and Windows' is no socket (ssh/agent_forward.h).
-	 */
-#if !defined(Q_OS_ANDROID) && !defined(_WIN32)
+	/* The host's own keys where it has any, or else this computer's agent,
+	 * which on Windows is no socket (ssh/agent_forward.h). */
 	m_forward_agent = new QCheckBox(QStringLiteral("Forward the agent"), page);
 	m_forward_agent->setObjectName(QStringLiteral("forward_agent"));
 	m_forward_agent->setToolTip(QStringLiteral(
-	        "A shell there may use the keys of this computer's SSH agent, for git or "
-	        "ssh onwards. Whoever is root there can use them too, while connected."));
+	        "A shell there may use this host's keys, or else those of this computer's "
+	        "SSH agent, for git or ssh onwards. Whoever is root there can use them "
+	        "too, while connected."));
 	server->addWidget(m_forward_agent);
-#endif
 	/* Named here: a form names the field of a row and not a layout's. */
 	QLabel *keeps_shell = new QLabel(QStringLiteral("Keep the shell on the server:"), page);
 	keeps_shell->setBuddy(m_resume_session);

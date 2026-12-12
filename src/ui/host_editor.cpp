@@ -285,6 +285,17 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	                        "only where the server has nothing better."),
 	        this));
 
+	/* Off unless asked for; the keys are this host's own (ssh/agent_forward.h). */
+	m_forward_agent = new QCheckBox(QStringLiteral("Forward the agent"), this);
+	m_forward_agent->setObjectName(QStringLiteral("forward_agent"));
+	m_forward_agent->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
+	body->addWidget(m_forward_agent);
+	body->addWidget(bssh_wrapped_note(
+	        QStringLiteral("A shell there may use this host's SSH keys, for git or ssh "
+	                        "onwards. Whoever is root there can use them too, while "
+	                        "connected."),
+	        this));
+
 	/* Per host and off unless asked for; see bssh_kept_scrollback. */
 	m_keep_scrollback = new QCheckBox(QStringLiteral("Keep this host's scrollback after closing"),
 	                                  this);
@@ -455,6 +466,7 @@ void bssh_host_editor::set_profile(const bssh_profile_t &profile) {
 	m_keep_scrollback->setChecked(profile.keep_scrollback);
 	m_resume_session->setCurrentIndex(m_resume_session->findData(int(profile.resume_choice)));
 	m_old_algorithms->setChecked(profile.old_algorithms);
+	m_forward_agent->setChecked(profile.forward_agent);
 
 	const QJsonObject resolved = resolved_settings();
 
@@ -632,6 +644,7 @@ bssh_profile_t bssh_host_editor::profile() const {
 	edited.keep_scrollback = m_keep_scrollback->isChecked();
 	edited.resume_choice = bssh_profile_t::resume_choice_t(m_resume_session->currentData().toInt());
 	edited.old_algorithms = m_old_algorithms->isChecked();
+	edited.forward_agent = m_forward_agent->isChecked();
 
 	/*
 	 * Sparse appearance overrides, computed by the same function the

@@ -37,3 +37,31 @@ file = "src/session/session_main.c"
 find = "\tpoint_agent(path);\n"
 replace = ""
 expect = "a_kept_shell_reaches_the_agent_after_a_drop"
+
+[[sabotage]]
+name = "the host's own keys never reach the agent"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\t\tm_agent->set_keys(keys);\n"
+replace = ""
+expect = "the_hosts_own_keys_are_forwarded_with_no_agent_here"
+
+[[sabotage]]
+name = "a channel for the host's keys is never answered"
+file = "src/ssh/agent_forward.cpp"
+find = "\t\tif (!broken && served && !serve(link)) broken = true;\n"
+replace = ""
+expect = "the_hosts_own_keys_are_forwarded_with_no_agent_here"
+
+[[sabotage]]
+name = "a request is signed with no key it names"
+file = "src/ssh/agent_forward.cpp"
+find = "\t\t\tif (each.blob != blob) continue;\n"
+replace = "\t\t\tif (each.blob == blob) continue;\n"
+expect = "the_hosts_own_keys_are_forwarded_with_no_agent_here"
+
+[[sabotage]]
+name = "the hash an RSA request asks for is ignored"
+file = "libssh/src/pki.c"
+find = "        if (flags & SSH_AGENT_RSA_SHA2_512) {\n            hash_type = SSH_DIGEST_SHA512;\n        } else if (flags & SSH_AGENT_RSA_SHA2_256) {"
+replace = "        if (0) {\n            hash_type = SSH_DIGEST_SHA512;\n        } else if (0) {"
+expect = "the_hosts_own_keys_are_forwarded_with_no_agent_here"

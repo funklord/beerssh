@@ -252,7 +252,10 @@ public slots:
 		m_port_assumed = port;
 	}
 	void do_set_identity_file(const QString &path);
-	void do_set_offered_keys(const QList<QByteArray> &keys) { m_offered_keys = keys; }
+	void do_set_offered_keys(const QList<QByteArray> &keys) {
+		m_offered_keys = keys;
+		m_agent->set_keys(keys);
+	}
 	void do_set_proxy_jump(const QString &spec);
 	void apply_identity_file();
 	void drain();
@@ -1354,10 +1357,11 @@ void bssh_libssh_worker::do_open_shell(int cols, int rows) {
 	}
 	/*
 	 * Before the shell, so that it starts with SSH_AUTH_SOCK. Not asked for
-	 * with no agent here to join it to, and a server that refuses -- its
-	 * AllowAgentForwarding -- costs only the forwarding.
+	 * with nothing to forward -- no key of the host's and no agent here --
+	 * and a server that refuses -- its AllowAgentForwarding -- costs only
+	 * the forwarding.
 	 */
-	if (m_forward_agent && !bssh_agent_forward::local_agent().isEmpty())
+	if (m_forward_agent && m_agent->can_forward())
 		(void)ssh_channel_request_auth_agent(m_channel);
 	/*
 	 * PTY over the channel -- there is no local pty anywhere in this,

@@ -45,6 +45,7 @@ private slots:
 	void what_nobody_gave_is_the_ssh_configs_to_say();
 	void what_the_ssh_config_set_is_shown();
 	void a_banner_comes_before_the_login_is_refused();
+	void the_agent_answers_for_the_hosts_keys_alone();
 
 private:
 	QByteArray m_agent;

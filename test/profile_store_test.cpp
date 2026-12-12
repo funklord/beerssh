@@ -1113,23 +1113,24 @@ void profile_store_test::the_agent_is_forwarded_by_the_host_alone() {
 	bssh_profile_t host = make_profile(QStringLiteral("build"), QStringLiteral("build.example"));
 	QVERIFY2(!host.forward_agent, "the agent is forwarded unasked");
 
-	/* The desktop's dialog offers it; the touch form, on a phone with no
-	 * agent, does not, and keeps what it was given. */
+	/* Offered by both editors, the host's own keys being forwardable
+	 * anywhere, and neither loses it. */
 	bssh_session_dialog dialog(&store);
 	dialog.set_current_profile(host);
 	QCheckBox *desktop = dialog.findChild<QCheckBox *>(QStringLiteral("forward_agent"));
-#if !defined(Q_OS_ANDROID) && !defined(_WIN32)
 	QVERIFY(desktop && !desktop->isChecked());
 	desktop->setChecked(true);
 	QVERIFY(dialog.current_profile().forward_agent);
-#else
-	QVERIFY(!desktop);
-#endif
 	bssh_host_editor editor;
-	QVERIFY(!editor.findChild<QCheckBox *>(QStringLiteral("forward_agent")));
+	editor.set_profile(host);
+	QCheckBox *touch = editor.findChild<QCheckBox *>(QStringLiteral("forward_agent"));
+	QVERIFY(touch && !touch->isChecked());
+	QVERIFY(!editor.profile().forward_agent);
 	host.forward_agent = true;
 	editor.set_profile(host);
-	QVERIFY(editor.profile().forward_agent);
+	QVERIFY(touch->isChecked() && editor.profile().forward_agent);
+	touch->setChecked(false);
+	QVERIFY(!editor.profile().forward_agent);
 	host.forward_agent = false;
 
 	/* A preset is shared, so one that says it forwards nobody's agent. */

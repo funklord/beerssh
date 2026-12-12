@@ -22,3 +22,24 @@ file = "src/model/ssh_config.cpp"
 find = "host.forward_agent = directive.value.compare(QStringLiteral(\"yes\"), Qt::CaseInsensitive) == 0;"
 replace = "host.forward_agent = directive.value.compare(QStringLiteral(\"no\"), Qt::CaseInsensitive) != 0;"
 expect = "a_host_that_forwards_the_agent_says_so"
+
+[[sabotage]]
+name = "the agent signs for a key the host does not have"
+file = "src/ssh/agent_forward.cpp"
+find = "\t\t\tif (each.blob != blob) continue;\n"
+replace = "\t\t\tif (false) continue;\n"
+expect = "the_agent_answers_for_the_hosts_keys_alone"
+
+[[sabotage]]
+name = "the agent lists no keys"
+file = "src/ssh/agent_forward.cpp"
+find = "\t\tif (!blob.isEmpty()) identities.append({ blob, i });\n\t}\n"
+replace = "\t}\n"
+expect = "the_agent_answers_for_the_hosts_keys_alone"
+
+[[sabotage]]
+name = "the touch form loses what its box says"
+file = "src/ui/host_editor.cpp"
+find = "\tedited.forward_agent = m_forward_agent->isChecked();\n"
+replace = ""
+expect = "the_agent_is_forwarded_by_the_host_alone"

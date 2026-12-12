@@ -15248,12 +15248,25 @@ a new connection to this program's own `$SSH_AUTH_SOCK`
 is root on the server can use the keys while the connection lasts, and a
 preset is shared by hosts nobody looked at -- the rule old algorithms
 follow. A channel the server opens unasked is refused. Not asked for at all
-where there is no agent here.
+where there is nothing to forward: no key of the host's, and no agent here.
 
-- **Desktop only, Linux and macOS.** The box is in the desktop dialog and
-  not the touch form; a phone has no agent, and Windows' is no socket.
-  Forwarding BeerSSH's own keys from a phone needs an agent of our own over
-  them, which is not built. The touch form keeps the setting as it found it.
+- **The host's own keys first, then the agent [BUILT 2026-12-12].** Where
+  the host logs in with keys of BeerSSH's own, this program answers the
+  server's channels itself, as an agent holding those keys and nothing
+  else: their identities, each certificate before its key, under the
+  comment "BeerSSH", and signatures, with the hash the request's flags
+  ask of an RSA key. Adding, removing, locking and the extensions are
+  refused: the host's keys are changed here, not over the connection.
+  Only where it has none is a channel joined to `$SSH_AUTH_SOCK` --
+  the login's order, which offers the host's keys before the agent's.
+  So a phone forwards, and so does Windows. The box is in both editors.
+  Signing needs libssh to sign outside its own login, which it does not
+  offer: `libssh-patch/0006` adds `ssh_pki_sign_for_agent`. **No
+  fingerprint is asked for a signature** of a host that asks for one
+  before its keys (sec 11, biometric): it guards against whoever holds
+  the phone, and is given at the connect, as for a reconnect; what a
+  forwarded key risks is the server's root, which the box already
+  says. A message over 256 KiB, OpenSSH's own limit, ends the channel.
 - **A move to another process takes it along** (sec 8.4), among the
   settings as old algorithms are: the server keeps its socket for the
   connection and asks whichever process has it. A move is refused while a
@@ -20778,9 +20791,9 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
 - ~~**Should `~/.ssh/config` be read when connecting?**~~ **DECIDED 2026-12-11
   by the holder: yes, and shown in Connection Details -- and BUILT** (§10.5).
 - ~~**Is agent forwarding wanted (`ssh -A`)?**~~ **DECIDED 2026-12-11 by the
-  holder: yes -- and BUILT, per host, off, on the desktop**
-  (sec 11, *Agent forwarding*). On a phone it needs an agent of our own over
-  BeerSSH's keys, which is not built.
+  holder: yes -- and BUILT, per host, off**
+  (sec 11, *Agent forwarding*); since 2026-12-12 on a phone too, with
+  BeerSSH's own keys answered by an agent of its own.
 - **A test program that took a terminal ends slowly on Qt 6.4 [OPEN,
   2026-12-11].** `handoff_test`'s other program of a swap takes a terminal
   from the test, says the swap is done, and then closes its sessions,

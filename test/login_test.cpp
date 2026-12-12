@@ -27,6 +27,7 @@
 #include <libssh/server.h>
 
 #include "model/session.h"
+#include "ssh/agent_forward.h"
 #include "ssh/key_material.h"
 #include "ssh/ssh_session.h"
 #include "ssh/ssh_session_libssh.h"
@@ -1004,4 +1005,49 @@ void login_test::what_the_ssh_config_set_is_shown() {
 		QCOMPARE(ours(said_of(bssh_profile_t::from_target(QStringLiteral("bob@127.0.0.1:%1").arg(server.port())))),
 		         ours(QStringLiteral("ProxyCommand false")));
 	}
+}
+
+/*
+ * The agent of the host's own keys (sec 11, *Agent forwarding*): it lists
+ * them, signs with the one a request names and no other, and refuses
+ * what it does not do. That the signature is good is live_ssh_test's,
+ * where ssh-keygen checks it.
+ */
+void login_test::the_agent_answers_for_the_hosts_keys_alone() {
+	const auto u32 = [](const QByteArray &bytes, qsizetype at) {
+		return quint32(quint8(bytes.at(at))) << 24 | quint32(quint8(bytes.at(at + 1))) << 16
+		       | quint32(quint8(bytes.at(at + 2))) << 8 | quint32(quint8(bytes.at(at + 3)));
+	};
+	const auto string = [](const QByteArray &text) {
+		QByteArray out(4, 0);
+		out[0] = char(text.size() >> 24);
+		out[1] = char(text.size() >> 16);
+		out[2] = char(text.size() >> 8);
+		out[3] = char(text.size());
+		return out + text;
+	};
+	const QByteArray failure(1, 5);
+
+	QCOMPARE(bssh_agent_forward::answer({}, QByteArray(1, 11)), QByteArray("\x0c\0\0\0\0", 5));
+
+	const QByteArray key = bssh_make_private_key();
+	const QByteArray listed = bssh_agent_forward::answer({ key }, QByteArray(1, 11));
+	QCOMPARE(listed.at(0), char(12));
+	QCOMPARE(u32(listed, 1), 1u);
+	const QByteArray blob = listed.mid(9, qsizetype(u32(listed, 5)));
+	QVERIFY(blob.contains("ssh-ed25519"));
+	const QString line = bssh_public_key_line(key, QString());
+	QCOMPARE(blob.toBase64(), line.section(QLatin1Char(' '), 1, 1).toLatin1());
+
+	const QByteArray asked = QByteArray(1, 13) + string(blob) + string("data") + QByteArray(4, 0);
+	const QByteArray signed_ = bssh_agent_forward::answer({ key }, asked);
+	QCOMPARE(signed_.at(0), char(14));
+	QVERIFY(signed_.mid(5).contains("ssh-ed25519"));
+
+	/* Another key's, a request cut short, and what it does not do. */
+	const QByteArray other = bssh_make_private_key();
+	QCOMPARE(bssh_agent_forward::answer({ other }, asked), failure);
+	QCOMPARE(bssh_agent_forward::answer({ key }, asked.left(asked.size() - 2)), failure);
+	QCOMPARE(bssh_agent_forward::answer({ key }, QByteArray(1, 19)), failure);
+	QCOMPARE(bssh_agent_forward::answer({ key }, QByteArray()), failure);
 }

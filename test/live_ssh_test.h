@@ -33,6 +33,7 @@ private slots:
 	void old_equipment_is_spoken_to_where_its_host_says_so();
 	void the_agent_is_forwarded_where_its_host_says_so();
 	void a_kept_shell_reaches_the_agent_after_a_drop();
+	void the_hosts_own_keys_are_forwarded_with_no_agent_here();
 	void a_named_key_authenticates();
 	void a_shell_there_has_the_locale_and_the_colours();
 	void a_certificate_lets_in_a_key_the_server_does_not_know();

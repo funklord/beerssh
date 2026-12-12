@@ -12,10 +12,13 @@
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QProcess>
 #include <QtTest>
 
 #include "live_ssh_test.h"
 #include "ssh/key_material.h"
+#include "model/key_ring.h"
+#include "platform/secret_store.h"
 #include "ssh/ssh_session.h"
 #include "model/session.h"
 #include "model/app_settings.h"
@@ -3257,6 +3260,123 @@ void live_ssh_test::the_agent_is_forwarded_where_its_host_says_so() {
 		to->disconnect_from_host();
 		delete to;
 	}
+}
+
+namespace {
+
+/* A store in memory, for a test's key of BeerSSH's own. */
+class open_store : public bssh_secret_store {
+public:
+	QMap<QString, QString> secrets;
+	QString backend_name() const override { return QStringLiteral("memory"); }
+	bool is_hardware_backed() const override { return false; }
+	bool is_unlocked() const override { return true; }
+	bool needs_passphrase() const override { return false; }
+	bool unlock(const QString &) override { return true; }
+	void lock() override {}
+	bool store(const QString &id, const QString &secret) override {
+		secrets.insert(id, secret);
+		return true;
+	}
+	QString load(const QString &id) const override { return secrets.value(id); }
+	bool erase(const QString &id) override { return secrets.remove(id) >= 0; }
+};
+
+} /* namespace */
+
+/*
+ * A phone has no agent, and a desktop may have none: a host that logs in
+ * with a key of BeerSSH's own forwards that key, answered here (sec 11,
+ * *Agent forwarding*). The shell there lists it under BeerSSH's name and
+ * signs with it -- ssh-keygen's signature, checked there -- and still
+ * does after a move to another process.
+ */
+void live_ssh_test::the_hosts_own_keys_are_forwarded_with_no_agent_here() {
+	if (!test_port()) QSKIP("no test server; run make check-ssh");
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	if (QStandardPaths::findExecutable(QStringLiteral("ssh-keygen")).isEmpty()) QSKIP("no ssh-keygen here");
+
+	const QByteArray before = qgetenv("SSH_AUTH_SOCK");
+	qunsetenv("SSH_AUTH_SOCK");
+	QTemporaryDir ring;
+	QVERIFY(ring.isValid());
+	open_store store;
+	bssh_set_ring_directory(ring.path());
+	bssh_secret_store::set_instance(&store);
+	const auto back = qScopeGuard([&before] {
+		bssh_secret_store::set_instance(nullptr);
+		bssh_set_ring_directory(QString());
+		if (!before.isNull()) qputenv("SSH_AUTH_SOCK", before);
+	});
+
+	/* The test server's key, as a key of BeerSSH's, so that it logs in. */
+	QFile file(test_key());
+	QVERIFY(file.open(QIODevice::ReadOnly));
+	QByteArray key;
+	QString why;
+	QCOMPARE(bssh_read_private_key(file.readAll(), QString(), &key, &why), BSSH_KEY_READ);
+	QVERIFY2(bssh_ring_add(QStringLiteral("forwarded"), key, &why), qPrintable(why));
+
+	/* And an RSA one, which signs with the hash the request asks for:
+	 * ssh-keygen asks for SHA-512 and refuses anything else back. */
+	QTemporaryDir there;
+	QVERIFY(there.isValid());
+	const QString rsa = there.filePath(QStringLiteral("rsa"));
+	QProcess made;
+	made.start(QStringLiteral("ssh-keygen"), { QStringLiteral("-q"), QStringLiteral("-t"), QStringLiteral("rsa"),
+	                                           QStringLiteral("-b"), QStringLiteral("2048"), QStringLiteral("-N"),
+	                                           QString(), QStringLiteral("-f"), rsa });
+	QVERIFY(made.waitForFinished(30000) && made.exitCode() == 0);
+	QFile rsa_file(rsa);
+	QVERIFY(rsa_file.open(QIODevice::ReadOnly));
+	QCOMPARE(bssh_read_private_key(rsa_file.readAll(), QString(), &key, &why), BSSH_KEY_READ);
+	QVERIFY2(bssh_ring_add(QStringLiteral("rsa"), key, &why), qPrintable(why));
+
+	/* Naming no key: all of BeerSSH's are offered, and forwarded. */
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("127.0.0.1");
+	profile.port = test_port();
+	profile.user = qEnvironmentVariable("USER");
+	profile.identity_file = QString();
+	profile.resume_choice = bssh_profile_t::RESUME_NEVER;
+	profile.forward_agent = true;
+
+	const auto shows = [](bssh_session *session, const QString &wanted) {
+		return QTest::qWaitFor([&] { return session->emulator()->screen().to_text().contains(wanted); }, 20000);
+	};
+	const QString signs = QStringLiteral(
+	        "cd %1 && echo forwarded > data && r=0; for k in %2.pub rsa.pub; do rm -f data.sig;"
+	        " ssh-keygen -Y sign -f $k -n bssh data 2>/dev/null"
+	        " && ssh-keygen -Y check-novalidate -n bssh -s data.sig < data >/dev/null 2>&1"
+	        " || { r=1; break; }; done; echo signed-$r\n")
+	                              .arg(there.path(), test_key());
+
+	bssh_session *from = new bssh_session(profile);
+	from->resize(100, 20);
+	QObject::connect(from, &bssh_session::host_key_unknown, from, [from] { from->accept_host_key(); });
+	QSignalSpy refused(from, &bssh_session::failed);
+	from->connect_to_host();
+	QTRY_VERIFY_WITH_TIMEOUT(from->state() == bssh_ssh_session::CONNECTED || refused.count(), 20000);
+	QVERIFY2(!refused.count(), qPrintable(refused.value(0).value(0).toString()));
+	from->input_router()->send_text(QStringLiteral("ssh-add -l; echo agent-$?\n"));
+	QVERIFY2(shows(from, QStringLiteral("agent-0")) && shows(from, QStringLiteral("RSA"))
+	         && shows(from, QStringLiteral("ED25519")),
+	         qPrintable(from->emulator()->screen().to_text()));
+	from->input_router()->send_text(signs);
+	QVERIFY2(shows(from, QStringLiteral("signed-0")), qPrintable(from->emulator()->screen().to_text()));
+
+	QByteArray state;
+	QList<int> fds;
+	QVERIFY2(from->export_handoff(state, fds, &why), qPrintable(why));
+	bssh_session *to = bssh_session::import_handoff(state, { ::dup(fds.first()) }, nullptr, &why);
+	QVERIFY2(to, qPrintable(why));
+	from->release_handoff();
+	delete from;
+
+	to->input_router()->send_text(QStringLiteral("clear; ") + signs);
+	QVERIFY2(shows(to, QStringLiteral("signed-0")), qPrintable(to->emulator()->screen().to_text()));
+	to->disconnect_from_host();
+	delete to;
 }
 
 /*
