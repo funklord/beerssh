@@ -52,6 +52,14 @@ struct bssh_sshd_config_t {
 	QByteArray session_helper;
 
 	/*
+	 * Android's logcat, dumpsys and getprop answered for exactly the
+	 * command lines src/sshd/device_tools.h takes (sec 19.8): what adb's
+	 * shell was asked for, on a phone whose debugging is off. Off unless
+	 * switched on.
+	 */
+	bool device_tools = false;
+
+	/*
 	 * Where the helper is served and this host can pair a device for
 	 * fuzznet (sec 5.6): a login may also run "beersshd --fuzznet-pair",
 	 * BeerSSH's Pair Over Fuzznet, and is answered with the device image

@@ -1,0 +1,23 @@
+# Sabotages for logcat, dumpsys and getprop answered by beersshd (sec 19.8):
+# exactly the command lines device_tools.h takes, and nothing that writes.
+
+[[sabotage]]
+name = "any word is taken as a logcat filter"
+file = "src/sshd/device_tools.cpp"
+find = "\t\tif (!filter_spec(word)) return false;\n"
+replace = ""
+expect = "only_androids_reading_tools_are_run"
+
+[[sabotage]]
+name = "dumpsys takes any word, shell syntax included"
+file = "src/sshd/device_tools.cpp"
+find = "usable = usable && plain(words.at(i), \":/=,\");"
+replace = "usable = usable && !words.at(i).isEmpty();"
+expect = "only_androids_reading_tools_are_run"
+
+[[sabotage]]
+name = "any logcat buffer is taken"
+file = "src/sshd/device_tools.cpp"
+find = "\t\t\tif (word == \"-b\" && !one_of(value, { \"main\", \"system\", \"crash\", \"events\", \"radio\", \"all\", \"default\" }))\n\t\t\t\treturn false;\n"
+replace = ""
+expect = "only_androids_reading_tools_are_run"

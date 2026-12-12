@@ -63,6 +63,22 @@
 	<!-- For SshdBoot: a restart with the server on says so (sec 19.6). -->
 	<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
+	<!--
+		For logcat and dumpsys answered to a login (sec 19.8), as adb's
+		shell answered them. Never granted by installing: adb grants each
+		once (pm grant se.vibes.beersshd android.permission.READ_LOGS), and
+		the grant outlives debugging being switched off again. Declared so
+		that there is something to grant; without the grant logcat shows
+		this app's own lines and dumpsys refuses. From Android 13 logcat
+		asks the person holding the phone each time, "only this time", and
+		refuses outright while beersshd is not in front: other apps' lines
+		are then out of reach without adb or root.
+	-->
+	<uses-permission android:name="android.permission.READ_LOGS"/>
+	<uses-permission android:name="android.permission.DUMP"/>
+	<!-- dumpsys activity wants it too (appops set ... GET_USAGE_STATS allow). -->
+	<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+
 	<supports-screens
 	        android:anyDensity="true"
 	        android:largeScreens="true"

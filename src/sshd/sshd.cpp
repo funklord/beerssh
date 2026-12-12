@@ -35,6 +35,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "sshd/device_tools.h"
 #include "sshd/helper_channel.h"
 #include "sshd/root_path.h"
 #include "sshd/sftp_handler.h"
@@ -1061,7 +1062,7 @@ ssh_channel on_channel_open(ssh_session session, void *userdata) {
 	 * Where the helper is served, several: its version, the attach and
 	 * SFTP beside them. Bounded all the same, as the connections are.
 	 */
-	if (!connection->owner->config().session_helper.isEmpty()) {
+	if (!connection->owner->config().session_helper.isEmpty() || connection->owner->config().device_tools) {
 		if (connection->channels.size() >= MAX_CHANNELS) return nullptr;
 		auto served = std::make_unique<served_channel_t>();
 		served->connection = connection;
@@ -1109,8 +1110,33 @@ int on_served_subsystem(ssh_session, ssh_channel, const char *subsystem, void *u
 int on_served_exec(ssh_session, ssh_channel, const char *command, void *userdata) {
 	auto *served = static_cast<served_channel_t *>(userdata);
 	bssh_sshd::connection_t *connection = served->connection;
+	if (served->kind != served_channel_t::OPEN) return SSH_ERROR;
+
+	/*
+	 * Android's own tools, where switched on (sec 19.8): exactly the
+	 * command lines device_tools.h takes, run like the helper -- execv,
+	 * every other descriptor closed, its output this channel's.
+	 */
+	QByteArray tool;
+	QList<QByteArray> tool_arguments;
+	if (connection->owner->config().device_tools
+	    && bssh_device_tool(QByteArray(command), &tool, &tool_arguments)) {
+		if (!bssh_helper_start(tool, tool_arguments, &served->helper)) {
+			emit connection->owner->logged(QStringLiteral("%1: %2 would not start")
+			                               .arg(connection->peer, QString::fromLatin1(tool)));
+			return SSH_ERROR;
+		}
+		served->arguments = tool_arguments;
+		served->kind = served_channel_t::HELPER;
+		connection->requested = true;
+		emit connection->owner->logged(QStringLiteral("%1: %2 ran %3")
+		                               .arg(connection->peer, connection->user,
+		                                    QString::fromUtf8(command).left(80)));
+		return SSH_OK;
+	}
+
 	const QByteArray program = connection->owner->config().session_helper;
-	if (served->kind != served_channel_t::OPEN || program.isEmpty()) return SSH_ERROR;
+	if (program.isEmpty()) return SSH_ERROR;
 
 	/*
 	 * BeerSSH's Pair Over Fuzznet, asked of this host as of a desktop's

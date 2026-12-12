@@ -171,6 +171,8 @@ public:
 	 * execute a file in its native library directory and nowhere it can
 	 * write, so it cannot be copied out and run instead.
 	 */
+	bool has_device_tools() const override { return true; }
+
 	QString session_helper() const override {
 		return native_program(QStringLiteral("libbeerssh_session.so"));
 	}

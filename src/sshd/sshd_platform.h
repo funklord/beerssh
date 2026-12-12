@@ -100,6 +100,13 @@ public:
 	virtual QString session_helper() const { return QString(); }
 
 	/*
+	 * Whether this platform has Android's logcat, dumpsys and getprop for
+	 * a login to run (sec 19.8). The desktop has none: its owner has a
+	 * shell already.
+	 */
+	virtual bool has_device_tools() const { return false; }
+
+	/*
 	 * The fuzznet host this build carries for kept sessions over fuzznet
 	 * (project.md sec 5.6, src/sshd/fuzznet_main.c), as an executable path,
 	 * or empty where it carries none. Run as `PATH --fuzznet OPTIONS...`,

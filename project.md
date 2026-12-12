@@ -22126,6 +22126,53 @@ F-Droid -- which is what Syncthing's fork and primitive ftpd ended up with.
 Which, if any, is the holder's. Building C ahead of a refusal is not
 recommended: it is the rewrite above for a build nobody may need.
 
+### 19.8 What adb's shell did, done by beersshd — **[FIRST STEP BUILT 2026-12-12]**
+
+**The holder, 2026-12-12:** beersshd is to be used "for adb-style
+functionality and reading everything", the phone's debugging being off for
+BankID, and "if we have permission problems we can install beersshd in a
+special way though adb or edit permissions". Updates are to go both by this
+and by the browser route (an APK opened in the phone's browser, as
+fuzzypickles' `android-update` builds it), the latter not yet built.
+
+**What adb is used for here, and what beersshd can take over:** files, by
+SFTP (already); the system log and the system's own state, by this step; an
+app's private files, not at all (Android keeps each app's directory from
+every other, beersshd included); taps and screenshots, not at all (only adb
+or an accessibility service, which Play polices and which would share the
+phone with TalkBack); installing, a later step (an install permission, a
+build not for Play).
+
+**The first step: logcat, dumpsys and getprop.** With "Answer logcat,
+dumpsys and getprop" on in beersshd's window (off by default; Android only,
+`has_device_tools()`), a login may run exactly these command lines --
+`src/sshd/device_tools.h` lists them -- word for word as a client joins
+them, by `execv` of `/system/bin/<tool>` like the session helper, never
+through a shell: logcat with `-d`, `-b`, `-v`, `-t`, `-T` and filter specs,
+dumpsys with plain words, getprop with one name or none. Nothing of theirs
+that writes is taken (`-c`, `-f`, `-G`, `-P` and the rest). What logcat
+shows of other apps is what READ_LOGS allows, and dumpsys needs DUMP: both
+are declared in beersshd's manifest so that there is something to grant,
+granted by nothing at install, and granted once from a computer -- the
+"special way through adb" the holder allowed; a grant outlives debugging
+being switched off again. **dumpsys** needs `pm grant se.vibes.beersshd`
+with `android.permission.DUMP` and `android.permission.PACKAGE_USAGE_STATS`
+(the app-op alone was not enough); then `dumpsys activity exit-info
+se.vibes.beerssh` tells from a computer why BeerSSH's process last ended.
+**logcat is the limit, and Android's:** from Android 13 an app holding
+READ_LOGS still has the person holding the phone approve each read, "only
+this time", and is refused outright while it is not in front -- adb's own
+shell and root are exempt, nothing else is (Google's "Manage your device
+logs"; CalyxOS issue 3361). So through beersshd logcat shows beersshd's own
+lines, which is why BeerSSH now writes its own exit reasons where beersshd
+can serve them (sec 5.4). Seen on the API 36 emulator, 2026-12-12: getprop
+and dumpsys answered over SSH (through the relay of sec 19.6), `logcat -c`
+and `sh -c id` refused at the exec request, and logcat's dialog shown and
+dismissed unanswered. **Play**: both are system
+permissions that Play's review may question in a listed app; whether to
+keep them in the Play build is the holder's, with the rest of the listing.
+`sshd_test::only_androids_reading_tools_are_run`.
+
 ## From fmake: `--eject` needs one define the README's fmake line does not
 
 **Taken, both lines** -- `d4994f7` put `BSSH_TEST_FONT_DIR` and the

@@ -125,6 +125,29 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	}
 
 	/*
+	 * Android's own tools for a login (sec 19.8, the holder 2026-12-12):
+	 * logcat, dumpsys and getprop, what adb's shell was asked for while
+	 * the phone's debugging is off. Off until turned on: the log can hold
+	 * what any app wrote to it.
+	 */
+	if (m_platform->has_device_tools()) {
+		auto *tools = new QCheckBox(tr("Answer logcat, dumpsys and getprop"));
+		tools->setObjectName(QStringLiteral("sshd-device-tools"));
+		tools->setChecked(QSettings().value(QStringLiteral("device_tools"), false).toBool());
+		connect(tools, &QCheckBox::toggled, this,
+		        [](bool on) { QSettings().setValue(QStringLiteral("device_tools"), on); });
+		layout->addWidget(tools);
+		layout->addWidget(wrapped_label(tr("For looking into this phone from a computer, as adb "
+		                                   "does. dumpsys needs a one-time grant from a computer, "
+		                                   "adb shell pm grant se.vibes.beersshd with "
+		                                   "android.permission.DUMP and then "
+		                                   "android.permission.PACKAGE_USAGE_STATS. Other apps' log "
+		                                   "lines need READ_LOGS the same way, and Android asks on "
+		                                   "this phone each time. Takes effect the next time serving "
+		                                   "starts.")));
+	}
+
+	/*
 	 * BeerSSH's kept sessions (sec 5.6): offered only where this build
 	 * carries the helper, and off until turned on, because what it gives a
 	 * login is a shell -- as this app, and so to everything it may reach.

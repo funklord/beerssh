@@ -24,6 +24,8 @@ private slots:
 	void init();
 	void cleanup();
 
+	void only_androids_reading_tools_are_run();
+
 #ifdef BSSH_TEST_FUZZNET_USERS
 	/* The root fuzznet daemon's map and login (src/sshd/fuzznet_users.h). */
 	void the_user_map_refuses_the_whole_map_for_one_bad_line();

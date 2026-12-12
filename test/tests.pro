@@ -123,6 +123,7 @@ SOURCES += \
     ../src/ssh/shell_environment.cpp \
     ../src/ssh/ssh_session_libssh.cpp \
     ../src/sshd/helper_channel.cpp \
+    ../src/sshd/device_tools.cpp \
     ../src/sshd/root_path.cpp \
     ../src/sshd/sftp_handler.cpp \
     ../src/sshd/sshd.cpp \
@@ -284,6 +285,7 @@ HEADERS += \
     ../src/ssh/shell_environment.h \
     ../src/ssh/ssh_session_libssh.h \
     ../src/sshd/helper_channel.h \
+    ../src/sshd/device_tools.h \
     ../src/sshd/root_path.h \
     ../src/sshd/sftp_handler.h \
     ../src/sshd/login_throttle.h \

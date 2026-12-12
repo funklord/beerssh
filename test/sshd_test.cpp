@@ -1,4 +1,5 @@
 #include "sshd_test.h"
+#include "sshd/device_tools.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -1198,4 +1199,39 @@ void sshd_test::a_kept_session_comes_back_through_beersshd() {
 	const QDir sockets(runtime + QStringLiteral("/beerssh-session"));
 	QTRY_VERIFY_WITH_TIMEOUT(sockets.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System).isEmpty(),
 	                         5000);
+}
+
+/*
+ * sec 19.8: logcat, dumpsys and getprop for a login, and nothing else --
+ * no shell, no other program, nothing of theirs that writes.
+ */
+void sshd_test::only_androids_reading_tools_are_run() {
+	QByteArray program;
+	QList<QByteArray> arguments;
+	const auto takes = [&](const char *command) {
+		program.clear();
+		arguments.clear();
+		return bssh_device_tool(QByteArray(command), &program, &arguments);
+	};
+
+	QVERIFY(takes("logcat -d"));
+	QCOMPARE(program, QByteArray("/system/bin/logcat"));
+	QCOMPARE(arguments, QList<QByteArray>({ "logcat", "-d" }));
+	QVERIFY(takes("logcat -d -b all -v threadtime -t 200 BsshService:V *:S"));
+	QVERIFY(takes("logcat -T 50 -b events"));
+	QVERIFY(takes("dumpsys activity processes"));
+	QCOMPARE(program, QByteArray("/system/bin/dumpsys"));
+	QVERIFY(takes("dumpsys package se.vibes.beerssh"));
+	QVERIFY(takes("getprop"));
+	QVERIFY(takes("getprop ro.build.version.sdk"));
+
+	/* What writes, or reaches anything else. */
+	for (const char *refused : { "logcat -c", "logcat -f /sdcard/x", "logcat -G 16M", "logcat -P 1000",
+	                             "logcat -b nonsense", "logcat -t lots", "logcat -d;sh", "logcat -d `id`",
+	                             "logcat  -d", "dumpsys $(id)", "dumpsys a;b", "dumpsys 'x'",
+	                             "getprop a b", "getprop a;b", "sh -c id", "/system/bin/logcat -d",
+	                             "beerssh-session version", "", "logcat -b" }) {
+		QVERIFY2(!takes(refused), refused);
+		QVERIFY(program.isEmpty() && arguments.isEmpty());
+	}
 }

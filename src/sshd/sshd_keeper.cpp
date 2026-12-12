@@ -186,6 +186,13 @@ void bssh_sshd_keeper::start() {
 		}
 	}
 
+	/*
+	 * Android's logcat, dumpsys and getprop for a login (sec 19.8), where
+	 * switched on: what adb's shell was used for, debugging being off.
+	 */
+	config.device_tools = m_platform->has_device_tools()
+	                      && QSettings().value(QStringLiteral("device_tools"), false).toBool();
+
 	QString error;
 	if (!m_server.start(config, &error)) {
 		log(error);
