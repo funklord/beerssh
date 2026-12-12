@@ -389,6 +389,9 @@ private slots:
 	 */
 	void the_grips_right_button_steps_the_corner_aside();
 	void a_held_corner_steps_aside_on_touch();
+	void tile_all_chooses_a_grid_for_the_room();
+	void tile_all_lays_the_panes_out_as_a_grid();
+	void tile_all_gives_every_pane_the_same_size();
 
 	/*
 	 * A tab NOT in front can be dragged out of its bar: pressing it does

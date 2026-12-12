@@ -1,0 +1,37 @@
+# Sabotages for Tile All (the holder, 2026-12-12): the panes there are as an
+# even grid at equal sizes, tabs staying tabs.
+
+[[sabotage]]
+name = "Tile All leaves the shape as it was"
+file = "src/ui/layout_manager.cpp"
+find = "\tif (grid.children.size() == 1) grid = grid.children.front();\n\tset_tree(grid);\n"
+replace = "\tif (grid.children.size() == 1) grid = grid.children.front();\n"
+expect = "tile_all_lays_the_panes_out_as_a_grid"
+
+[[sabotage]]
+name = "a tiled pane loses its tabs"
+file = "src/ui/layout_manager.cpp"
+find = "\tif (node.is_leaf()) {\n\t\tout.push_back(node);\n\t\treturn;\n\t}\n\tfor (const bssh_pane_node &child : node.children) collect_leaf_nodes(child, out);"
+replace = "\tif (node.is_leaf()) {\n\t\tbssh_pane_node bare;\n\t\tbare.session = node.session;\n\t\tout.push_back(bare);\n\t\treturn;\n\t}\n\tfor (const bssh_pane_node &child : node.children) collect_leaf_nodes(child, out);"
+expect = "tile_all_lays_the_panes_out_as_a_grid"
+
+[[sabotage]]
+name = "the grid is chosen for panes the wrong way round"
+file = "src/ui/layout_manager.cpp"
+find = "std::abs(std::log(across / down / wanted))"
+replace = "std::abs(std::log(down / across / wanted))"
+expect = "tile_all_chooses_a_grid_for_the_room"
+
+[[sabotage]]
+name = "the new grid keeps the sizes its splits were given"
+file = "src/ui/main_window.cpp"
+find = "\t\tif (!panes) return;\n\t\tpanes->equalize_panes();\n"
+replace = "\t\tif (!panes) return;\n"
+expect = "tile_all_gives_every_pane_the_same_size"
+
+[[sabotage]]
+name = "Tile All is offered with one pane"
+file = "src/ui/main_window.cpp"
+find = "\t       && m_layout->intent().size() >= 2;"
+replace = "\t       && m_layout->intent().size() >= 1;"
+expect = "tile_all_gives_every_pane_the_same_size"

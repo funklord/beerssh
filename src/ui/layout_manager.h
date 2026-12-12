@@ -356,6 +356,24 @@ public:
 	void set_tree(const bssh_pane_node &tree);
 
 	/*
+	 * Tile All (the holder, 2026-12-12): the panes there are, as an even
+	 * grid of `columns` -- rows of that many, the last row the rest -- each
+	 * pane keeping its tabs and its bar's side, in the order they were.
+	 * Tabs stay tabs ("we do not change tabs into tiles"). A maximised
+	 * pane is let go. Equal sizes are the container's to give, once the
+	 * new splits have their room. False, changing nothing, with fewer
+	 * than two panes or in a column.
+	 */
+	bool tile(int columns);
+
+	/*
+	 * How many columns a grid of `panes` takes in `area`, with characters
+	 * `cell` big: the count whose panes come nearest an 80x24 terminal's
+	 * shape, a slot left empty counting a little against it.
+	 */
+	static int grid_columns(int panes, const QSize &area, const QSize &cell);
+
+	/*
 	 * The shape as text and back, for saving it: "H(a,V(b,c))", with each
 	 * leaf named by `name` -- a profile id when it is written to disk,
 	 * since sessions do not survive a restart and hosts do. A leaf that

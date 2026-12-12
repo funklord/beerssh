@@ -1,5 +1,7 @@
 #include "ui/layout_manager.h"
 
+#include <cmath>
+
 #include <functional>
 #include <utility>
 
@@ -471,6 +473,65 @@ void bssh_layout_manager::set_tree(const bssh_pane_node &tree) {
 	m_intent.clear();
 	collect_leaves(m_tree, m_intent);
 	emit layout_changed();
+}
+
+namespace {
+
+/* The leaves of `node`, whole -- tabs and bar side -- in depth-first order. */
+void collect_leaf_nodes(const bssh_pane_node &node, std::vector<bssh_pane_node> &out) {
+	if (node.is_leaf()) {
+		out.push_back(node);
+		return;
+	}
+	for (const bssh_pane_node &child : node.children) collect_leaf_nodes(child, out);
+}
+
+} /* namespace */
+
+bool bssh_layout_manager::tile(int columns) {
+	if (m_arrangement != TILED) return false;
+	std::vector<bssh_pane_node> leaves;
+	collect_leaf_nodes(m_tree, leaves);
+	const int count = int(leaves.size());
+	if (count < 2) return false;
+	columns = qBound(1, columns, count);
+
+	bssh_pane_node grid;
+	grid.orientation = Qt::Vertical;
+	for (int first = 0; first < count; first += columns) {
+		bssh_pane_node row;
+		row.orientation = Qt::Horizontal;
+		for (int i = first; i < qMin(first + columns, count); ++i) row.children.push_back(leaves.at(i));
+		if (row.children.size() == 1) grid.children.push_back(row.children.front());
+		else grid.children.push_back(row);
+	}
+	if (grid.children.size() == 1) grid = grid.children.front();
+	set_tree(grid);
+	return true;
+}
+
+int bssh_layout_manager::grid_columns(int panes, const QSize &area, const QSize &cell) {
+	if (panes < 2 || area.isEmpty() || cell.isEmpty()) return qMax(1, panes);
+
+	/* An 80x24 terminal, the shape every program here is written for. */
+	const double wanted = 80.0 / 24.0;
+	int best = 1;
+	double best_score = 0;
+	bool scored = false;
+	for (int columns = 1; columns <= panes; ++columns) {
+		const int rows = (panes + columns - 1) / columns;
+		const double across = double(area.width()) / columns / cell.width();
+		const double down = double(area.height()) / rows / cell.height();
+		if (across < 1 || down < 1) continue;
+		const double score = std::abs(std::log(across / down / wanted))
+		                     + 0.1 * (rows * columns - panes);
+		if (!scored || score < best_score) {
+			scored = true;
+			best = columns;
+			best_score = score;
+		}
+	}
+	return best;
 }
 
 namespace {

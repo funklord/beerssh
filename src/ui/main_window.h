@@ -571,6 +571,10 @@ private:
 	 */
 	void toggle_maximised(bssh_session *front);
 
+	/* View > Tile All: the panes as an even grid, at equal sizes. */
+	void tile_all();
+	bool can_tile_all() const;
+
 	/* Drop the focused session's history (sec 6.4). */
 	void clear_scrollback();
 
@@ -1251,6 +1255,7 @@ private:
 	QAction *m_split_action;
 	QAction *m_detach_action;
 	QAction *m_maximise_action = nullptr;
+	QAction *m_tile_action = nullptr;
 	QWidget *m_terminal_page;
 	bssh_profile_store *m_profile_store;
 

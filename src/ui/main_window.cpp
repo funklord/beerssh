@@ -3153,6 +3153,37 @@ void bssh_main_window::toggle_maximised(bssh_session *front) {
 	if (m_panes) m_panes->focus_session(m_layout->front_of(front));
 }
 
+bool bssh_main_window::can_tile_all() const {
+	return m_layout && m_panes && m_layout->arrangement() == bssh_layout_manager::TILED
+	       && m_layout->intent().size() >= 2;
+}
+
+void bssh_main_window::tile_all() {
+	if (!can_tile_all()) return;
+
+	/* The grid is chosen for the room and the characters the panes have. */
+	bssh_terminal_view *view = m_panes->view_for(m_layout->front_of(m_current));
+	if (!view) view = m_panes->view_for(m_layout->intent().first());
+	const QSize cell = view ? QSize(view->cell_width(), view->cell_height()) : QSize(8, 16);
+	const int columns = bssh_layout_manager::grid_columns(int(m_layout->intent().size()),
+	                                                      m_panes->size(), cell);
+	bssh_session *focused = m_layout->front_of(m_current);
+	if (!m_layout->tile(columns)) return;
+
+	/*
+	 * Even shares once the new splits have their room: a split laid out
+	 * from scratch is sized only when Qt next lays the window out, and
+	 * shares of nothing are nothing.
+	 */
+	QPointer<bssh_pane_container> panes = m_panes;
+	QPointer<bssh_session> held = focused;
+	QTimer::singleShot(0, this, [panes, held] {
+		if (!panes) return;
+		panes->equalize_panes();
+		if (held) panes->focus_session(held);
+	});
+}
+
 void bssh_main_window::zoom_current(int steps) {
 	if (!m_current) return;
 	m_current->set_font_zoom(m_current->font_zoom() + steps);
@@ -5645,6 +5676,7 @@ void bssh_main_window::sync_corner_buttons() {
 		m_maximise_action->setEnabled(maximise_state(m_current) != bssh_pane_corner::MAXIMISE_NONE);
 		m_maximise_action->setChecked(m_layout->maximised() != nullptr);
 	}
+	if (m_tile_action) m_tile_action->setEnabled(can_tile_all());
 }
 
 /*
@@ -6755,6 +6787,15 @@ void bssh_main_window::build_menu_bar() {
 	connect(m_maximise_action, &QAction::triggered, this, [this] { toggle_maximised(m_current); });
 
 	/*
+	 * Every pane at the same size, in an even grid (the holder,
+	 * 2026-12-12). An action, not a mode: what is rearranged after it
+	 * stays rearranged. The panes there are, tabs staying tabs.
+	 */
+	m_tile_action = view->addAction(QStringLiteral("&Tile All"));
+	m_tile_action->setObjectName(QStringLiteral("menu_tile_all"));
+	connect(m_tile_action, &QAction::triggered, this, [this] { tile_all(); });
+
+	/*
 	 * Zoom, which had a chord and a touch menu and nothing a desktop
 	 * user could find. The argument is the one Find already carries on
 	 * this bar: the chords still work, so this costs nobody who already
@@ -7299,6 +7340,10 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	move_right->setEnabled(here >= 0 && here < arrangement.size() - 1);
 
 	/* And over the others for a while, the corner's button (sec 8.3). */
+	QAction *tile = pane_menu->addAction(QStringLiteral("&Tile All"));
+	tile->setObjectName(QStringLiteral("terminal_tile_all"));
+	tile->setEnabled(can_tile_all());
+
 	QAction *maximise = pane_menu->addAction(QStringLiteral("&Maximise Pane"));
 	maximise->setObjectName(QStringLiteral("terminal_maximise_pane"));
 	maximise->setCheckable(true);
@@ -7764,6 +7809,12 @@ void bssh_main_window::act_on_terminal_menu(QMenu *menu, const QAction *chosen,
 	        menu->findChild<QAction *>(QStringLiteral("terminal_maximise_pane"));
 	if (chosen == maximise) {
 		toggle_maximised(m_current);
+		return;
+	}
+
+	const QAction *tile = menu->findChild<QAction *>(QStringLiteral("terminal_tile_all"));
+	if (chosen == tile) {
+		tile_all();
 		return;
 	}
 

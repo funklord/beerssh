@@ -18652,3 +18652,169 @@ void layout_test::a_chosen_split_keyboard_is_whole_where_it_leaves_no_terminal()
 	QCOMPARE(bssh_app_settings().keyboard(), bssh_app_settings::KEYBOARD_BUILT_IN_SPLIT);
 	QCOMPARE(bssh_app_settings().keyboard_split_width(), 149);
 }
+
+/*
+ * Tile All (the holder, 2026-12-12): how many columns a grid takes. The
+ * panes come nearest an 80x24 terminal's shape.
+ */
+void layout_test::tile_all_chooses_a_grid_for_the_room() {
+	const QSize cell(10, 20);
+	const QSize wide(1920, 1080);
+	QCOMPARE(bssh_layout_manager::grid_columns(2, wide, cell), 2);
+	QCOMPARE(bssh_layout_manager::grid_columns(3, wide, cell), 2);
+	QCOMPARE(bssh_layout_manager::grid_columns(4, wide, cell), 2);
+	QCOMPARE(bssh_layout_manager::grid_columns(9, wide, cell), 3);
+
+	/* A tall window stacks them. */
+	QCOMPARE(bssh_layout_manager::grid_columns(2, QSize(800, 1600), cell), 1);
+
+	/* Nothing to choose: one pane, or no room or cell known. */
+	QCOMPARE(bssh_layout_manager::grid_columns(1, wide, cell), 1);
+	QCOMPARE(bssh_layout_manager::grid_columns(3, QSize(), cell), 3);
+}
+
+/*
+ * The panes there are become rows of `columns`, each keeping its tabs and
+ * its bar's side; tabs stay tabs ("we do not change tabs into tiles").
+ */
+void layout_test::tile_all_lays_the_panes_out_as_a_grid() {
+	bssh_session_registry registry;
+	bssh_layout_manager layout;
+	layout.set_width(1600);
+	layout.set_room(QSize(1600, 900), QSize(120, 80), 8);
+	bssh_session *a = registry.create(named(QStringLiteral("a")));
+	bssh_session *tab = registry.create(named(QStringLiteral("tab")));
+	bssh_session *b = registry.create(named(QStringLiteral("b")));
+	bssh_session *c = registry.create(named(QStringLiteral("c")));
+	bssh_session *d = registry.create(named(QStringLiteral("d")));
+	bssh_session *e = registry.create(named(QStringLiteral("e")));
+
+	/* a | (b over (c | d) over e), a with a tab behind it, its bar left. */
+	bssh_pane_node first;
+	first.session = a;
+	first.tabs = { a, tab };
+	first.bar_edge = Qt::LeftEdge;
+	bssh_pane_node inner;
+	inner.orientation = Qt::Horizontal;
+	inner.children.push_back(bssh_pane_node{ c });
+	inner.children.push_back(bssh_pane_node{ d });
+	bssh_pane_node right;
+	right.orientation = Qt::Vertical;
+	right.children.push_back(bssh_pane_node{ b });
+	right.children.push_back(inner);
+	right.children.push_back(bssh_pane_node{ e });
+	bssh_pane_node tree;
+	tree.orientation = Qt::Horizontal;
+	tree.children.push_back(first);
+	tree.children.push_back(right);
+	layout.set_tree(tree);
+	layout.set_maximised(c);
+
+	QSignalSpy changed(&layout, &bssh_layout_manager::layout_changed);
+	QVERIFY(layout.tile(3));
+	QCOMPARE(changed.count(), 1);
+	/* Rows of three, the last the rest. */
+	const bssh_pane_node &grid = layout.tree();
+	QCOMPARE(grid.orientation, Qt::Vertical);
+	QCOMPARE(int(grid.children.size()), 2);
+	QCOMPARE(grid.children.at(0).orientation, Qt::Horizontal);
+	QCOMPARE(int(grid.children.at(0).children.size()), 3);
+	QCOMPARE(int(grid.children.at(1).children.size()), 2);
+	QCOMPARE(layout.intent(), QList<bssh_session *>({ a, b, c, d, e }));
+	QCOMPARE(layout.tabs(a), QList<bssh_session *>({ a, tab }));
+	QCOMPARE(layout.bar_edge(a), Qt::Edges(Qt::LeftEdge));
+	QVERIFY(!layout.maximised());
+
+	/* One row when every pane fits in it. */
+	QVERIFY(layout.tile(5));
+	QCOMPARE(layout.tree().orientation, Qt::Horizontal);
+	QCOMPARE(int(layout.tree().children.size()), 5);
+
+	/* Nothing in a column, nor with one pane. */
+	layout.set_arrangement(bssh_layout_manager::COLUMN);
+	QVERIFY(!layout.tile(2));
+	layout.set_arrangement(bssh_layout_manager::TILED);
+	bssh_session_registry alone_registry;
+	bssh_layout_manager alone;
+	alone.set_intent({ alone_registry.create(named(QStringLiteral("only"))) });
+	QVERIFY(!alone.tile(2));
+}
+
+/*
+ * The window's action: panes of one shape and size, each a whole number
+ * of cells, whatever shape the window had.
+ */
+void layout_test::tile_all_gives_every_pane_the_same_size() {
+	const forced_touch_t desktop(0);
+	bssh_main_window window;
+	window.resize(1400, 900);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	QAction *action = window.findChild<QAction *>(QStringLiteral("menu_tile_all"));
+	QVERIFY(action);
+
+	bssh_session *a = window.registry()->create(named(QStringLiteral("a")));
+	window.adopt_session(a);
+	QCoreApplication::processEvents();
+	QVERIFY(!action->isEnabled());
+
+	/* a | (b over c over d): uneven, the first pane half the window. */
+	QList<bssh_session *> fronts{ a };
+	bssh_session *previous = a;
+	for (const char *n : { "b", "c", "d" }) {
+		bssh_session *next = window.registry()->create(named(QString::fromLatin1(n)));
+		window.adopt_session(next);
+		QCoreApplication::processEvents();
+		window.drop_session_on(next, window.layout_manager()->front_of(previous),
+		                       previous == a ? bssh_layout_manager::EDGE_RIGHT
+		                                     : bssh_layout_manager::EDGE_BOTTOM);
+		QCoreApplication::processEvents();
+		fronts.append(next);
+		previous = next;
+	}
+	QTRY_COMPARE(window.layout_manager()->intent().size(), 4);
+	QTRY_VERIFY(action->isEnabled());
+	bssh_pane_container *panes = window.findChild<bssh_pane_container *>();
+	QVERIFY(panes);
+
+	/* And far from even: a narrow, the rest wide, which a grid built
+	 * from the panes' old sizes would keep. */
+	QSplitter *across = nullptr;
+	for (QSplitter *each : panes->findChildren<QSplitter *>())
+		if (each->orientation() == Qt::Horizontal && each->count() == 2) across = each;
+	QVERIFY(across);
+	across->setSizes({ 250, 1150 });
+	QCoreApplication::processEvents();
+	QVERIFY(panes->view_for(a)->width() < panes->view_for(fronts.at(1))->width() / 2);
+
+	action->trigger();
+	const auto views = [&] {
+		QList<bssh_terminal_view *> found;
+		for (bssh_session *front : window.layout_manager()->intent()) found.append(panes->view_for(front));
+		return found;
+	};
+	const auto even = [&] {
+		const QList<bssh_terminal_view *> shown = views();
+		if (shown.size() != 4 || shown.contains(nullptr)) return false;
+		const int cell_w = shown.first()->cell_width();
+		const int cell_h = shown.first()->cell_height();
+		for (bssh_terminal_view *view : shown) {
+			if (qAbs(view->width() - shown.first()->width()) > cell_w) return false;
+			if (qAbs(view->height() - shown.first()->height()) > cell_h) return false;
+		}
+		return true;
+	};
+	QTRY_VERIFY2(even(), qPrintable([&] {
+		QStringList sizes;
+		for (bssh_terminal_view *view : views())
+			sizes << (view ? QStringLiteral("%1x%2").arg(view->width()).arg(view->height()) : QStringLiteral("-"));
+		return sizes.join(QLatin1Char(' '));
+	}()));
+
+	/* A grid of two by two, in the order the panes had. */
+	const bssh_pane_node &tree = window.layout_manager()->tree();
+	QCOMPARE(tree.orientation, Qt::Vertical);
+	QCOMPARE(int(tree.children.size()), 2);
+	QCOMPARE(window.layout_manager()->intent(), fronts);
+}

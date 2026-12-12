@@ -8371,6 +8371,28 @@ edge, the nearer edge winning in a corner (`bssh_drop_edge_at`), and the one
 under the pointer is lit while a drag is over it. Guarded by
 `tool/sabotage/pane-drop-zones.toml`, seven edits.
 
+**Tile All — [BUILT 2026-12-12].** The holder: "an option that tiles all
+terminals equal size", settled the same day as **an action, not a mode** --
+View > Tile All, and Tile All in the terminal menu's Pane group -- and
+"we do not change tabs into tiles". So the panes there are become an even
+grid, each keeping its tabs and its bar's side, in the order they were: rows
+of the same number of panes, the last row the rest, every split then evened
+out in whole cells by the code a double-click on a divider uses. What is
+rearranged afterwards stays rearranged; a maximised pane is let go. The
+number of columns is the one whose panes come nearest an 80x24 terminal's
+shape in the window's room and the focused pane's cells, a slot left empty
+counting a little against it (`grid_columns`): two panes side by side on a
+wide window, four as two by two, three as two over one. Offered only tiled
+with two panes or more; a column is its own arrangement. The evening-out
+waits a turn, since splits built from scratch have no room until Qt lays the
+window out. `layout_test`'s `tile_all_*`, five edits in
+`tool/sabotage/tile-all.toml`.
+
+**Workspaces — [AGREED 2026-12-12, not built].** The holder asked for
+whole-window tabs; they are called **Workspaces**, since "tab" already means a
+pane's tab here. A window holds several trees and shows one; Tile All, the
+pane cap and maximise act within one workspace.
+
 **The shape is saved too — [BUILT 2026-09-25].** `layout.ini` gains a
 `shape` key beside the host list, written as `shape_text()` writes it
 with profile ids for leaves -- `V(3,H(7,9))` -- and read back by
