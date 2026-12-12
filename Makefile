@@ -1114,11 +1114,11 @@ $(BUILD_DIR)/session.flags: FORCE
 # whether the two still agree, against the installed situc (the situ package):
 # not a checkout beside this one, which may be mid-edit or weeks old. SITUC
 # names another for a developer; without one the check is skipped, saying so.
-# The committed code came from situ 1.01, so an older situc is refused by name
+# The committed code came from situ 1.02, so an older situc is refused by name
 # rather than read as a mismatch. Each run overwrites what the last one left,
 # so it deletes nothing.
 SITUC ?= situc
-SITUC_MIN = 1.01
+SITUC_MIN = 1.02
 SCHEMA_DIR = $(TEST_BUILD_DIR)/schema
 .PHONY: schema
 schema:

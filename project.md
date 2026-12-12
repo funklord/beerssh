@@ -2494,12 +2494,13 @@ accessors and a call that says how many bytes a frame still needs. Taken without
 the holder's word, for them to check: what it generates is committed, as fuzznet
 commits its own, so building needs no situ, the format is private to our two ends,
 and it can be replaced. `make schema` checks the committed code against the
-installed situc, the situ package's, and refuses one older than 1.01 by name
-(the holder, 2026-12-12: use the system situ, not a checkout beside this one).
-Its first run under that rule found the committed `situ.h` behind 1.01's
-runtime, `frame.c` and `frame.h` matching, and took 1.01's; with no situc it
-skips, saying so. Two things it taught. Frame kinds are a plain byte, because
-an enum refuses
+installed situc, the situ package's, and refuses one older than the code was
+generated with by name (the holder, 2026-12-12: use the system situ, not a
+checkout beside this one); with no situc it skips, saying so. Its first run
+under that rule found the committed `situ.h` behind 1.01's runtime and took it;
+the same day situ 1.02 was installed, and all four files are 1.02's, `frame.c`
+and `frame.h` changed only in the line naming the version. Two things it
+taught. Frame kinds are a plain byte, because an enum refuses
 a value it does not name, and a side must skip a kind only a newer side knows. And
 situ generates no varint writer, so writing is `src/session/wire.c` over its
 `situ_varint_put`; reading is all generated, but for one body whose bytes run on
