@@ -366,16 +366,86 @@ QString bssh_font_catalog::family_for_glyph(const QString &id, char32_t ch) cons
 	const QStringList chain = fallback_chain(id);
 	QString chosen = chain.isEmpty() ? QString() : chain.first();
 
+	/*
+	 * An emoji is a picture before it is any font's monochrome outline:
+	 * DejaVu and Unifont carry some, and a colour face is what the person
+	 * sending it saw. Anything else the chain lacks gets the emoji face
+	 * last, since a picture squeezed into a cell beats an empty box (the
+	 * holder, 2026-12-12: "ordinary colour emoji show as empty boxes").
+	 */
+	const QString emoji = emoji_family();
+	const auto emoji_has = [&] {
+		return !emoji.isEmpty()
+		       && QFontMetricsF(QFont(emoji)).inFontUcs4(static_cast<uint>(ch));
+	};
+	if (emoji_presentation(ch) && emoji_has()) {
+		glyphs.insert(ch, emoji);
+		return emoji;
+	}
+
+	bool found = false;
 	for (const QString &family : chain) {
 		const QFontMetricsF metrics(make_font(family, BSSH_PROBE_POINT_SIZE));
 		if (metrics.inFontUcs4(static_cast<uint>(ch))) {
 			chosen = family;
+			found = true;
 			break;
 		}
 	}
+	if (!found && ch > U' ' && emoji_has()) chosen = emoji;
 
 	glyphs.insert(ch, chosen);
 	return chosen;
+}
+
+QString bssh_font_catalog::emoji_family() const {
+	if (m_emoji_looked) return m_emoji_family;
+	m_emoji_looked = true;
+
+	/* Known faces first, in the order a platform has them; then any family
+	 * calling itself emoji, for a vendor's that is not on the list. */
+	static const char *const known[] = {
+		"Noto Color Emoji", "Samsung Color Emoji", "SamsungColorEmoji", "Apple Color Emoji",
+		"Segoe UI Emoji", "Twemoji Mozilla", "Twemoji", "JoyPixels", "EmojiOne Color"
+	};
+	const QStringList families = QFontDatabase::families();
+	for (const char *name : known) {
+		const QString family = QString::fromLatin1(name);
+		if (families.contains(family, Qt::CaseInsensitive)) {
+			m_emoji_family = family;
+			return m_emoji_family;
+		}
+	}
+	for (const QString &family : families) {
+		if (family.contains(QLatin1String("emoji"), Qt::CaseInsensitive)) {
+			m_emoji_family = family;
+			break;
+		}
+	}
+	return m_emoji_family;
+}
+
+bool bssh_font_catalog::emoji_presentation(char32_t ch) {
+	/* The planes' emoji blocks, less the enclosed letters and the
+	 * mahjong and domino tiles before U+1F18E, which are text. */
+	if (ch >= 0x1f18e && ch <= 0x1faff) return true;
+	if (ch == 0x1f004 || ch == 0x1f0cf) return true;
+
+	/* Unicode 15's Emoji_Presentation=Yes below U+10000. */
+	static const char32_t ranges[][2] = {
+		{ 0x231a, 0x231b }, { 0x23e9, 0x23ec }, { 0x23f0, 0x23f0 }, { 0x23f3, 0x23f3 },
+		{ 0x25fd, 0x25fe }, { 0x2614, 0x2615 }, { 0x2648, 0x2653 }, { 0x267f, 0x267f },
+		{ 0x2693, 0x2693 }, { 0x26a1, 0x26a1 }, { 0x26aa, 0x26ab }, { 0x26bd, 0x26be },
+		{ 0x26c4, 0x26c5 }, { 0x26ce, 0x26ce }, { 0x26d4, 0x26d4 }, { 0x26ea, 0x26ea },
+		{ 0x26f2, 0x26f3 }, { 0x26f5, 0x26f5 }, { 0x26fa, 0x26fa }, { 0x26fd, 0x26fd },
+		{ 0x2705, 0x2705 }, { 0x270a, 0x270b }, { 0x2728, 0x2728 }, { 0x274c, 0x274c },
+		{ 0x274e, 0x274e }, { 0x2753, 0x2755 }, { 0x2757, 0x2757 }, { 0x2795, 0x2797 },
+		{ 0x27b0, 0x27b0 }, { 0x27bf, 0x27bf }, { 0x2b1b, 0x2b1c }, { 0x2b50, 0x2b50 },
+		{ 0x2b55, 0x2b55 }
+	};
+	for (const auto &range : ranges)
+		if (ch >= range[0] && ch <= range[1]) return true;
+	return false;
 }
 
 QFont bssh_font_catalog::make_font(const QString &family, int point_size,

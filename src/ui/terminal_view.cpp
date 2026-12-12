@@ -2273,6 +2273,23 @@ void bssh_terminal_view::paint_over(QPainter &painter) {
 	}
 }
 
+/*
+ * One emoji in its cells. Sized from the cell rather than the terminal
+ * font, since a colour face's pictures are taller than a monospace
+ * font's letters at one point size: a pixel size a little under the
+ * smaller of the box's sides, so a wide emoji fills its two cells' height
+ * and a narrow one (U+2764 alone, text by default) fits its one.
+ */
+void bssh_terminal_view::draw_emoji(QPainter &painter, char32_t ch, const QRect &box) {
+	QFont font(bssh_font_catalog::instance().emoji_family());
+	font.setPixelSize(qMax(1, int(qMin(box.height(), box.width()) * 0.85)));
+	painter.save();
+	painter.setClipRect(box);
+	painter.setFont(font);
+	painter.drawText(box, Qt::AlignCenter, QString::fromUcs4(&ch, 1));
+	painter.restore();
+}
+
 void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	QPainter painter(this);
 	painter.fillRect(rect(), effective_background());
@@ -2513,6 +2530,15 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			if (!blank_cell && draw_box_characters && bssh_box_drawn(cell.ch)) {
 				flush_run();
 				bssh_draw_box(painter, cell.ch, QRect(x, y, width, m_cell_height), fg);
+			} else if (!blank_cell && bssh_font_catalog::instance().is_emoji_family(
+			                   bssh_font_catalog::instance().family_for_glyph(m_font_id, cell.ch))) {
+				/*
+				 * A colour emoji (sec 9.3) is a picture in a face with no
+				 * fixed pitch: drawn alone, centred and scaled to the cells
+				 * the emulator gave it, two for a wide one.
+				 */
+				flush_run();
+				draw_emoji(painter, cell.ch, QRect(x, y, width, m_cell_height));
 			} else if (!blank_cell) {
 				/*
 				 * Which family carries THIS character (sec 9.3). Asked
@@ -2523,6 +2549,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 				 */
 				const QString family =
 				        bssh_font_catalog::instance().family_for_glyph(m_font_id, cell.ch);
+
 				const bool bold = cell.attrs & bssh_cell_t::BOLD;
 				const bool italic = cell.attrs & bssh_cell_t::ITALIC;
 

@@ -13018,6 +13018,28 @@ is found:
 `selected font → DejaVu Sans Mono (box drawing) → Noto Sans Mono (broad Unicode / CJK) → GNU Unifont (last resort)`
 
 - **Never** fall back to a proportional system font — it breaks the grid.
+- **Colour emoji, the one exception, drawn as pictures in their cells [BUILT
+  2026-12-12].** The holder, by `.git/cc-inbox` that day: "ordinary colour
+  emoji show as empty boxes" (U+1F61C, U+1F606, U+1F642, U+1F618, U+2764
+  U+FE0F, U+1F43F U+FE0F), and fixed "in general". None of the chain has the
+  faces, and font merging is off, so the cell drew the notdef box. Now the
+  catalog finds one colour emoji face installed (`emoji_family`: Noto Color
+  Emoji on Linux and Android, Samsung's on One UI, Apple's, Segoe's, or any
+  family calling itself emoji) and names it for a code point that is a
+  picture by default (`emoji_presentation`: U+1F18E-1FAFF, U+1F004, U+1F0CF
+  and Unicode's BMP list), ahead of an outline DejaVu may have -- U+2614 is
+  DejaVu's umbrella otherwise -- and for anything else nothing in the chain
+  covers. Not part of the chain, being neither monospace nor a cell wide: the
+  view draws such a glyph alone, centred and scaled to the cells the emulator
+  gave it, so U+1F43F, text by default and one cell wide, stays in its one.
+  `an_emoji_is_drawn_in_colour`, `tool/sabotage/emoji.toml`. **Not yet:**
+  combining marks -- `convert_cell` keeps libvterm's base character only, so
+  U+FE0F, U+20E3 (keycaps), skin tones joined by width and ZWJ sequences
+  arrive as their parts, and an accent typed as e U+0301 loses its accent;
+  regional-indicator pairs as one flag; and widths by grapheme cluster
+  (U+FE0F making two cells, a family as one picture), which only mode 2027
+  makes safe, since a program counting with `wcwidth` would otherwise be a
+  column out after every such emoji.
 - **Box-drawing glyphs advance by exactly one cell, and that is now checked
   rather than looked at.** The cell is measured from `W` (§9.5), so a face
   whose `U+2500` advanced by even a fraction less would leave a hairline at

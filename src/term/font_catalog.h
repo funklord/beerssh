@@ -202,6 +202,23 @@ public:
 	QString family_for_glyph(const QString &id, char32_t ch) const;
 
 	/*
+	 * The colour emoji family installed here, or empty (sec 9.3): Noto
+	 * Color Emoji on Linux and Android, Samsung's on One UI, Apple's or
+	 * Segoe's elsewhere -- whichever is found first, once. Not part of the
+	 * chain, being neither monospace nor one cell wide: family_for_glyph
+	 * names it for an emoji, and the view draws such a glyph alone,
+	 * scaled into its cells.
+	 */
+	QString emoji_family() const;
+	bool is_emoji_family(const QString &family) const {
+		return !family.isEmpty() && family == emoji_family();
+	}
+
+	/* Drawn as a picture by default (Unicode's Emoji_Presentation): the
+	 * faces, animals and symbols from U+1F000 up, and the BMP's few. */
+	static bool emoji_presentation(char32_t ch);
+
+	/*
 	 * A ready-to-use font: fixed pitch, monospace hint, and font merging
 	 * disabled so the explicit chain above is the only fallback there is.
 	 *
@@ -268,6 +285,8 @@ private:
 	QString m_custom_family;
 
 	mutable QHash<QString, QHash<char32_t, QString>> m_glyph_cache;
+	mutable QString m_emoji_family;
+	mutable bool m_emoji_looked = false;
 };
 
 #endif /* BSSH_FONT_CATALOG_H */

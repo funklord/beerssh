@@ -1,0 +1,18 @@
+# Colour emoji (sec 9.3; the holder, 2026-12-12: "ordinary colour emoji
+# show as empty boxes"). make test.
+
+# The emoji face never chosen: the chain's notdef box again.
+[[sabotage]]
+name = "an emoji is looked for in the chain only"
+file = "src/term/font_catalog.cpp"
+find = "\tif (emoji_presentation(ch) && emoji_has()) {"
+replace = "\tif (false) {"
+expect = "an_emoji_is_drawn_in_colour"
+
+# Chosen, and drawn as one cell of a monospace run.
+[[sabotage]]
+name = "an emoji drawn in the run"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\t} else if (!blank_cell && bssh_font_catalog::instance().is_emoji_family("
+replace = "\t\t\t} else if (false && bssh_font_catalog::instance().is_emoji_family("
+expect = "an_emoji_is_drawn_in_colour"

@@ -186,6 +186,83 @@ void terminal_view_test::struck_text_is_drawn_struck() {
 	QVERIFY2(struck_rows > 0, "no line through the struck cells");
 }
 
+/*
+ * The holder, 2026-12-12: "ordinary colour emoji show as empty boxes".
+ * The terminal's chain is monospace faces with font merging off, and none
+ * has U+1F61C, so the cell drew the notdef box. With a colour emoji face
+ * installed it is drawn from that, in colour, in its two cells.
+ */
+void terminal_view_test::an_emoji_is_drawn_in_colour() {
+	const bssh_font_catalog &catalog = bssh_font_catalog::instance();
+	if (catalog.emoji_family().isEmpty()) QSKIP("no colour emoji font installed here");
+	QVERIFY(bssh_font_catalog::emoji_presentation(U'\U0001F61C'));
+	QVERIFY(!bssh_font_catalog::emoji_presentation(U'A'));
+
+	bssh_terminal_view view;
+	show_and_resize(view, 400, 200);
+	QCOMPARE(catalog.family_for_glyph(view.font_id(), U'\U0001F61C'), catalog.emoji_family());
+	/* A picture by default although DejaVu has an outline for it. */
+	QCOMPARE(catalog.family_for_glyph(view.font_id(), U'\u2614'), catalog.emoji_family());
+
+	bssh_screen screen(20, 5);
+	bssh_cell_t wink;
+	wink.ch = U'\U0001F61C';
+	wink.width = 2;
+	screen.set_cell(0, 0, wink);
+	bssh_cell_t rest;
+	rest.width = 0;
+	screen.set_cell(0, 1, rest);
+	/* A chipmunk, text by default and so one cell wide, at column 4. */
+	bssh_cell_t chipmunk;
+	chipmunk.ch = U'\U0001F43F';
+	screen.set_cell(0, 4, chipmunk);
+	screen.set_cursor_visible(false);
+	view.attach_screen(&screen);
+	const QImage frame = view.grab().toImage();
+
+	/* Drawn, and kept to its one cell: nothing in the cells either side. */
+	const QColor ground = frame.pixelColor(10 * view.cell_width(), 2);
+	int inside = 0;
+	for (int y = 0; y < view.cell_height(); ++y) {
+		for (int x = 3 * view.cell_width(); x < 6 * view.cell_width(); ++x) {
+			const bool own = x >= 4 * view.cell_width() && x < 5 * view.cell_width();
+			if (frame.pixelColor(x, y) == ground) continue;
+			if (own) ++inside;
+			else QFAIL(qPrintable(QStringLiteral("the chipmunk spilled to x=%1 (its cell %2..%3)")
+			                              .arg(x).arg(4 * view.cell_width()).arg(5 * view.cell_width())));
+		}
+	}
+	QVERIFY(inside > 0);
+
+	/* A face is yellow: red and green well above blue. A notdef box, or
+	 * any glyph in the foreground colour, is grey. */
+	int coloured = 0;
+	QRect painted;
+	for (int y = 0; y < view.cell_height(); ++y) {
+		for (int x = 0; x < 2 * view.cell_width(); ++x) {
+			const QColor c = frame.pixelColor(x, y);
+			if (c.red() > 150 && c.green() > 100 && c.blue() < c.green() - 60) {
+				++coloured;
+				painted |= QRect(x, y, 1, 1);
+			}
+		}
+	}
+	QVERIFY2(coloured > view.cell_height(), qPrintable(QString::number(coloured)));
+
+	/* Sized to its cells and centred in them: the face's own size at the
+	 * terminal's point size is neither. */
+	const QString where = QStringLiteral("face at %1,%2 %3x%4 in cells %5x%6")
+	                              .arg(painted.x()).arg(painted.y()).arg(painted.width())
+	                              .arg(painted.height()).arg(2 * view.cell_width()).arg(view.cell_height());
+	QVERIFY2(painted.height() >= view.cell_height() * 6 / 10, qPrintable(where));
+	QVERIFY2(qAbs(painted.center().x() - view.cell_width()) <= view.cell_width() / 3, qPrintable(where));
+
+	/* And nothing past its two cells. */
+	const QColor background = frame.pixelColor(10 * view.cell_width(), 2);
+	for (int y = 0; y < view.cell_height(); ++y)
+		QCOMPARE(frame.pixelColor(2 * view.cell_width() + 2, y), background);
+}
+
 void terminal_view_test::renders_cell_colours_from_the_screen() {
 	bssh_terminal_view view;
 	show_and_resize(view, 400, 200);
