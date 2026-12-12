@@ -6,13 +6,15 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#include "term/grapheme.h"
 #include "term/scrollback.h"
 
 namespace {
 
 /* "BSSH scrollback", and the format it was written in. */
 const quint32 BSSH_KEPT_MAGIC = 0x42534842;
-const quint16 BSSH_KEPT_VERSION = 1;
+/* 2: a cell's marks after its character (term/grapheme.h); a 1 has none, so reads as before. */
+const quint16 BSSH_KEPT_VERSION = 2;
 
 QString kept_directory(const QString &directory) {
 	const QString base = directory.isEmpty()
@@ -47,7 +49,7 @@ QByteArray bssh_scrollback_encode(const bssh_scrollback &history) {
 		const QList<bssh_cell_t> &line = history.line(i);
 		out << history.is_continuation(i) << quint32(line.size());
 		for (const bssh_cell_t &cell : line) {
-			out << quint32(cell.ch);
+			bssh_grapheme_write(out, cell.ch);
 			write_color(out, cell.fg);
 			write_color(out, cell.bg);
 			out << cell.attrs << cell.width;
@@ -71,7 +73,7 @@ bool bssh_scrollback_decode(const QByteArray &bytes, bssh_scrollback *into) {
 	QByteArray packed;
 	head >> magic >> version >> packed;
 	if (head.status() != QDataStream::Ok || magic != BSSH_KEPT_MAGIC
-	    || version != BSSH_KEPT_VERSION)
+	    || version < 1 || version > BSSH_KEPT_VERSION)
 		return false;
 
 	const QByteArray raw = qUncompress(packed);
@@ -99,11 +101,10 @@ bool bssh_scrollback_decode(const QByteArray &bytes, bssh_scrollback *into) {
 		line.reserve(int(cells));
 		for (quint32 c = 0; c < cells; ++c) {
 			bssh_cell_t cell;
-			quint32 ch = 0;
-			in >> ch;
+			const char32_t ch = bssh_grapheme_read(in);
 			if (!read_color(in, cell.fg) || !read_color(in, cell.bg)) return false;
 			in >> cell.attrs >> cell.width;
-			cell.ch = char32_t(ch);
+			cell.ch = ch;
 			line.append(cell);
 		}
 		if (in.status() != QDataStream::Ok) return false;

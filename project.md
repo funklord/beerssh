@@ -13032,11 +13032,26 @@ is found:
   covers. Not part of the chain, being neither monospace nor a cell wide: the
   view draws such a glyph alone, centred and scaled to the cells the emulator
   gave it, so U+1F43F, text by default and one cell wide, stays in its one.
-  `an_emoji_is_drawn_in_colour`, `tool/sabotage/emoji.toml`. **Not yet:**
-  combining marks -- `convert_cell` keeps libvterm's base character only, so
-  U+FE0F, U+20E3 (keycaps), skin tones joined by width and ZWJ sequences
-  arrive as their parts, and an accent typed as e U+0301 loses its accent;
-  regional-indicator pairs as one flag; and widths by grapheme cluster
+  `an_emoji_is_drawn_in_colour`, `tool/sabotage/emoji.toml`.
+  **A character's marks stay with it [BUILT 2026-12-12].** `convert_cell`
+  took libvterm's base character only, so U+FE0F, a keycap's U+20E3 and an
+  accent typed as e U+0301 were dropped -- the accent too, which is not an
+  emoji question at all. A cell keeps one `char32_t`, and widening every
+  cell for the few with marks was rejected: the scrollback stores cells.
+  Instead a value past U+10FFFF names the whole sequence in a table the
+  process keeps (`term/grapheme.h`), one value per distinct sequence, up to
+  65536 of them, after which a cell keeps its base as before. Scrollback,
+  rewrapping and copying carry it untouched; what makes text of a cell asks
+  the table, and a dump into another process -- a move, a kept scrollback's
+  file (version 2) -- writes the code points, since the numbers are this
+  process's. The font follows the marks: U+FE0F or U+20E3 a picture where
+  the emoji face has the base, U+FE0E text. A sequence is drawn alone, as a
+  wide glyph is. `a_characters_marks_stay_with_it` (screen, dump, rewrap,
+  scrollback, kept file), `a_selector_chooses_picture_or_text`;
+  `tool/sabotage/grapheme.toml`. **Flags:** regional indicators are a cell
+  each, as `wcwidth` counts them, and pair from the first of a run; a pair
+  is drawn as one picture over its two cells
+  (`two_regional_letters_are_a_flag`). **Not yet:** widths by grapheme cluster
   (U+FE0F making two cells, a family as one picture), which only mode 2027
   makes safe, since a program counting with `wcwidth` would otherwise be a
   column out after every such emoji.

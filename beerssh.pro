@@ -135,6 +135,7 @@ SOURCES += \
     src/term/scrollback.cpp \
     src/term/screen.cpp \
     src/term/box_drawing.cpp \
+    src/term/grapheme.cpp \
     src/ui/font_picker.cpp \
     src/ui/form_wrap.cpp \
     src/ui/password_prompt.cpp \
@@ -233,6 +234,7 @@ HEADERS += \
     src/term/scrollback.h \
     src/term/screen.h \
     src/term/box_drawing.h \
+    src/term/grapheme.h \
     src/ui/font_picker.h \
     src/ui/form_wrap.h \
     src/ui/password_prompt.h \

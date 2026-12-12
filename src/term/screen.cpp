@@ -1,4 +1,5 @@
 #include "term/screen.h"
+#include "term/grapheme.h"
 
 #include <cstring>
 
@@ -157,7 +158,7 @@ QString bssh_screen::to_text() const {
 			const bssh_cell_t &c = cell(row, col);
 			/* Skip the continuation half of a double-width glyph. */
 			if (c.width == 0) continue;
-			line.append(QString::fromUcs4(&c.ch, 1));
+			line.append(bssh_grapheme_text(c.ch));
 		}
 		while (line.endsWith(QLatin1Char(' '))) {
 			line.chop(1);

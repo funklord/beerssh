@@ -24,6 +24,7 @@ private slots:
 	void a_soft_reset_keeps_the_alternate_screen();
 	void decrc_with_nothing_saved_is_a_clean_cursor();
 	void decsc_keeps_the_line_drawing_set();
+	void a_characters_marks_stay_with_it();
 	void the_ansi_modes_answer_decrqm();
 	void urxvt_mouse_reports_carry_the_32();
 	void modified_plain_keys_need_a_protocol_for_csi_u();

@@ -6,6 +6,8 @@
 #include <QtTest>
 
 #include "emulator_test.h"
+#include "term/grapheme.h"
+#include "model/kept_scrollback.h"
 #include "term/emulator.h"
 #include "session/screen_model.h"
 #ifndef _WIN32
@@ -132,6 +134,67 @@ void emulator_test::decsc_keeps_the_line_drawing_set() {
 	QVERIFY(copy.import_state(kept.export_state()));
 	copy.feed(QByteArrayLiteral("\x1b" "8q"));
 	QCOMPARE(copy.screen().cell(0, 0).ch, char32_t(0x2500));
+}
+
+/*
+ * Combining marks (sec 9.3): e and U+0301 is one cell reading as both, as
+ * are a keycap and a heart asking for its picture. libvterm kept them and
+ * the cell took the base only, so the accent, the keycap's box and the
+ * selector were gone. They stay through the scrollback, a rewrap and a
+ * dump into another emulator, where the table's numbers mean nothing.
+ */
+void emulator_test::a_characters_marks_stay_with_it() {
+	bssh_emulator emulator(20, 4);
+	const QString accent = QStringLiteral("e\u0301");
+	const QString keycap = QStringLiteral("1\uFE0F\u20E3");
+	const QString heart = QStringLiteral("\u2764\uFE0F");
+	emulator.feed((accent + QStringLiteral("x") + keycap + heart).toUtf8());
+
+	QCOMPARE(bssh_grapheme_text(emulator.screen().cell(0, 0).ch), accent);
+	QCOMPARE(bssh_grapheme_base(emulator.screen().cell(0, 0).ch), char32_t(U'e'));
+	QCOMPARE(emulator.screen().cell(0, 1).ch, char32_t(U'x'));
+	QCOMPARE(bssh_grapheme_text(emulator.screen().cell(0, 2).ch), keycap);
+	QCOMPARE(bssh_grapheme_text(emulator.screen().cell(0, 3).ch), heart);
+	QVERIFY(emulator.screen().to_text().startsWith(accent + QStringLiteral("x") + keycap + heart));
+
+	/* The same sequence is one value. */
+	emulator.feed(QByteArrayLiteral("\r\n") + accent.toUtf8());
+	QCOMPARE(emulator.screen().cell(1, 0).ch, emulator.screen().cell(0, 0).ch);
+
+	/* Into another emulator by a dump, which carries the code points: the
+	 * table's numbers are this process's, and mean nothing to another. */
+	bssh_emulator copy(20, 4);
+	const QByteArray state = emulator.export_state();
+	QVERIFY2(state.contains(QByteArray::fromHex("80000003" "00000031" "0000fe0f" "000020e3")),
+	         "the dump holds the keycap by its number, not its characters");
+	QVERIFY(copy.import_state(state));
+	QCOMPARE(bssh_grapheme_text(copy.screen().cell(0, 2).ch), keycap);
+
+	/* Narrowed, which hands the cells back to libvterm to rewrap. */
+	emulator.resize(3, 4);
+	emulator.resize(20, 4);
+	QVERIFY2(emulator.screen().to_text().contains(accent + QStringLiteral("x") + keycap),
+	         qPrintable(emulator.screen().to_text()));
+
+	/* Up into the scrollback, and out of a kept scrollback's file. */
+	for (int i = 0; i < 6; ++i) emulator.feed(QByteArrayLiteral("\r\n"));
+	bool found = false;
+	for (int i = 0; i < emulator.scrollback().count() && !found; ++i)
+		for (const bssh_cell_t &cell : emulator.scrollback().line(i))
+			found = found || bssh_grapheme_text(cell.ch) == keycap;
+	QVERIFY2(found, "the keycap did not reach the scrollback whole");
+	bssh_scrollback back;
+	QVERIFY(bssh_scrollback_decode(bssh_scrollback_encode(emulator.scrollback()), &back));
+	found = false;
+	for (int i = 0; i < back.count() && !found; ++i)
+		for (const bssh_cell_t &cell : back.line(i))
+			found = found || bssh_grapheme_text(cell.ch) == keycap;
+	QVERIFY2(found, "the keycap did not come back from a kept scrollback whole");
+
+	/* Taller: libvterm takes the lines back from the scrollback. */
+	emulator.resize(20, 12);
+	QVERIFY2(emulator.screen().to_text().contains(accent + QStringLiteral("x") + keycap),
+	         qPrintable(emulator.screen().to_text()));
 }
 
 /* A program that asks waits for the answer, so an unknown mode gets one too. */
@@ -543,7 +606,14 @@ QString screen_difference(const bssh_emulator &client, const bssh_screen_model_t
 			bssh_screen_cell_t theirs;
 			if (!bssh_screen_model_cell(server, row, col, &theirs))
 				return QStringLiteral("no cell at %1,%2").arg(row).arg(col);
-			const char32_t ch = theirs.chars[0] ? char32_t(theirs.chars[0]) : U' ';
+			/* With its marks, which both keep (term/grapheme.h). */
+			char32_t sequence[BSSH_SCREEN_CELL_CHARS];
+			int length = 0;
+			while (length < BSSH_SCREEN_CELL_CHARS && theirs.chars[length]) {
+				sequence[length] = char32_t(theirs.chars[length]);
+				++length;
+			}
+			const char32_t ch = length ? bssh_grapheme_intern(sequence, length) : U' ';
 			quint8 attrs = 0;
 			if (theirs.attrs & BSSH_SCREEN_BOLD) attrs |= bssh_cell_t::BOLD;
 			if (theirs.attrs & BSSH_SCREEN_ITALIC) attrs |= bssh_cell_t::ITALIC;

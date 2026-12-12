@@ -143,6 +143,7 @@ SOURCES += \
     ../src/term/scrollback.cpp \
     ../src/term/screen.cpp \
     ../src/term/box_drawing.cpp \
+    ../src/term/grapheme.cpp \
     ../src/platform/platform.cpp \
     ../src/platform/secret_store.cpp \
     ../src/platform/secret_store_file.cpp \
@@ -302,6 +303,7 @@ HEADERS += \
     ../src/term/scrollback.h \
     ../src/term/screen.h \
     ../src/term/box_drawing.h \
+    ../src/term/grapheme.h \
     ../src/platform/platform.h \
     ../src/platform/secret_store.h \
     ../src/model/profile.h \

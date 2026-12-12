@@ -56,6 +56,7 @@
 #include "platform/platform.h"
 #include "term/colour_scheme.h"
 #include "term/font_catalog.h"
+#include "term/grapheme.h"
 #include "model/preset.h"
 
 /*
@@ -2280,13 +2281,13 @@ void bssh_terminal_view::paint_over(QPainter &painter) {
  * smaller of the box's sides, so a wide emoji fills its two cells' height
  * and a narrow one (U+2764 alone, text by default) fits its one.
  */
-void bssh_terminal_view::draw_emoji(QPainter &painter, char32_t ch, const QRect &box) {
+void bssh_terminal_view::draw_emoji(QPainter &painter, const QString &text, const QRect &box) {
 	QFont font(bssh_font_catalog::instance().emoji_family());
 	font.setPixelSize(qMax(1, int(qMin(box.height(), box.width()) * 0.85)));
 	painter.save();
 	painter.setClipRect(box);
 	painter.setFont(font);
-	painter.drawText(box, Qt::AlignCenter, QString::fromUcs4(&ch, 1));
+	painter.drawText(box, Qt::AlignCenter, text);
 	painter.restore();
 }
 
@@ -2403,14 +2404,30 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			run_text.clear();
 		};
 
-		for (int col = 0; col < cols; ++col) {
+		const auto cell_at = [&](int at) -> const bssh_cell_t & {
 			static const bssh_cell_t blank;
-			const bssh_cell_t &cell =
-			        from_history ? (col < history_line.size() ? history_line.at(col) : blank)
-			                     : (screen_row >= 0 ? m_screen->cell(screen_row, col) : blank);
+			if (at >= cols) return blank;
+			return from_history ? (at < history_line.size() ? history_line.at(at) : blank)
+			                    : (screen_row >= 0 ? m_screen->cell(screen_row, at) : blank);
+		};
+
+		/*
+		 * Regional indicators pair from the first of a run into flags
+		 * (sec 9.3), each letter a cell as wcwidth counts it: the pair
+		 * is one picture over its two cells, drawn with the first.
+		 */
+		const auto regional = [](char32_t ch) { return ch >= 0x1f1e6 && ch <= 0x1f1ff; };
+		int regional_run = 0;
+		int flag_drawn_to = -1;
+
+		for (int col = 0; col < cols; ++col) {
+			const bssh_cell_t &cell = cell_at(col);
 
 			/* The far half of a double-width glyph: already drawn. */
 			if (cell.width == 0) continue;
+			regional_run = regional(cell.ch) ? regional_run + 1 : 0;
+			const bool flag_first = regional_run % 2 == 1 && cell.width == 1 && regional(cell_at(col + 1).ch)
+			                        && !bssh_font_catalog::instance().emoji_family().isEmpty();
 
 			QColor fg = resolve(cell.fg, m_foreground);
 			QColor bg = resolve(cell.bg, m_background);
@@ -2527,18 +2544,26 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			 * advance, left a dot at every cell boundary of a line -- the
 			 * rules a TUI drew round its prompt, the holder, 2026-11-13.
 			 */
-			if (!blank_cell && draw_box_characters && bssh_box_drawn(cell.ch)) {
+			if (col == flag_drawn_to) {
+				/* The flag's second letter, drawn with the first. */
+				flush_run();
+			} else if (flag_first) {
+				flush_run();
+				const char32_t pair[] = { cell.ch, cell_at(col + 1).ch };
+				draw_emoji(painter, QString::fromUcs4(pair, 2), QRect(x, y, 2 * m_cell_width, m_cell_height));
+				flag_drawn_to = col + 1;
+			} else if (!blank_cell && draw_box_characters && bssh_box_drawn(cell.ch)) {
 				flush_run();
 				bssh_draw_box(painter, cell.ch, QRect(x, y, width, m_cell_height), fg);
 			} else if (!blank_cell && bssh_font_catalog::instance().is_emoji_family(
-			                   bssh_font_catalog::instance().family_for_glyph(m_font_id, cell.ch))) {
+			                   bssh_font_catalog::instance().family_for_cell(m_font_id, cell.ch))) {
 				/*
 				 * A colour emoji (sec 9.3) is a picture in a face with no
 				 * fixed pitch: drawn alone, centred and scaled to the cells
 				 * the emulator gave it, two for a wide one.
 				 */
 				flush_run();
-				draw_emoji(painter, cell.ch, QRect(x, y, width, m_cell_height));
+				draw_emoji(painter, bssh_grapheme_text(cell.ch), QRect(x, y, width, m_cell_height));
 			} else if (!blank_cell) {
 				/*
 				 * Which family carries THIS character (sec 9.3). Asked
@@ -2548,12 +2573,15 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 				 * construction.
 				 */
 				const QString family =
-				        bssh_font_catalog::instance().family_for_glyph(m_font_id, cell.ch);
+				        bssh_font_catalog::instance().family_for_cell(m_font_id, cell.ch);
 
 				const bool bold = cell.attrs & bssh_cell_t::BOLD;
 				const bool italic = cell.attrs & bssh_cell_t::ITALIC;
 
-				const bool continues = !run_text.isEmpty() && !wide &&
+				/* A character with its marks is drawn alone too, the run
+				 * counting one character to a cell (term/grapheme.h). */
+				const bool sequence = bssh_grapheme_is_sequence(cell.ch);
+				const bool continues = !run_text.isEmpty() && !wide && !sequence &&
 				                        run_start + run_text.size() == col &&
 				                        family == run_family && fg == run_fg &&
 				                        bold == run_bold && italic == run_italic;
@@ -2576,7 +2604,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 				if (cell.ch < 0x10000) {
 					run_text.append(QChar(char16_t(cell.ch)));
 				} else {
-					run_text.append(QString::fromUcs4(&cell.ch, 1));
+					run_text.append(bssh_grapheme_text(cell.ch));
 				}
 
 				/*
@@ -2586,7 +2614,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 				 * two would push the rest of the run half a screen out
 				 * of line.
 				 */
-				if (wide) flush_run();
+				if (wide || sequence) flush_run();
 			} else {
 				flush_run();
 			}
@@ -2709,7 +2737,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 				 * notdef box, since make_font sets NoFontMerging.
 				 */
 				const QString family = bssh_font_catalog::instance()
-				        .family_for_glyph(m_font_id, cell.ch);
+				        .family_for_cell(m_font_id, cell.ch);
 				painter.setFont(cell_font(family,
 				                            cell.attrs & bssh_cell_t::BOLD,
 				                            cell.attrs & bssh_cell_t::ITALIC));
@@ -2729,7 +2757,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 				 */
 				painter.setPen(effective_background());
 				painter.drawText(QPointF(x, m_baseline + m_screen->cursor_row() * m_cell_height),
-				                  QString::fromUcs4(&cell.ch, 1));
+				                  bssh_grapheme_text(cell.ch));
 			}
 		}
 	}
@@ -3034,7 +3062,7 @@ QString bssh_terminal_view::selection_text() const {
 		for (int col = from; col <= to; ++col) {
 			const bssh_cell_t &cell = cell_for_line(line, col);
 			if (cell.width == 0) continue;
-			text.append(QString::fromUcs4(&cell.ch, 1));
+			text.append(bssh_grapheme_text(cell.ch));
 			unwritten_tail = (cell.attrs & bssh_cell_t::UNWRITTEN) ? unwritten_tail + 1 : 0;
 		}
 
@@ -3164,8 +3192,7 @@ QString bssh_terminal_view::url_at(qint64 line, int col) const {
 			const bssh_cell_t &cell = cell_for_line(phys, c);
 			if (cell.width == 0) continue;
 			if (phys == line && c == col) clicked = text.size();
-			text.append(cell.ch ? QString::fromUcs4(&cell.ch, 1)
-			                    : QStringLiteral(" "));
+			text.append(cell.ch ? bssh_grapheme_text(cell.ch) : QStringLiteral(" "));
 		}
 		++phys;
 	} while (phys < end && line_is_continuation(phys));
@@ -3239,10 +3266,13 @@ int bssh_terminal_view::find_text(const QString &query) {
 			for (int col = 0; col < width; ++col) {
 				const bssh_cell_t &cell = cell_for_line(phys, col);
 				if (cell.width == 0) continue;
-				text.append(cell.ch ? QString::fromUcs4(&cell.ch, 1)
-				                    : QStringLiteral(" "));
-				line_of.append(phys);
-				col_of.append(col);
+				/* One entry per character of the text, a cell's marks too. */
+				const QString piece = cell.ch ? bssh_grapheme_text(cell.ch) : QStringLiteral(" ");
+				text.append(piece);
+				for (qsizetype k = 0; k < piece.size(); ++k) {
+					line_of.append(phys);
+					col_of.append(col);
+				}
 			}
 			++phys;
 		} while (phys < end && line_is_continuation(phys));
@@ -4040,12 +4070,12 @@ void bssh_terminal_view::select_word_at(qint64 line, int col) {
 	int to = col;
 
 	while (from > 0) {
-		const QChar previous = QChar(cell_for_line(line, from - 1).ch);
+		const QChar previous = QChar(char16_t(bssh_grapheme_base(cell_for_line(line, from - 1).ch)));
 		if (!previous.isLetterOrNumber() && !word_chars.contains(previous)) break;
 		--from;
 	}
 	while (to < m_cols - 1) {
-		const QChar next = QChar(cell_for_line(line, to + 1).ch);
+		const QChar next = QChar(char16_t(bssh_grapheme_base(cell_for_line(line, to + 1).ch)));
 		if (!next.isLetterOrNumber() && !word_chars.contains(next)) break;
 		++to;
 	}

@@ -1,4 +1,5 @@
 #include "ui/terminal_accessible.h"
+#include "term/grapheme.h"
 
 #include "term/screen.h"
 #include "term/scrollback.h"
@@ -155,6 +156,10 @@ const bssh_terminal_accessible::flat_t &bssh_terminal_accessible::flatten() cons
 	 * screen changes while a reader is attached.
 	 */
 	const auto append_char = [](QString &line, char32_t ch) {
+		if (bssh_grapheme_is_sequence(ch)) {
+			line.append(bssh_grapheme_text(ch));
+			return;
+		}
 		if (ch >= 0x10000 && ch <= 0x10FFFF) {
 			line.append(QChar::highSurrogate(ch));
 			line.append(QChar::lowSurrogate(ch));

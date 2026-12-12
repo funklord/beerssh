@@ -1036,7 +1036,7 @@ public:
 protected:
 	void leaveEvent(QEvent *event) override;
 	void paintEvent(QPaintEvent *event) override;
-	void draw_emoji(QPainter &painter, char32_t ch, const QRect &box);
+	void draw_emoji(QPainter &painter, const QString &text, const QRect &box);
 	void resizeEvent(QResizeEvent *event) override;
 	void showEvent(QShowEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;

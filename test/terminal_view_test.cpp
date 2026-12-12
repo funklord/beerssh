@@ -51,6 +51,7 @@
 #include "ui/multiplexer_drawer.h"
 #include "ui/interface_scale.h"
 #include "term/font_catalog.h"
+#include "term/grapheme.h"
 #include "ui/terminal_view.h"
 #include "ui/file_panel.h"
 #include "ui/pane_corner.h"
@@ -261,6 +262,75 @@ void terminal_view_test::an_emoji_is_drawn_in_colour() {
 	const QColor background = frame.pixelColor(10 * view.cell_width(), 2);
 	for (int y = 0; y < view.cell_height(); ++y)
 		QCOMPARE(frame.pixelColor(2 * view.cell_width() + 2, y), background);
+}
+
+/*
+ * U+2764 is text by default and a red picture after U+FE0F (sec 9.3); the
+ * holder's list had it so, and the selector reached no cell until the
+ * marks were kept.
+ */
+void terminal_view_test::a_selector_chooses_picture_or_text() {
+	if (bssh_font_catalog::instance().emoji_family().isEmpty()) QSKIP("no colour emoji font installed here");
+
+	bssh_terminal_view view;
+	show_and_resize(view, 400, 200);
+	bssh_screen screen(20, 5);
+	const char32_t picture[] = { U'\u2764', U'\uFE0F' };
+	bssh_cell_t asked;
+	asked.ch = bssh_grapheme_intern(picture, 2);
+	screen.set_cell(0, 0, asked);
+	bssh_cell_t plain;
+	plain.ch = U'\u2764';
+	screen.set_cell(0, 4, plain);
+	screen.set_cursor_visible(false);
+	view.attach_screen(&screen);
+	const QImage frame = view.grab().toImage();
+
+	const auto red_in = [&](int col) {
+		int red = 0;
+		for (int y = 0; y < view.cell_height(); ++y)
+			for (int x = col * view.cell_width(); x < (col + 1) * view.cell_width(); ++x) {
+				const QColor c = frame.pixelColor(x, y);
+				if (c.red() > 150 && c.green() < 90 && c.blue() < 90) ++red;
+			}
+		return red;
+	};
+	QVERIFY2(red_in(0) > 2, "U+2764 U+FE0F is not a red heart");
+	QCOMPARE(red_in(4), 0);
+}
+
+/*
+ * U+1F1F8 U+1F1EA is Sweden's flag: two letters, a cell each as wcwidth
+ * counts them, drawn as one picture over both (sec 9.3). Each alone is a
+ * letter in a box, which has no yellow in it.
+ */
+void terminal_view_test::two_regional_letters_are_a_flag() {
+	if (bssh_font_catalog::instance().emoji_family().isEmpty()) QSKIP("no colour emoji font installed here");
+
+	bssh_terminal_view view;
+	show_and_resize(view, 400, 200);
+	bssh_screen screen(20, 5);
+	bssh_cell_t letter;
+	letter.ch = U'\U0001F1F8';
+	screen.set_cell(0, 0, letter);
+	letter.ch = U'\U0001F1EA';
+	screen.set_cell(0, 1, letter);
+	screen.set_cursor_visible(false);
+	view.attach_screen(&screen);
+	const QImage frame = view.grab().toImage();
+
+	int yellow = 0, left = 0, right = 0;
+	for (int y = 0; y < view.cell_height(); ++y)
+		for (int x = 0; x < 2 * view.cell_width(); ++x) {
+			const QColor c = frame.pixelColor(x, y);
+			if (c.red() > 200 && c.green() > 150 && c.blue() < 80) {
+				++yellow;
+				(x < view.cell_width() ? left : right) += 1;
+			}
+		}
+	/* One picture across both cells, not each letter in its own. */
+	QVERIFY2(yellow > 4 && left > 0 && right > 0,
+	         qPrintable(QStringLiteral("yellow %1, left %2, right %3").arg(yellow).arg(left).arg(right)));
 }
 
 void terminal_view_test::renders_cell_colours_from_the_screen() {

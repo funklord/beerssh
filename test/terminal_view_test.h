@@ -57,6 +57,8 @@ private slots:
 	void renders_without_a_screen_attached();
 	void struck_text_is_drawn_struck();
 	void an_emoji_is_drawn_in_colour();
+	void a_selector_chooses_picture_or_text();
+	void two_regional_letters_are_a_flag();
 	void renders_cell_colours_from_the_screen();
 	void session_bytes_reach_the_screen_through_the_emulator();
 	void ime_commit_text_becomes_input();

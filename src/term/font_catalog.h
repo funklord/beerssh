@@ -210,6 +210,13 @@ public:
 	 * scaled into its cells.
 	 */
 	QString emoji_family() const;
+
+	/*
+	 * family_for_glyph for a cell, whose character may be a sequence
+	 * (term/grapheme.h): its base decides, and its marks say which way --
+	 * U+FE0F or a keycap's U+20E3 a picture, U+FE0E text.
+	 */
+	QString family_for_cell(const QString &id, char32_t ch) const;
 	bool is_emoji_family(const QString &family) const {
 		return !family.isEmpty() && family == emoji_family();
 	}

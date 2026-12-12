@@ -1,0 +1,42 @@
+# A character's combining marks kept with it (sec 9.3, term/grapheme.h).
+# make test.
+
+# The base only, as before 2026-12-12.
+[[sabotage]]
+name = "marks dropped at the cell"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (source.chars[0] && source.chars[1]) {"
+replace = "\tif (false) {"
+expect = "a_characters_marks_stay_with_it"
+
+# Handed back to libvterm for a rewrap as the base only.
+[[sabotage]]
+name = "marks dropped by a rewrap"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\tconst int count = bssh_grapheme_chars(source.ch, chars, VTERM_MAX_CHARS_PER_CELL);"
+replace = "\t\t\tconst int count = bssh_grapheme_chars(source.ch, chars, 1);"
+expect = "a_characters_marks_stay_with_it"
+
+# Written as the table's number, which means nothing in another process.
+[[sabotage]]
+name = "a sequence dumped by its number"
+file = "src/term/grapheme.cpp"
+find = "\tif (!bssh_grapheme_is_sequence(ch)) {\n\t\tout << quint32(ch);\n\t\treturn;\n\t}"
+replace = "\tif (true) {\n\t\tout << quint32(ch);\n\t\treturn;\n\t}"
+expect = "a_characters_marks_stay_with_it"
+
+# U+FE0F not asked about: the heart stays text.
+[[sabotage]]
+name = "the emoji selector ignored"
+file = "src/term/font_catalog.cpp"
+find = "(bssh_grapheme_has_mark(ch, U'\\uFE0F') ||"
+replace = "(false ||"
+expect = "a_selector_chooses_picture_or_text"
+
+# Each regional letter in its own cell, as a boxed letter.
+[[sabotage]]
+name = "regional letters not paired"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tconst bool flag_first = regional_run % 2 == 1 && cell.width == 1"
+replace = "\t\t\tconst bool flag_first = false && cell.width == 1"
+expect = "two_regional_letters_are_a_flag"

@@ -1,4 +1,5 @@
 #include "term/emulator.h"
+#include "term/grapheme.h"
 #include "term/colour_scheme.h"
 
 #include <QUrl>
@@ -1719,8 +1720,11 @@ int pop_line(bssh_emulator_private *self, int cols, VTermScreenCell *cells, bool
 			cells[col].chars[0] = 0;
 		else if (source.width == 0)
 			cells[col].chars[0] = static_cast<uint32_t>(-1);
-		else
-			cells[col].chars[0] = source.ch;
+		else {
+			char32_t chars[VTERM_MAX_CHARS_PER_CELL];
+			const int count = bssh_grapheme_chars(source.ch, chars, VTERM_MAX_CHARS_PER_CELL);
+			for (int i = 0; i < count; ++i) cells[col].chars[i] = uint32_t(chars[i]);
+		}
 		cells[col].width = source.width ? source.width : 1;
 		cells[col].fg = colour(source.fg, default_fg);
 		cells[col].bg = colour(source.bg, default_bg);
@@ -1817,7 +1821,18 @@ bssh_cell_t bssh_emulator_private::convert_cell(const VTermScreenCell &source) c
 	 */
 	if (source.chars[0] == static_cast<uint32_t>(-1)) return continuation_of(cell);
 
-	cell.ch = source.chars[0] ? source.chars[0] : U' ';
+	cell.ch = source.chars[0] ? char32_t(source.chars[0]) : U' ';
+
+	/* The marks after it (sec 9.3), named as one with their base. */
+	if (source.chars[0] && source.chars[1]) {
+		char32_t chars[VTERM_MAX_CHARS_PER_CELL];
+		int count = 0;
+		while (count < VTERM_MAX_CHARS_PER_CELL && source.chars[count]) {
+			chars[count] = char32_t(source.chars[count]);
+			++count;
+		}
+		cell.ch = bssh_grapheme_intern(chars, count);
+	}
 	cell.width = static_cast<quint8>(source.width);
 	cell.attrs = to_bssh_attrs(source.attrs);
 	if (!source.chars[0]) cell.attrs |= bssh_cell_t::UNWRITTEN;
@@ -2653,7 +2668,9 @@ void bssh_emulator::push_history(const bssh_screen_cell_t *cells, int count, boo
 		if (from.chars[0] == 0xFFFFFFFFu) continue;
 		VTermScreenCell source;
 		memset(&source, 0, sizeof(source));
-		source.chars[0] = from.chars[0];
+		/* With its marks: convert_cell names them as one (sec 9.3). */
+		for (int c = 0; c < BSSH_SCREEN_CELL_CHARS && c < VTERM_MAX_CHARS_PER_CELL && from.chars[c]; ++c)
+			source.chars[c] = from.chars[c];
 		source.width = from.width == 2 ? 2 : 1;
 		source.attrs.bold = !!(from.attrs & BSSH_SCREEN_BOLD);
 		source.attrs.italic = !!(from.attrs & BSSH_SCREEN_ITALIC);
@@ -3214,16 +3231,14 @@ void read_colour(QDataStream &in, bssh_color_t &colour) {
 }
 
 void write_cell(QDataStream &out, const bssh_cell_t &cell) {
-	out << quint32(cell.ch);
+	bssh_grapheme_write(out, cell.ch);
 	write_colour(out, cell.fg);
 	write_colour(out, cell.bg);
 	out << cell.attrs << cell.width << cell.link;
 }
 
 void read_cell(QDataStream &in, bssh_cell_t &cell) {
-	quint32 ch = 0;
-	in >> ch;
-	cell.ch = char32_t(ch);
+	cell.ch = bssh_grapheme_read(in);
 	read_colour(in, cell.fg);
 	read_colour(in, cell.bg);
 	in >> cell.attrs >> cell.width >> cell.link;

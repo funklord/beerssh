@@ -1,4 +1,5 @@
 #include "term/font_catalog.h"
+#include "term/grapheme.h"
 
 #include <algorithm>
 
@@ -394,6 +395,33 @@ QString bssh_font_catalog::family_for_glyph(const QString &id, char32_t ch) cons
 	}
 	if (!found && ch > U' ' && emoji_has()) chosen = emoji;
 
+	glyphs.insert(ch, chosen);
+	return chosen;
+}
+
+QString bssh_font_catalog::family_for_cell(const QString &id, char32_t ch) const {
+	if (!bssh_grapheme_is_sequence(ch)) return family_for_glyph(id, ch);
+
+	QHash<char32_t, QString> &glyphs = m_glyph_cache[id];
+	const auto cached = glyphs.constFind(ch);
+	if (cached != glyphs.constEnd()) return cached.value();
+
+	const char32_t base = bssh_grapheme_base(ch);
+	QString chosen = family_for_glyph(id, base);
+	const QString emoji = emoji_family();
+	const bool covered = !emoji.isEmpty()
+	                     && QFontMetricsF(QFont(emoji)).inFontUcs4(static_cast<uint>(base));
+	if (bssh_grapheme_has_mark(ch, U'\uFE0E') && chosen == emoji) {
+		/* Text asked for: the first of the chain that has it, if any does. */
+		for (const QString &family : fallback_chain(id)) {
+			if (QFontMetricsF(make_font(family, BSSH_PROBE_POINT_SIZE)).inFontUcs4(static_cast<uint>(base))) {
+				chosen = family;
+				break;
+			}
+		}
+	} else if ((bssh_grapheme_has_mark(ch, U'\uFE0F') || bssh_grapheme_has_mark(ch, U'\u20E3')) && covered) {
+		chosen = emoji;
+	}
 	glyphs.insert(ch, chosen);
 	return chosen;
 }
