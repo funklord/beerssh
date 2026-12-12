@@ -1214,6 +1214,10 @@ void profile_store_test::keeping_the_shell_is_a_choice_and_not_a_value() {
 	QCOMPARE(reopened.profile(always).resume_choice, bssh_profile_t::RESUME_ALWAYS);
 
 	QCOMPARE(reopened.profile(follows).resume_session(), bssh_profile_t::resume_by_default());
+
+	/* On, since 1.02-004 (the holder, 2026-12-12; sec 5.6): a host left
+	 * alone keeps its shell where the server can. */
+	QVERIFY(bssh_profile_t::resume_by_default());
 	QVERIFY(!reopened.profile(never).resume_session());
 	QVERIFY(reopened.profile(always).resume_session());
 }

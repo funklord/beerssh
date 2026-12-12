@@ -751,6 +751,7 @@ void session_registry_test::a_shell_that_could_not_be_kept_is_said_so() {
 	QList<QPointer<bssh_fake_ssh_session>> made;
 	bssh_ssh_session::set_factory([&made](QObject *parent) -> bssh_ssh_session * {
 		bssh_fake_ssh_session *fake = new bssh_fake_ssh_session(parent);
+		fake->set_answers_probe(false);
 		made.append(fake);
 		return fake;
 	});

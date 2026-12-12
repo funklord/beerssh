@@ -105,6 +105,7 @@ private slots:
 	void a_command_runs_beside_the_shell_without_disturbing_it();
 	void a_shells_onward_ssh_is_listed_through();
 	void a_kept_session_moves_to_another_process();
+	void typing_before_a_kept_shell_attaches_reaches_it();
 	void a_dropped_file_goes_to_the_shells_directory_by_sftp();
 	void a_copy_cut_off_by_a_disconnect_says_so();
 	void a_copy_can_be_stopped_and_leaves_nothing_half_written();

@@ -1858,11 +1858,21 @@ fail it.
   plain patched libvterm with no such fallbacks, so a question only BeerSSH
   answers goes unanswered while nobody watches.
 
-**BeerSSH uses it over SSH, per host, off by default**: *Keep the shell on the
-server*, `resume_session`. Off because the probe is a round trip on every
+**BeerSSH uses it over SSH, per host, on by default** (holder, 2026-12-12:
+"check those two first then turn it on"): *Keep the shell on the server*,
+`resume_session`. It was off at first because the probe is a round trip on every
 connection, for a program few hosts have yet; the holder's automatic negotiation
-is this with the default turned on, once the program can reach hosts. So it is a
-choice and not a value: `Default (off)`, `On`, `Off`, with a key written only for
+is this with the default turned on. Three things stood in the way when it was
+first tried on, 2026-12-12, all measured by `make check-ssh`: a kept shell could
+not move to another process (fixed, sec 8.4: moved by its name); what was typed
+while the probe was out was lost, since there is no shell channel to write to
+and the transport drops what it cannot write -- now held and given to whichever
+shell the answer opens, kept or plain (`typing_before_a_kept_shell_attaches_reaches_it`);
+and a test asserted the whole socket directory empty after its own close, which
+any earlier test's dropped shell broke -- it now looks for its own shell's socket
+by name. A host following the default that lacks the program gets a plain shell
+and no notice (the line is for hosts set to On). So it is a
+choice and not a value: `Default (on)`, `On`, `Off`, with a key written only for
 a pinned choice. When the default flips, a host left alone follows it and a host
 set to Off stays off, which a saved bare value could not have told apart. The shape
 is Konqueror's per-domain Java and JavaScript policy (*Use Global*, *Accept*,
@@ -14621,7 +14631,9 @@ its on-connect command.
   choose term/screen/tmux"; the stand-in tmux of the test printed tabs in
   any locale, so `the_tmux_listing_survives_a_c_locale` runs the real one,
   in the C locale, on a server of its own. Attaching takes `-u` too: the
-  terminal is UTF-8 whatever the server's locale says.
+  terminal is UTF-8 whatever the server's locale says. Seen on the Fold,
+  1.02-003, 2026-12-12: the drawer offered tmux first, and attaching
+  worked.
 - **One host on -- [BUILT 2026-12-12].** The holder: "when ssh through
   multiple host we cannot use the mux feature ... It would be REALLY nice,
   even if ugly", the Terminals picker's screen and tmux rows meant, and one
@@ -14645,7 +14657,10 @@ its on-connect command.
   hop, mosh and telnet, and BeerSSH's own jump hosts, which need none of
   this since their connection reaches the last host. `session_registry_test`
   and `live_ssh_test` (a real shell running ssh back into the test sshd);
-  `tool/sabotage/mux-onward.toml` and `mux-onward-live.toml`.
+  `tool/sabotage/mux-onward.toml` and `mux-onward-live.toml`. Seen in the
+  desktop app on Xvfb, 2026-12-12, against a throwaway sshd: the far
+  sessions listed "on 127.0.0.1" a few seconds after the near ones, and
+  switching attached tmux through a second ssh. Not yet on a phone.
 - **Attached by exact name**: `tmux attach -t '=name'`, so `work` is not
   `workshop`, and `screen -x 'pid.name'`, which joins even while attached
   elsewhere -- what a reconnect needs before the old connection has
@@ -15372,6 +15387,8 @@ where there is nothing to forward: no key of the host's, and no agent here.
   **Seen on the API 36 emulator, 2026-12-12**: a key made in the app,
   held in Android's keystore, listed by `ssh-add -l` on the server as
   "BeerSSH (ED25519)", and an `ssh-keygen -Y sign` through it verified.
+  **And on the Fold, 1.02-003, 2026-12-12**, cover screen: the same, with
+  the fingerprint matching the one the app showed.
 - **A move to another process takes it along** (sec 8.4), among the
   settings as old algorithms are: the server keeps its socket for the
   connection and asks whichever process has it. A move is refused while a
@@ -22676,7 +22693,9 @@ into that bar.
   button or drum row under the finger from acting too. A finger leaves no
   pointer to watch, so it comes back at the first press on the terminal
   outside where it stood; presses on its spot go to the terminal as often
-  as wanted. `a_held_corner_steps_aside_on_touch`. Since 2026-11-23 the
+  as wanted. `a_held_corner_steps_aside_on_touch`. Seen on the API 36
+  emulator and on the Fold (1.02-003, 2026-12-12): aside on a hold, its
+  spot tappable, back on a press elsewhere. Since 2026-11-23 the
   list is a panel over the focused pane, which Ctrl+Shift+L opens and
   closes (*One list*, below).
 - **One list for terminals and for screen and tmux sessions** -- **built

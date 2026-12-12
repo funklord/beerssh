@@ -1224,11 +1224,21 @@ void live_ssh_test::a_kept_session_comes_back_to_the_same_shell()
 	QVERIFY2(shows(QRegularExpression(same), 8000).hasMatch(),
 	         qPrintable(session.emulator()->screen().to_text()));
 
-	/* Closed by the user, which a drop is not: nothing stays on the host. */
-	session.disconnect_from_host();
+	/*
+	 * Closed by the user, which a drop is not: nothing of this shell stays on
+	 * the host. Its own socket and agent link, by its name: another test's
+	 * session deleted without a close is a drop, and its shell rightly stays.
+	 */
+	const QString name = QString::fromLatin1(session.kept_name());
+	QVERIFY(!name.isEmpty());
 	const QDir sockets(qEnvironmentVariable("BSSH_TEST_SESSION_DIR"));
-	QTRY_VERIFY_WITH_TIMEOUT(sockets.entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System).isEmpty(),
-	                         5000);
+	const auto own = [&] {
+		return sockets.entryList({ name + QStringLiteral("*") },
+		                         QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System);
+	};
+	QVERIFY2(!own().isEmpty(), "the kept shell's socket is not where the test looks");
+	session.disconnect_from_host();
+	QTRY_VERIFY_WITH_TIMEOUT(own().isEmpty(), 5000);
 }
 
 void live_ssh_test::a_remote_command_runs_instead_of_a_shell()
@@ -1474,6 +1484,58 @@ void live_ssh_test::a_kept_session_moves_to_another_process()
 	QCOMPARE(after.captured(1), shell);
 	QCOMPARE(after.captured(2), shell);
 	QVERIFY(to->is_kept());
+}
+
+/*
+ * Typed the moment the connection is up, once: a kept shell is asked about
+ * first (sec 5.6), and there is no shell channel while the question is out.
+ * The transport drops what it cannot write, so this was lost, and only the
+ * tests that typed in a loop got through.
+ */
+void live_ssh_test::typing_before_a_kept_shell_attaches_reaches_it()
+{
+	if (!server_available()) return;
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	if (!QFile::exists(qEnvironmentVariable("BSSH_TEST_SESSION_BIN")))
+		QSKIP("no beerssh-session: run this through make check-ssh");
+
+	bssh_profile_t profile;
+	profile.name = QStringLiteral("kept-early");
+	profile.host = QStringLiteral("127.0.0.1");
+	profile.port = test_port();
+	profile.user = qEnvironmentVariable("USER");
+	profile.identity_file = test_key();
+	profile.resume_choice = bssh_profile_t::RESUME_ALWAYS;
+
+	auto *session = new bssh_session(profile);
+	struct hang_up_t {
+		bssh_session *session;
+		~hang_up_t() {
+			session->disconnect_from_host();
+			QTest::qWait(300);
+			delete session;
+		}
+	} hang_up{ session };
+	connect(session, &bssh_session::host_key_unknown, session,
+	        [session](const QString &) { session->accept_host_key(); });
+	bool typed = false;
+	connect(session, &bssh_session::state_changed, session, [session, &typed] {
+		if (typed || session->state() != bssh_ssh_session::CONNECTED) return;
+		typed = true;
+		session->emulator()->send_paste(QStringLiteral("echo \"ear\"\"ly:$$.\""));
+		session->emulator()->send_char(U'\r', 0);
+	});
+	session->connect_to_host();
+
+	const QRegularExpression pattern(QStringLiteral("early:\\d+\\."));
+	QElapsedTimer timer;
+	timer.start();
+	while (timer.elapsed() < 15000 && !pattern.match(session->emulator()->screen().to_text()).hasMatch())
+		QTest::qWait(50);
+	QVERIFY2(typed, "the session never connected");
+	QVERIFY2(pattern.match(session->emulator()->screen().to_text()).hasMatch(),
+	         qPrintable(session->emulator()->screen().to_text()));
+	QVERIFY(session->is_kept());
 }
 
 void live_ssh_test::a_dropped_file_goes_to_the_shells_directory_by_sftp()
@@ -3233,6 +3295,8 @@ void live_ssh_test::a_live_ssh_session_moves_to_another_session() {
 
 	bssh_profile_t profile;
 	profile.name = QStringLiteral("move-test");
+	/* The descriptors' move (sec 8.4); a kept shell moves by name, tested apart. */
+	profile.resume_choice = bssh_profile_t::RESUME_NEVER;
 	profile.host = QStringLiteral("127.0.0.1");
 	profile.port = test_port();
 	profile.user = qEnvironmentVariable("USER");
@@ -3294,6 +3358,8 @@ void live_ssh_test::old_equipment_is_spoken_to_where_its_host_says_so() {
 
 	bssh_profile_t profile;
 	profile.name = QStringLiteral("old switch");
+	/* The descriptors' move (sec 8.4); a kept shell moves by name, tested apart. */
+	profile.resume_choice = bssh_profile_t::RESUME_NEVER;
 	profile.host = QStringLiteral("127.0.0.1");
 	profile.port = quint16(port);
 	profile.user = qEnvironmentVariable("USER");
@@ -3333,6 +3399,7 @@ void live_ssh_test::old_equipment_is_spoken_to_where_its_host_says_so() {
 	QList<int> fds;
 	QString why;
 	QVERIFY2(from->export_handoff(state, fds, &why), qPrintable(why));
+	QCOMPARE(fds.size(), 1);
 	bssh_session *to = bssh_session::import_handoff(state, { ::dup(fds.first()) }, nullptr, &why);
 	QVERIFY2(to, qPrintable(why));
 	from->release_handoff();
@@ -3628,6 +3695,8 @@ void live_ssh_test::a_session_through_a_jump_host_moves_too() {
 
 	bssh_profile_t profile;
 	profile.name = QStringLiteral("jump-move-test");
+	/* The descriptors' move (sec 8.4); a kept shell moves by name, tested apart. */
+	profile.resume_choice = bssh_profile_t::RESUME_NEVER;
 	profile.host = QStringLiteral("127.0.0.1");
 	profile.port = test_port();
 	profile.user = qEnvironmentVariable("USER");

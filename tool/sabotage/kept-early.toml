@@ -1,0 +1,19 @@
+# Typing before a kept shell attaches (sec 5.6). Live:
+#   BSSH_SABOTAGE_SUITE="make check-ssh" tool/sabotage.py tool/sabotage/kept-early.toml
+
+# Not held while the probe is out: the transport has no channel and drops it.
+[[sabotage]]
+name = "typing during the probe is not held"
+file = "src/model/session.cpp"
+find = "\tif (m_resume == RESUME_PROBING) {\n\t\tif (m_typed_early.size()"
+replace = "\tif (false) {\n\t\tif (m_typed_early.size()"
+expect = "typing_before_a_kept_shell_attaches_reaches_it"
+
+# Held, and never delivered to the kept shell.
+[[sabotage]]
+name = "held typing is not given to the kept shell"
+file = "src/model/session.cpp"
+find = "\t}\n\tdeliver_typed_early();\n\n\tm_mux_listing = false;"
+replace = "\t}\n\n\tm_mux_listing = false;"
+expect = "typing_before_a_kept_shell_attaches_reaches_it"
+

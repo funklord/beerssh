@@ -205,8 +205,8 @@ expect = "a_host_not_asked_is_not_probed"
 [[sabotage]]
 name = "no program means no shell"
 file = "src/model/session.cpp"
-find = "\t\tm_resume = RESUME_NONE;\n\t\tnote_shell_not_kept();\n\t\topen_remote_shell();\n\t\treturn;\n"
-replace = "\t\tm_resume = RESUME_NONE;\n\t\tnote_shell_not_kept();\n\t\treturn;\n"
+find = "\t\tm_resume = RESUME_NONE;\n\t\tnote_shell_not_kept();\n\t\topen_remote_shell();\n\t\tdeliver_typed_early();\n"
+replace = "\t\tm_resume = RESUME_NONE;\n\t\tnote_shell_not_kept();\n"
 expect = "a_host_without_the_program_gets_a_plain_shell"
 
 # A pty rewrites what crosses it, and a frame stops being a frame.

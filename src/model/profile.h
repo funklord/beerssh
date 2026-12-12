@@ -163,15 +163,15 @@ struct bssh_profile_t {
 	/*
 	 * Keep the shell on the server across a drop, where the host runs
 	 * beerssh-session (sec 5.6). A choice and not a value, because this default
-	 * is meant to change: off today, since the probe is a round trip on every
-	 * connection for a program few hosts have yet, and on once hosts can get
-	 * it. A host left on the default then follows, and one set to off stays
-	 * off. Only a pinned choice is written down.
+	 * changed: off at first, since the probe is a round trip on every
+	 * connection for a program few hosts have yet; on since 1.02-004, at the
+	 * holder's word. A host left on the default follows, and one set to off
+	 * stays off. Only a pinned choice is written down.
 	 */
 	enum resume_choice_t { RESUME_FOLLOW_DEFAULT, RESUME_ALWAYS, RESUME_NEVER };
 	resume_choice_t resume_choice;
 
-	static bool resume_by_default() { return false; }
+	static bool resume_by_default() { return true; }
 	bool resume_session() const {
 		if (fuzznet) return true;
 		return resume_choice == RESUME_FOLLOW_DEFAULT ? resume_by_default() : resume_choice == RESUME_ALWAYS;

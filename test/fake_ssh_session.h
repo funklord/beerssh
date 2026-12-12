@@ -167,11 +167,23 @@ public:
 	void set_command(const QStringList &command) override { m_command = command; }
 	void set_raw_channel(bool raw) override { m_raw_channel = raw; }
 
-	/* Recorded, and answered only when the test says what it printed. */
+	/*
+	 * Recorded, and answered only when the test says what it printed --
+	 * except the kept-shell probe (sec 5.6), which a host following the
+	 * default is asked on every connect since kept shells went on by
+	 * default. The fake is a host without the program unless a test says
+	 * it will answer: at once, as the shell's "not found", and unrecorded,
+	 * so a test about something else sees the connection it always saw.
+	 */
 	void run_on_the_side(const QString &command, int deadline_ms = 5000) override {
 		Q_UNUSED(deadline_ms);
+		if (m_answers_probe && command == QLatin1String("beerssh-session version")) {
+			emit side_output_ready(QByteArrayLiteral("sh: beerssh-session: not found\n"));
+			return;
+		}
 		m_side_commands.append(command);
 	}
+	void set_answers_probe(bool answers) { m_answers_probe = answers; }
 	QStringList side_commands() const { return m_side_commands; }
 	bool raw_channel() const { return m_raw_channel; }
 	int shells_opened() const { return m_shells_opened; }
@@ -233,6 +245,7 @@ private:
 	int m_upload_count = 0;
 	QStringList m_side_commands;
 	bool m_raw_channel = false;
+	bool m_answers_probe = true;
 	int m_shells_opened = 0;
 	QStringList m_restarts;
 	QString m_fail_reason;

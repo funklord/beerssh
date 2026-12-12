@@ -691,6 +691,7 @@ void bssh_session::wire_transport() {
 				 */
 				if (m_resume_name.isEmpty())
 					m_resume_name = QUuid::createUuid().toByteArray(QUuid::Id128);
+				m_typed_early.clear();
 				m_resume = RESUME_PROBING;
 				m_transport->run_on_the_side(QLatin1String(BSSH_RESUME_PROGRAM " version"));
 			} else {
@@ -823,6 +824,7 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 		m_resume = RESUME_NONE;
 		note_shell_not_kept();
 		open_remote_shell();
+		deliver_typed_early();
 		return;
 	}
 
@@ -940,6 +942,7 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 		const QString command = m_settings.value(QStringLiteral("on_connect_command")).toString();
 		if (!command.isEmpty()) send_out(command.toUtf8() + '\n');
 	}
+	deliver_typed_early();
 
 	m_mux_listing = false;
 	m_mux_onward_listing = false;
@@ -1276,6 +1279,15 @@ void bssh_session::send_size() {
 	m_transport->resize(m_cols, m_rows);
 }
 
+/* A paste's worth: more, typed into a shell not yet there, is dropped. */
+static const qsizetype BSSH_TYPED_EARLY_MAX = 64 * 1024;
+
+void bssh_session::deliver_typed_early() {
+	const QByteArray typed = m_typed_early;
+	m_typed_early.clear();
+	send_out(typed);
+}
+
 void bssh_session::send_out(const QByteArray &bytes) {
 	if (!m_transport || bytes.isEmpty()) return;
 
@@ -1284,6 +1296,12 @@ void bssh_session::send_out(const QByteArray &bytes) {
 	 * also holds. Held, and carried (export_handoff). */
 	if (m_moving) {
 		m_held_output.append(bytes);
+		return;
+	}
+	/* No shell yet to write to, kept or plain: the probe decides which.
+	 * Bounded, since nothing reads it until the answer comes. */
+	if (m_resume == RESUME_PROBING) {
+		if (m_typed_early.size() + bytes.size() <= BSSH_TYPED_EARLY_MAX) m_typed_early.append(bytes);
 		return;
 	}
 	m_bytes_out += bytes.size();

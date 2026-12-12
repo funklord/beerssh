@@ -1,0 +1,10 @@
+# Kept shells on by default (sec 5.6).
+#   tool/sabotage.py tool/sabotage/kept-default.toml (make test)
+
+# The default back off: a host left alone loses its shell on every drop.
+[[sabotage]]
+name = "kept shells off by default"
+file = "src/model/profile.h"
+find = "static bool resume_by_default() { return true; }"
+replace = "static bool resume_by_default() { return false; }"
+expect = "keeping_the_shell_is_a_choice_and_not_a_value"

@@ -1155,6 +1155,7 @@ struct kept_t {
 	explicit kept_t(bool wanted = true, const QByteArray &restored = QByteArray()) {
 		bssh_ssh_session::set_factory([this](QObject *parent) -> bssh_ssh_session * {
 			bssh_fake_ssh_session *fake = new bssh_fake_ssh_session(parent);
+			fake->set_answers_probe(false);
 			fakes.append(fake);
 			return fake;
 		});

@@ -711,6 +711,14 @@ private:
 	bool m_moving_kept = false;
 	QString m_handoff_id;
 	QByteArray m_held_output;
+
+	/*
+	 * Typed while the kept-shell probe is out (sec 5.6): there is no shell
+	 * channel yet, and the transport drops what it cannot write. Delivered
+	 * to whichever shell the answer opens.
+	 */
+	QByteArray m_typed_early;
+	void deliver_typed_early();
 	void wire_transport();
 };
 
