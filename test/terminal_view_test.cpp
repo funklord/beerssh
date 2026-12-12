@@ -2,6 +2,8 @@
 #include <QHBoxLayout>
 #include <QFontDatabase>
 #include <QPainter>
+#include <QTextLayout>
+#include <QGlyphRun>
 #include "term/box_drawing.h"
 #include <QScrollBar>
 #include <QToolButton>
@@ -298,6 +300,13 @@ void terminal_view_test::a_selector_chooses_picture_or_text() {
 		return red;
 	};
 	QVERIFY2(red_in(0) > 2, "U+2764 U+FE0F is not a red heart");
+
+	/* Text, where a face of the chain has it: on Windows none may, and the
+	 * emoji face is then rightly all there is. */
+	bool text_face = false;
+	for (const QString &family : bssh_font_catalog::instance().fallback_chain(view.font_id()))
+		text_face = text_face || QFontMetricsF(bssh_font_catalog::make_font(family, 12)).inFontUcs4(0x2764);
+	if (!text_face) QSKIP("no face of the chain has U+2764 as text here");
 	QCOMPARE(red_in(4), 0);
 }
 
@@ -307,7 +316,18 @@ void terminal_view_test::a_selector_chooses_picture_or_text() {
  * letter in a box, which has no yellow in it.
  */
 void terminal_view_test::two_regional_letters_are_a_flag() {
-	if (bssh_font_catalog::instance().emoji_family().isEmpty()) QSKIP("no colour emoji font installed here");
+	const QString emoji = bssh_font_catalog::instance().emoji_family();
+	if (emoji.isEmpty()) QSKIP("no colour emoji font installed here");
+
+	/* A face with flags shapes the pair into one glyph; Segoe UI Emoji has
+	 * none, and Windows shows the two letters. */
+	QTextLayout shaped(QString::fromUcs4(U"\U0001F1F8\U0001F1EA"), QFont(emoji));
+	shaped.beginLayout();
+	shaped.createLine();
+	shaped.endLayout();
+	qsizetype glyphs = 0;
+	for (const QGlyphRun &run : shaped.glyphRuns()) glyphs += run.glyphIndexes().size();
+	if (glyphs != 1) QSKIP(qPrintable(emoji + QStringLiteral(" has no flags")));
 
 	bssh_terminal_view view;
 	show_and_resize(view, 400, 200);

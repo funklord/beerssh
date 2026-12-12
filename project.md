@@ -13051,7 +13051,13 @@ is found:
   `tool/sabotage/grapheme.toml`. **Flags:** regional indicators are a cell
   each, as `wcwidth` counts them, and pair from the first of a run; a pair
   is drawn as one picture over its two cells
-  (`two_regional_letters_are_a_flag`). **Not yet:** widths by grapheme cluster
+  (`two_regional_letters_are_a_flag`). Segoe UI Emoji has no flags, so on
+  Windows the pair stays two boxed letters; that test asks the face first.
+  **Seen on the API 36 emulator, 1.02-004, 2026-12-12**, from a file
+  `cat` in the local shell: the holder's four faces two cells each, U+2764
+  as text and as a red picture after U+FE0F, the chipmunk in its one
+  cell, a keycap, Sweden's flag over two cells and e U+0301 accented, a
+  bar after each where `wcwidth` puts it. **Not yet:** widths by grapheme cluster
   (U+FE0F making two cells, a family as one picture), which only mode 2027
   makes safe, since a program counting with `wcwidth` would otherwise be a
   column out after every such emoji.
