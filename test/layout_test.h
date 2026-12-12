@@ -388,6 +388,7 @@ private slots:
 	 * 2026-11-21), and opens no menu as well.
 	 */
 	void the_grips_right_button_steps_the_corner_aside();
+	void a_held_corner_steps_aside_on_touch();
 
 	/*
 	 * A tab NOT in front can be dragged out of its bar: pressing it does

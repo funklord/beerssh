@@ -18263,6 +18263,63 @@ void layout_test::the_grips_right_button_steps_the_corner_aside() {
 }
 
 /*
+ * Touch has no grip and no right button, so a finger held on the corner puts
+ * it aside (the holder, 2026-12-12: on a phone "it cannot be hidden ... if I
+ * want to click in that spot"). Taps where it was reach the terminal; one
+ * anywhere else brings it back.
+ */
+void layout_test::a_held_corner_steps_aside_on_touch() {
+	const forced_touch_t touch(1);
+	bssh_session_registry *shared = bssh_session_registry::shared();
+	while (shared->count() > 0) shared->close(shared->at(0));
+	const registry_left_as_found_t tidy(shared);
+
+	bssh_main_window window;
+	window.resize(500, 800);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	bssh_session *session = shared->create(named(QStringLiteral("one")));
+	window.adopt_session(session);
+	QCoreApplication::processEvents();
+	bssh_terminal_view *view = window.panes()->view_for(session);
+	QVERIFY(view && view->corner());
+	QTRY_VERIFY(view->corner()->isVisible());
+	QWidget *drum = view->corner()->findChild<QWidget *>(QStringLiteral("input_selector"));
+	QVERIFY(drum && drum->isVisible());
+	const bssh_input_mode_t mode = view->corner()->selector()->mode();
+
+	/* A tap is the drum's, and puts nothing aside. */
+	QTest::mousePress(drum, Qt::LeftButton, Qt::NoModifier, drum->rect().center());
+	QTest::mouseRelease(drum, Qt::LeftButton, Qt::NoModifier, drum->rect().center(), 50);
+	QCoreApplication::processEvents();
+	QVERIFY(!view->corner_aside());
+
+	/* Held, then lifted: aside, and the hold chose no mode. */
+	QTest::mousePress(drum, Qt::LeftButton, Qt::NoModifier, drum->rect().topLeft() + QPoint(2, 2));
+	QTest::qWait(700);
+	QTest::mouseRelease(drum, Qt::LeftButton, Qt::NoModifier, drum->rect().topLeft() + QPoint(2, 2));
+	QTRY_VERIFY(view->corner_aside());
+	QVERIFY(!view->corner()->isVisible());
+	QCOMPARE(view->corner()->selector()->mode(), mode);
+	const QPoint where = view->corner()->geometry().center();
+	QVERIFY2(!view->childAt(where), "the corner's spot is still covered");
+
+	/* Tapped where it was, as often as wanted: still aside. */
+	for (int i = 0; i < 2; ++i) {
+		QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, where);
+		QCoreApplication::processEvents();
+	}
+	QVERIFY(view->corner_aside());
+	QTest::qWait(300);
+	QVERIFY(!view->corner()->isVisible());
+
+	/* A tap anywhere else: back. */
+	QTest::mouseClick(view, Qt::LeftButton, Qt::NoModifier, QPoint(10, view->height() - 10));
+	QTRY_VERIFY(!view->corner_aside());
+	QVERIFY(view->corner()->isVisible());
+}
+
+/*
  * What acts on one terminal is in that terminal once there are several: the
  * way up to the menu bar crosses others, and the one crossed last took the
  * focus and the Paste (the holder, 2026-12-11).

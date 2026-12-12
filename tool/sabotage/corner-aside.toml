@@ -39,3 +39,27 @@ file = "src/ui/terminal_view.cpp"
 find = "\t\t\tm_corner_aside_watch->stop();\n\t\t\tm_corner_aside = false;\n"
 replace = "\t\t\tm_corner_aside_watch->stop();\n"
 expect = "the_grips_right_button_steps_the_corner_aside"
+
+# Touch: held on the corner, and nothing happens (the holder, 2026-12-12).
+[[sabotage]]
+name = "a held corner stays on touch"
+file = "src/ui/pane_corner.cpp"
+find = "\t\t\t\temit aside_requested();\n"
+replace = ""
+expect = "a_held_corner_steps_aside_on_touch"
+
+# Touch: put aside for good, since no tap brings it back.
+[[sabotage]]
+name = "a tap elsewhere leaves the corner aside on touch"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tm_corner_aside = false;\n\t\t\tsync_corner();\n\t\t}\n\t}\n"
+replace = "\t\t}\n\t}\n"
+expect = "a_held_corner_steps_aside_on_touch"
+
+# Touch: back at any tap, the one on its own spot included.
+[[sabotage]]
+name = "a tap on its own spot brings the corner back on touch"
+file = "src/ui/terminal_view.cpp"
+find = "\tif (m_corner_aside && !m_corner_aside_from.contains(event->position().toPoint())) {\n"
+replace = "\tif (m_corner_aside) {\n"
+expect = "a_held_corner_steps_aside_on_touch"

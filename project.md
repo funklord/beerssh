@@ -15272,6 +15272,9 @@ where there is nothing to forward: no key of the host's, and no agent here.
   the phone, and is given at the connect, as for a reconnect; what a
   forwarded key risks is the server's root, which the box already
   says. A message over 256 KiB, OpenSSH's own limit, ends the channel.
+  **Seen on the API 36 emulator, 2026-12-12**: a key made in the app,
+  held in Android's keystore, listed by `ssh-add -l` on the server as
+  "BeerSSH (ED25519)", and an `ssh-keygen -Y sign` through it verified.
 - **A move to another process takes it along** (sec 8.4), among the
   settings as old algorithms are: the server keeps its socket for the
   connection and asks whichever process has it. A move is refused while a
@@ -22521,7 +22524,15 @@ into that bar.
   pointer, since a hidden widget gets no leave event. The grip keeps the
   right click, so the terminal's own menu does not open as well.
   `layout_test` `the_grips_right_button_steps_the_corner_aside`,
-  sabotages in `tool/sabotage/corner-aside.toml`. Since 2026-11-23 the
+  sabotages in `tool/sabotage/corner-aside.toml`. **On touch since
+  2026-12-12**, where there is neither grip nor right button (the holder:
+  on a phone "it cannot be hidden ... if I want to click in that spot"):
+  a finger held half a second on any part of the corner and lifted puts it
+  aside, through `bssh_long_press`, whose consumed release keeps the
+  button or drum row under the finger from acting too. A finger leaves no
+  pointer to watch, so it comes back at the first press on the terminal
+  outside where it stood; presses on its spot go to the terminal as often
+  as wanted. `a_held_corner_steps_aside_on_touch`. Since 2026-11-23 the
   list is a panel over the focused pane, which Ctrl+Shift+L opens and
   closes (*One list*, below).
 - **One list for terminals and for screen and tmux sessions** -- **built

@@ -11,8 +11,11 @@
 #include <QTimer>
 #include <QToolButton>
 
+#include <initializer_list>
+
 #include "platform/platform.h"
 #include "ui/input_selector.h"
+#include "ui/long_press.h"
 #include "ui/touch_metrics.h"
 
 namespace {
@@ -145,6 +148,24 @@ bssh_pane_corner::bssh_pane_corner(QWidget *parent)
 	if (platform && platform->is_touch_primary()) {
 		for (QToolButton *button : { m_multiplexer, m_tabs, m_menu, m_maximise })
 			button->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
+
+		/*
+		 * Held and lifted, any part of it: put aside, so the text under
+		 * it can be tapped -- the desktop's right click on the grip, which
+		 * touch has neither of (the holder, 2026-12-12: on a phone "it
+		 * cannot be hidden ... if I want to click in that spot"). The
+		 * hold consumes the release, so the button under the finger is
+		 * not pressed as well; it is let up without a click.
+		 */
+		for (QWidget *part : std::initializer_list<QWidget *>{ m_selector, m_multiplexer, m_tabs, m_menu, m_maximise }) {
+			bssh_long_press *hold = new bssh_long_press(part, this);
+			hold->set_enabled(true);
+			connect(hold, &bssh_long_press::triggered, this, [this] {
+				for (QToolButton *button : { m_multiplexer, m_tabs, m_menu, m_maximise })
+					button->setDown(false);
+				emit aside_requested();
+			});
+		}
 	}
 	connect(m_tabs, &QToolButton::clicked, this, [this] {
 		emit tabs_clicked(m_tabs->mapToGlobal(QPoint(0, m_tabs->height())));

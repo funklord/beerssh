@@ -1856,6 +1856,8 @@ void bssh_terminal_view::set_pane_handle(bool handle) {
 		/* Queued: the grip is still delivering its press. */
 		connect(m_corner, &bssh_pane_corner::grip_right_clicked,
 		         this, &bssh_terminal_view::set_corner_aside, Qt::QueuedConnection);
+		connect(m_corner, &bssh_pane_corner::aside_requested,
+		         this, &bssh_terminal_view::set_corner_aside, Qt::QueuedConnection);
 	} else if (!handle && m_corner) {
 		m_corner->deleteLater();
 		m_corner = nullptr;
@@ -2017,6 +2019,17 @@ void bssh_terminal_view::set_corner_aside() {
 	 */
 	m_corner_aside_from = m_corner->geometry().adjusted(-4, -4, 4, 4);
 	m_corner_aside = true;
+
+	/*
+	 * A finger leaves no pointer behind to watch: on touch it is back at
+	 * the first press outside where it was (mousePressEvent), so the
+	 * spot can be tapped as often as wanted.
+	 */
+	const bssh_platform *platform = bssh_platform::instance();
+	if (platform && platform->is_touch_primary()) {
+		sync_corner();
+		return;
+	}
 	if (!m_corner_aside_watch) {
 		m_corner_aside_watch = new QTimer(this);
 		m_corner_aside_watch->setInterval(BSSH_CORNER_ASIDE_POLL_MS);
@@ -3424,6 +3437,18 @@ void bssh_terminal_view::focusOutEvent(QFocusEvent *event) {
 }
 
 void bssh_terminal_view::mousePressEvent(QMouseEvent *event) {
+	/*
+	 * A corner put aside on touch comes back at a press elsewhere
+	 * (set_corner_aside); the press itself goes on to be the terminal's.
+	 */
+	if (m_corner_aside && !m_corner_aside_from.contains(event->position().toPoint())) {
+		const bssh_platform *platform = bssh_platform::instance();
+		if (platform && platform->is_touch_primary()) {
+			m_corner_aside = false;
+			sync_corner();
+		}
+	}
+
 	/*
 	 * When the remote has asked for the mouse, clicks are its business --
 	 * unless Shift is held, the conventional override that lets a user

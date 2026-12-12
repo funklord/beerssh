@@ -89,6 +89,13 @@ signals:
 	 */
 	void grip_right_clicked();
 
+	/*
+	 * The same, on touch, where there is no grip and no right button: a
+	 * finger held on any part of the corner, then lifted
+	 * (bssh_terminal_view::set_corner_aside).
+	 */
+	void aside_requested();
+
 protected:
 	void paintEvent(QPaintEvent *event) override;
 	void resizeEvent(QResizeEvent *event) override;
