@@ -441,12 +441,12 @@ Or with [fmake](../fmake), which needs no build file and nothing beyond the
 Python standard library:
 
 ```sh
-make && python3 ~/src/fmake/fmake   # ./beerssh, same sources
+make && fmake   # ./beerssh, same sources
 ```
 
 `make` first, for the libvterm and libssh it patches and builds, which fmake
-links. Run the fmake in its own tree: the packaged `/usr/bin/fmake` predates
-`$file()`, and a build by it says its version is `$file(VERSION)`. What fmake
+links. fmake 1.01 or later, the `fmake` package: an older one has no `$file()`,
+and a build by it says its version is `$file(VERSION)`. What fmake
 builds leaves out fuzznet and the built-in media player, each of which `make`
 builds its own way; `fmake.toml` says what else it cannot read off the tree.
 `make` remains the interface: the gates, the tests as they are run, the APK
