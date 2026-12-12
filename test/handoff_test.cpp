@@ -1601,7 +1601,7 @@ int bssh_handoff_swap_mode() {
 	said("closed");
 
 	/* Each step of the way out said, for the one that does not end: on
-	 * Ubuntu 24.04's Qt this program ended no more after "closed". */
+	 * GitHub's Ubuntu 24.04 runner this program ended no more after "closed". */
 	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	said("sessions deleted");
 	window.close();
@@ -1610,12 +1610,14 @@ int bssh_handoff_swap_mode() {
 	QObject::disconnect(&point, nullptr, nullptr, nullptr);
 
 	/*
-	 * Ended here, without the static teardown after main(). On Ubuntu
-	 * 24.04's Qt 6.4 (the CI runner, 2026-12-11) this program got as far as
-	 * its atexit handlers -- every step above said, "exited" printed from
-	 * one -- and then did not end within 30 s; with Qt 6.8 it ends at once.
-	 * What waits in that teardown is not established: project.md sec 16,
-	 * *A test program that took a terminal does not end on Qt 6.4*.
+	 * Ended here, without the static teardown after main(). On GitHub's
+	 * Ubuntu 24.04 runner (2026-12-11) this program got as far as its
+	 * atexit handlers -- every step above said, "exited" printed from one
+	 * -- and then did not end within 30 s. Not Qt 6.4's doing: in an Ubuntu
+	 * 24.04 machine with the same Qt 6.4.2, ending by returning, it ended
+	 * within 50 ms of its last step three times of three (2026-12-12).
+	 * project.md sec 16, *A test program that took a terminal ends slowly
+	 * on the CI runner*.
 	 */
 	said("exiting");
 	_exit(arrived ? 0 : 1);

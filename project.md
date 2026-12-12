@@ -20794,18 +20794,21 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   holder: yes -- and BUILT, per host, off**
   (sec 11, *Agent forwarding*); since 2026-12-12 on a phone too, with
   BeerSSH's own keys answered by an agent of its own.
-- **A test program that took a terminal ends slowly on Qt 6.4 [OPEN,
-  2026-12-11].** `handoff_test`'s other program of a swap takes a terminal
-  from the test, says the swap is done, and then closes its sessions,
-  deletes them, closes its window and exits. On the Ubuntu 24.04 CI runner
-  it had not ended 30 s after starting that: once it had reached its atexit
-  handlers, once only "window closed" -- slow, then, and at no one step.
-  Here, with Qt 6.8, it ends at once. The test now takes the program's word
-  for the swap and ends it, so its ending is no part of the check; each
-  step it says carries its time. Not known: where the time goes, and
-  whether the real program is as slow to quit on Qt 6.4 after taking a
-  terminal from another. Next step: those times from a CI run, then
-  `make check-ci` on hull for a closer look.
+- **A test program that took a terminal ends slowly on the CI runner
+  [PARKED, 2026-12-12; was "on Qt 6.4"].** `handoff_test`'s other program
+  of a swap takes a terminal from the test, says the swap is done, and
+  then closes its sessions, deletes them, closes its window and exits. On
+  GitHub's Ubuntu 24.04 runner it had not ended 30 s after starting that:
+  once it had reached its atexit handlers, once only "window closed" --
+  slow, then, and at no one step. **It is not Qt 6.4**: in an Ubuntu 24.04
+  machine on hull, with the runner's packages and Qt 6.4.2, the program
+  ending as it did then -- by returning, through the static teardown --
+  ended within 50 ms of its last step in three runs of three
+  (2026-12-12), and with Qt 6.8 here it ends at once. So the real program
+  is not slow to quit on Ubuntu 24.04 for having taken a terminal; what
+  the runner adds is unknown, and since the test takes the program's word
+  for the swap and ends it, nothing waits on it. Reopen if a person's
+  BeerSSH is seen slow to quit after a swap.
 - **What is left of the Fold run (2026-11-06).** Seen there: beersshd's
   `types=0x10`, serving past a 60 s limit, One UI's battery dialog, and
   BeerSSH's background reconnect (§5.3, which found the worst fault of the
