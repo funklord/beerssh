@@ -1046,6 +1046,15 @@ protected:
 	void wheelEvent(QWheelEvent *event) override;
 
 	/*
+	 * A wheel's notches, or a finger's drag in Scroll mode, given to the
+	 * program on screen: wheel reports where it took the mouse, arrow keys
+	 * where it is on the alternate screen without it (sec 6.4). False,
+	 * sending nothing, where neither holds and the scrollback is the
+	 * terminal's own.
+	 */
+	bool wheel_to_program(int notches, const QPoint &at, Qt::KeyboardModifiers modifiers);
+
+	/*
 	 * Pinch-to-zoom (sec 9.5). Qt delivers a recognised gesture as
 	 * QEvent::Gesture through event() rather than to a handler of its
 	 * own, so this is the one place it can be caught.
@@ -1360,6 +1369,8 @@ private:
 	bool m_scroll_drag_moved;
 	QPoint m_scroll_drag_from;
 	int m_scroll_drag_start_offset;
+	/* Lines of a drag already handed to a program on the alternate screen. */
+	int m_scroll_drag_sent = 0;
 
 	/*
 	 * A touch body-drag in Move mode (sec 8.7), which reorders the column.

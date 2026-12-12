@@ -13,7 +13,7 @@
 [[sabotage]]
 name = "the wheel never reaches the remote"
 file = "src/ui/terminal_view.cpp"
-find = "\t\t\t\tm_emulator->send_mouse_button(button, true, report_modifiers(event->modifiers()));"
+find = "\t\t\t\tm_emulator->send_mouse_button(button, true, report_modifiers(modifiers));"
 expect = "the_wheel_goes_to_the_remote_when_it_asked_for_the_mouse"
 
 # The alternate screen having no history. Without this the scrollback --

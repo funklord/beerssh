@@ -17,6 +17,6 @@ expect = "an_underscore_is_drawn_in_its_cell"
 [[sabotage]]
 name = "the wheel does nothing in less"
 file = "src/ui/terminal_view.cpp"
-find = "\tif (m_emulator && m_emulator->alternate_screen() && !wheel_local\n"
-replace = "\tif (false && m_emulator && m_emulator->alternate_screen() && !wheel_local\n"
+find = "\tif (m_emulator->alternate_screen()) {\n\t\tconst int key = notches > 0"
+replace = "\tif (false) {\n\t\tconst int key = notches > 0"
 expect = "the_wheel_scrolls_a_program_that_did_not_ask_for_the_mouse"

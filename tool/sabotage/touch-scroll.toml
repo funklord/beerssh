@@ -1,0 +1,26 @@
+# Sabotages for scrolling by finger (the holder, 2026-12-12: "scroll doesn't
+# seem to work on android").
+
+# Over a full-screen program the drag moves the empty history again.
+[[sabotage]]
+name = "a drag over a full-screen program moves nothing"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tif (m_emulator && m_emulator->alternate_screen()) {\n\t\t\t\tconst int notches = (lines - m_scroll_drag_sent) / 3;"
+replace = "\t\t\tif (false) {\n\t\t\t\tconst int notches = (lines - m_scroll_drag_sent) / 3;"
+expect = "a_drag_scrolls_a_full_screen_program_on_touch"
+
+# Every notch sent again on each move, not only the new ones.
+[[sabotage]]
+name = "a drag sends its notches again at every move"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\t\t\tm_scroll_drag_sent += notches * 3;\n"
+replace = "\t\t\t\t\t;\n"
+expect = "a_drag_scrolls_a_full_screen_program_on_touch"
+
+# The second of two quick flicks selects a word instead.
+[[sabotage]]
+name = "a second flick is a double click again"
+file = "src/ui/terminal_view.cpp"
+find = "\t        || m_input_mode == BSSH_INPUT_COLUMN_SCROLL)) {\n\t\tmousePressEvent(event);\n\t\treturn;\n\t}\n"
+replace = "\t        || m_input_mode == BSSH_INPUT_COLUMN_SCROLL)) {\n\t}\n"
+expect = "a_drag_scrolls_a_full_screen_program_on_touch"

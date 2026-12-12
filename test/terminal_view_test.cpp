@@ -6357,3 +6357,76 @@ void terminal_view_test::the_wheel_scrolls_a_program_that_did_not_ask_for_the_mo
 	view.set_input_mode(BSSH_INPUT_SELECT);
 	QCOMPARE(notch(1, Qt::NoModifier), QByteArray());
 }
+
+/*
+ * A finger in Scroll mode over a full-screen program -- tmux, screen, less,
+ * vim -- is the program's wheel (the holder, 2026-12-12: "scroll doesn't
+ * seem to work on android"). The alternate screen keeps no history here,
+ * so the drag used to do nothing at all.
+ */
+void terminal_view_test::a_drag_scrolls_a_full_screen_program_on_touch() {
+	forced_touch_t touch(1);
+	bssh_terminal_view view;
+	show_and_resize(view, 640, 480);
+	bssh_emulator emulator(view.cols(), view.rows());
+	view.attach_screen(&emulator.screen());
+	view.attach_scrollback(&emulator.scrollback());
+	view.attach_emulator(&emulator);
+	view.set_input_mode(BSSH_INPUT_SCROLL);
+	const int cell = view.cell_height();
+	QVERIFY(cell > 0);
+
+	const auto drag = [&](int lines) {
+		const QPoint from(view.width() / 2, view.height() / 4);
+		const QPoint to = from + QPoint(0, lines * cell + (lines > 0 ? cell / 2 : -cell / 2));
+		QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, from);
+		for (int step = 1; step <= 4; ++step)
+			QTest::mouseMove(&view, from + (to - from) * step / 4);
+		QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, to);
+		return emulator.take_output();
+	};
+
+	/*
+	 * The drags follow each other quicker than a double click: the second
+	 * press of each pair arrives as one, as a second flick does on a phone.
+	 */
+	/* The shell's screen: the history moves, and nothing is sent -- each
+	 * flick of two in quick succession. */
+	for (int i = 0; i < 200; ++i) emulator.feed(QByteArray::number(i) + "\r\n");
+	emulator.take_output();
+	QCOMPARE(drag(6), QByteArray());
+	QCOMPARE(view.scroll_offset(), 6);
+	QCOMPARE(drag(6), QByteArray());
+	QCOMPARE(view.scroll_offset(), 12);
+
+	/*
+	 * And as a phone delivers a second flick close after the first: Qt
+	 * turns its press into a double click, which QTest's own presses never
+	 * become, so it is sent as Qt sends it.
+	 */
+	{
+		const QPoint from(view.width() / 2, view.height() / 4);
+		const QPoint to = from + QPoint(0, 6 * cell + cell / 2);
+		QMouseEvent twice(QEvent::MouseButtonDblClick, from, view.mapToGlobal(from), Qt::LeftButton,
+		                  Qt::LeftButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(&view, &twice);
+		for (int step = 1; step <= 4; ++step) QTest::mouseMove(&view, from + (to - from) * step / 4);
+		QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, to);
+	}
+	QCOMPARE(view.scroll_offset(), 18);
+	QVERIFY2(!view.has_selection(), "the second flick selected a word");
+
+	/* less: down the finger, back in the file -- a notch for three lines. */
+	emulator.feed(QByteArrayLiteral("\x1b[?1049h"));
+	emulator.take_output();
+	QCOMPARE(drag(6), QByteArray("\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A"));
+	QCOMPARE(drag(-3), QByteArray("\x1b[B\x1b[B\x1b[B"));
+
+	/* tmux with its mouse on: wheel reports, two for six lines. */
+	emulator.feed(QByteArrayLiteral("\x1b[?1000h\x1b[?1006h"));
+	QVERIFY(emulator.mouse_reporting());
+	emulator.take_output();
+	const QByteArray sent = drag(6);
+	QCOMPARE(sent.count("\x1b[<64;"), 2);
+	QVERIFY2(!sent.contains("\x1b[A"), sent.constData());
+}

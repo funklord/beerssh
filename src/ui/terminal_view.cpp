@@ -859,6 +859,45 @@ static quint8 report_modifiers(Qt::KeyboardModifiers modifiers) {
 	return out;
 }
 
+bool bssh_terminal_view::wheel_to_program(int notches, const QPoint &at,
+                                          Qt::KeyboardModifiers modifiers) {
+	if (!m_emulator) return false;
+	if (m_emulator->mouse_reporting()) {
+		qint64 line = 0;
+		int col = 0;
+		if (notches != 0 && cell_at(at, line, col)) {
+			m_emulator->send_mouse_move(screen_row_for_line(line), col, report_modifiers(modifiers));
+
+			/*
+			 * One report per notch, and PRESS only: a wheel has no
+			 * release, and libvterm emits one for buttons 4 and 5 if
+			 * asked, which every client would read as a second turn.
+			 */
+			const int button = notches > 0 ? 4 : 5;
+			for (int i = 0; i < qAbs(notches); ++i) {
+				m_emulator->send_mouse_button(button, true, report_modifiers(modifiers));
+			}
+		}
+		return true;
+	}
+
+	/*
+	 * A full-screen program that did not ask for the mouse -- less, man,
+	 * git's pager, nano -- is given arrow keys for the wheel, three a
+	 * notch, as Konsole, GNOME Terminal and kitty do ("alternate scroll").
+	 * Its screen is the alternate one, which holds no history here, so the
+	 * wheel otherwise did nothing at all inside the very programs a user
+	 * most expects it to scroll (seen in less, 2026-11-02). Sent as keys,
+	 * so the program's cursor-key mode decides how they are spelled.
+	 */
+	if (m_emulator->alternate_screen()) {
+		const int key = notches > 0 ? bssh_emulator::KEY_UP : bssh_emulator::KEY_DOWN;
+		for (int i = 0; i < qAbs(notches) * 3; ++i) m_emulator->send_key(key, 0);
+		return true;
+	}
+	return false;
+}
+
 void bssh_terminal_view::wheelEvent(QWheelEvent *event) {
 	const int notches = event->angleDelta().y() / 120;
 
@@ -903,23 +942,8 @@ void bssh_terminal_view::wheelEvent(QWheelEvent *event) {
 	const bool wheel_touch = bssh_platform::instance()
 	                          && bssh_platform::instance()->is_touch_primary();
 	const bool wheel_local = !wheel_touch && m_input_mode != BSSH_INPUT_CLICK;
-	if (m_emulator && m_emulator->mouse_reporting() && !wheel_local
-	     && !event->modifiers().testFlag(Qt::ShiftModifier)) {
-		qint64 line = 0;
-		int col = 0;
-		if (notches != 0 && cell_at(event->position().toPoint(), line, col)) {
-			m_emulator->send_mouse_move(screen_row_for_line(line), col, report_modifiers(event->modifiers()));
-
-			/*
-			 * One report per notch, and PRESS only: a wheel has no
-			 * release, and libvterm emits one for buttons 4 and 5 if
-			 * asked, which every client would read as a second turn.
-			 */
-			const int button = notches > 0 ? 4 : 5;
-			for (int i = 0; i < qAbs(notches); ++i) {
-				m_emulator->send_mouse_button(button, true, report_modifiers(event->modifiers()));
-			}
-		}
+	if (!wheel_local && !event->modifiers().testFlag(Qt::ShiftModifier)
+	     && wheel_to_program(notches, event->position().toPoint(), event->modifiers())) {
 		event->accept();
 		return;
 	}
@@ -935,14 +959,6 @@ void bssh_terminal_view::wheelEvent(QWheelEvent *event) {
 	 * Shift and the local modes keep the wheel local, as for a program
 	 * that did ask.
 	 */
-	if (m_emulator && m_emulator->alternate_screen() && !wheel_local
-	     && !event->modifiers().testFlag(Qt::ShiftModifier)) {
-		const int key = notches > 0 ? bssh_emulator::KEY_UP : bssh_emulator::KEY_DOWN;
-		for (int i = 0; i < qAbs(notches) * 3; ++i) m_emulator->send_key(key, 0);
-		event->accept();
-		return;
-	}
-
 	if (!m_scrollback) {
 		QWidget::wheelEvent(event);
 		return;
@@ -3597,6 +3613,7 @@ void bssh_terminal_view::mousePressEvent(QMouseEvent *event) {
 			m_scroll_drag_moved = false;
 			m_scroll_drag_from = event->pos();
 			m_scroll_drag_start_offset = m_scroll_offset;
+			m_scroll_drag_sent = 0;
 			event->accept();
 			return;
 		}
@@ -3770,7 +3787,24 @@ void bssh_terminal_view::mouseMoveEvent(QMouseEvent *event) {
 			 * rounding into a drift.
 			 */
 			const int lines = delta.y() / m_cell_height;
-			set_scroll_offset(m_scroll_drag_start_offset + lines);
+
+			/*
+			 * Over a full-screen program -- tmux, screen, less, vim --
+			 * there is no scrollback here to move: the alternate screen
+			 * keeps none. The finger is a wheel there instead, a notch
+			 * for every three lines it travels, as on the desktop (the
+			 * holder, 2026-12-12: "scroll doesn't seem to work on
+			 * android", in tmux and the like, where the drag did
+			 * nothing). A program that took the mouse on the main
+			 * screen keeps the drag local: there is history here.
+			 */
+			if (m_emulator && m_emulator->alternate_screen()) {
+				const int notches = (lines - m_scroll_drag_sent) / 3;
+				if (notches != 0 && wheel_to_program(notches, event->pos(), event->modifiers()))
+					m_scroll_drag_sent += notches * 3;
+			} else {
+				set_scroll_offset(m_scroll_drag_start_offset + lines);
+			}
 		}
 
 		event->accept();
@@ -4000,6 +4034,22 @@ void bssh_terminal_view::select_word_at(qint64 line, int col) {
 }
 
 void bssh_terminal_view::mouseDoubleClickEvent(QMouseEvent *event) {
+	/*
+	 * On touch a second swipe soon after the first arrives as a double
+	 * click, not a press, and it selected a word and scrolled nothing: a
+	 * long scroll by flicking moved every other flick (the holder,
+	 * 2026-12-12: "scroll doesn't seem to work on android"). In the modes
+	 * whose drag is the gesture it is a press like any other; selecting a
+	 * word on touch is Select mode's and the held finger's (sec 6.4).
+	 */
+	const bssh_platform *platform = bssh_platform::instance();
+	if (platform && platform->is_touch_primary()
+	    && (m_input_mode == BSSH_INPUT_SCROLL || m_input_mode == BSSH_INPUT_MOVE
+	        || m_input_mode == BSSH_INPUT_COLUMN_SCROLL)) {
+		mousePressEvent(event);
+		return;
+	}
+
 	qint64 line = 0;
 	int col = 0;
 	if (event->button() != Qt::LeftButton || !cell_at(event->pos(), line, col)) {

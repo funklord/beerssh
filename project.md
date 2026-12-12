@@ -13923,6 +13923,19 @@ spells them; Shift and the Select and Scroll modes keep the wheel local, as
 they do for a program that did ask.
 `the_wheel_scrolls_a_program_that_did_not_ask_for_the_mouse`.
 
+**And a finger, on touch (2026-12-12).** The holder: "scroll doesn't seem to
+work on android". Two faults. A drag in Scroll mode moved only this
+terminal's history, so over tmux, screen, less or vim -- the alternate
+screen, which keeps none -- it did nothing; it is now that program's wheel,
+a notch for every three lines the finger travels, through the same path as
+the wheel (`wheel_to_program`), the shell's screen keeping the drag local.
+And a second flick close after the first reaches the view as a double
+click, which selected a word and scrolled nothing, so flicking moved every
+other time; on touch, in the modes whose drag is the gesture, it is a
+press. QTest's presses never become double clicks, so the test sends one
+as Qt does. `a_drag_scrolls_a_full_screen_program_on_touch`,
+`tool/sabotage/touch-scroll.toml`.
+
 ### 9.5a Repainting only the rows that changed — **[BUILT 2026-10-23]**
 
 **The holder asked why beerssh felt "slightly off" beside TDE Konsole** --
