@@ -1303,16 +1303,16 @@ void session_registry_test::tmux_and_screen_listings_are_read() {
 	QVERIFY(found.at(3).attached);
 
 	/* Attached by exact name, quoted for the shell it is typed into. */
-	QCOMPARE(bssh_mux_attach_command(found.at(0)), QStringLiteral("tmux attach -t '=work'"));
+	QCOMPARE(bssh_mux_attach_command(found.at(0)), QStringLiteral("tmux -u attach -t '=work'"));
 	QCOMPARE(bssh_mux_attach_command(found.at(2)), QStringLiteral("screen -x '12345.pts-0.host'"));
 	bssh_mux_session_t quote;
 	quote.name = QStringLiteral("it's");
-	QCOMPARE(bssh_mux_attach_command(quote), QStringLiteral("tmux attach -t '=it'\\''s'"));
+	QCOMPARE(bssh_mux_attach_command(quote), QStringLiteral("tmux -u attach -t '=it'\\''s'"));
 
 	/* The tab's command: attach, then a login shell once detached; through
 	 * sh -c over SSH, where the account's own shell may not be POSIX. */
 	QCOMPARE(bssh_mux_switch_script(found.at(0)),
-	         QStringLiteral("tmux attach -t '=work'; exec \"${SHELL:-/bin/sh}\" -l"));
+	         QStringLiteral("tmux -u attach -t '=work'; exec \"${SHELL:-/bin/sh}\" -l"));
 	QCOMPARE(bssh_mux_switch_command(found.at(0), true),
 	         (QStringList{ QStringLiteral("/bin/sh"), QStringLiteral("-c"),
 	                       bssh_mux_switch_script(found.at(0)) }));

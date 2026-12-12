@@ -14548,7 +14548,16 @@ its on-connect command.
   wording is relied on, a marker line, then `screen -ls`, which has no
   such option and is parsed. Wrapped in `sh -c '…'` because an exec
   request runs in the account's own shell, which may be fish or csh; only
-  the wrapper has to read in every shell.
+  the wrapper has to read in every shell. **`tmux -u`, for listing and
+  attaching [2026-12-12]**: an exec request's shell often has no UTF-8
+  locale -- sshd sets none, and the phone sends no LANG -- and tmux then
+  printed each tab of the format as `_`, so every line was one field and
+  no tmux session was ever offered while screen's were. Seen on the API 36
+  emulator, after the holder's "when we ssh to a box on mobile we cannot
+  choose term/screen/tmux"; the stand-in tmux of the test printed tabs in
+  any locale, so `the_tmux_listing_survives_a_c_locale` runs the real one,
+  in the C locale, on a server of its own. Attaching takes `-u` too: the
+  terminal is UTF-8 whatever the server's locale says.
 - **Attached by exact name**: `tmux attach -t '=name'`, so `work` is not
   `workshop`, and `screen -x 'pid.name'`, which joins even while attached
   elsewhere -- what a reconnect needs before the old connection has

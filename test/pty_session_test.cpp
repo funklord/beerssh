@@ -816,7 +816,7 @@ void pty_session_test::a_local_shell_lists_tmux_and_screen_beside_itself() {
 		file.close();
 		file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 	};
-	stand_in(QStringLiteral("tmux"), "[ \"$1\" = list-sessions ] && printf 'dev\\t2\\t0\\n'\n");
+	stand_in(QStringLiteral("tmux"), "case \" $* \" in *\" list-sessions \"*) printf 'dev\\t2\\t0\\n';; esac\n");
 	stand_in(QStringLiteral("screen"), "printf 'There is a screen on:\\n\\t4242.notes\\t(Detached)\\n'\n");
 
 	const QByteArray path = qgetenv("PATH");
@@ -833,6 +833,49 @@ void pty_session_test::a_local_shell_lists_tmux_and_screen_beside_itself() {
 	QCOMPARE(found.size(), 2);
 	QCOMPARE(found.at(0).name, QStringLiteral("dev"));
 	QCOMPARE(found.at(1).name, QStringLiteral("4242.notes"));
+}
+
+/*
+ * The real tmux, in the C locale an exec request's shell often has: sshd sets
+ * none and the phone sends no LANG. tmux then printed each tab of the listing's
+ * format as "_", so no tmux session was ever offered (seen on the API 36
+ * emulator, 2026-12-12) -- which the stand-in above, printing tabs whatever the
+ * locale, could not show. A server of its own, in a directory of its own, so
+ * nothing running here is listed or touched.
+ */
+void pty_session_test::the_tmux_listing_survives_a_c_locale() {
+	const QString tmux = QStandardPaths::findExecutable(QStringLiteral("tmux"));
+	if (tmux.isEmpty()) QSKIP("tmux is not installed");
+	QTemporaryDir sockets;
+	QVERIFY(sockets.isValid());
+
+	QProcessEnvironment plain;
+	plain.insert(QStringLiteral("PATH"), QString::fromLocal8Bit(qgetenv("PATH")));
+	plain.insert(QStringLiteral("HOME"), sockets.path());
+	plain.insert(QStringLiteral("TMUX_TMPDIR"), sockets.path());
+	const auto run = [&](const QStringList &arguments, QByteArray *out) {
+		QProcess process;
+		process.setProcessEnvironment(plain);
+		process.start(arguments.first(), arguments.mid(1));
+		if (!process.waitForFinished(10000)) {
+			process.kill();
+			process.waitForFinished(2000);
+			return false;
+		}
+		if (out) *out = process.readAllStandardOutput();
+		return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+	};
+	const auto stop = qScopeGuard([&] { run({ tmux, QStringLiteral("kill-server") }, nullptr); });
+
+	QVERIFY(run({ tmux, QStringLiteral("-f"), QStringLiteral("/dev/null"), QStringLiteral("new-session"),
+	              QStringLiteral("-d"), QStringLiteral("-s"), QStringLiteral("work") }, nullptr));
+	QByteArray listed;
+	QVERIFY(run({ QStringLiteral("/bin/sh"), QStringLiteral("-c"), bssh_mux_listing_script() }, &listed));
+
+	const QList<bssh_mux_session_t> found = bssh_mux_parse(listed);
+	QVERIFY2(!found.isEmpty() && found.first().kind == bssh_mux_session_t::TMUX,
+	         listed.constData());
+	QCOMPARE(found.first().name, QStringLiteral("work"));
 }
 
 void pty_session_test::the_working_directory_rules_hold() {

@@ -23,8 +23,15 @@ QString bssh_mux_listing_script() {
 	 * default listing, which has changed between releases. screen has no
 	 * such option, so its own -ls is read below. Either one missing is
 	 * silence on stderr and nothing on stdout, which reads as "none".
+	 *
+	 * -u, because an exec request's shell often has no UTF-8 locale --
+	 * sshd sets none, and the phone sends no LANG -- and tmux then prints
+	 * each tab of the format as "_": every line read as one field, and
+	 * no tmux session was ever offered while screen's were (seen on the
+	 * API 36 emulator, 2026-12-12). It also keeps a name outside ASCII
+	 * whole, for the attach to name.
 	 */
-	return QStringLiteral("tmux list-sessions -F \"#{session_name}\t#{session_windows}\t"
+	return QStringLiteral("tmux -u list-sessions -F \"#{session_name}\t#{session_windows}\t"
 	                      "#{session_attached}\" 2>/dev/null; echo %1; screen -ls 2>/dev/null")
 	        .arg(QLatin1String(BSSH_MUX_SCREEN_MARK));
 }
@@ -97,8 +104,13 @@ QList<bssh_mux_session_t> bssh_mux_parse(const QByteArray &output) {
 }
 
 QString bssh_mux_attach_command(const bssh_mux_session_t &session) {
+	/*
+	 * -u for the same reason as the listing's: the terminal is UTF-8
+	 * whatever locale the server's shell has, and without it tmux draws
+	 * every character outside ASCII as "_".
+	 */
 	if (session.kind == bssh_mux_session_t::TMUX)
-		return QStringLiteral("tmux attach -t ") + quoted(QLatin1Char('=') + session.name);
+		return QStringLiteral("tmux -u attach -t ") + quoted(QLatin1Char('=') + session.name);
 
 	/*
 	 * -x joins a session even while it is attached elsewhere, which is

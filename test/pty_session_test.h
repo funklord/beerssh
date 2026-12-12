@@ -23,6 +23,7 @@ private slots:
 	void a_shell_knows_the_terminal_it_is_in();
 	void a_server_is_told_the_locale_and_the_colours();
 	void a_local_shell_lists_tmux_and_screen_beside_itself();
+	void the_tmux_listing_survives_a_c_locale();
 
 	/* sec 6.4's dropped files: where "here" is, found without the shell's
 	 * help, and a copy that never replaces what is there. */

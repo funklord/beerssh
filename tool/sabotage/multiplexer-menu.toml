@@ -158,3 +158,20 @@ file = "src/ui/multiplexer_drawer.cpp"
 find = "\tif (touch_primary()) close->setMinimumSize(BSSH_TOUCH_TARGET_DP, BSSH_TOUCH_TARGET_DP);\n"
 replace = ""
 expect = "a_touch_windows_pane_controls_reach_the_floor"
+
+# The listing without -u: in the C locale of an exec request tmux prints the
+# format's tabs as "_", and no tmux session is offered (2026-12-12).
+[[sabotage]]
+name = "tmux lists its sessions in the server's locale"
+file = "src/model/multiplexer.cpp"
+find = "return QStringLiteral(\"tmux -u list-sessions -F"
+replace = "return QStringLiteral(\"tmux list-sessions -F"
+expect = "the_tmux_listing_survives_a_c_locale"
+
+# The attach without -u: tmux draws everything outside ASCII as "_".
+[[sabotage]]
+name = "tmux attaches in the server's locale"
+file = "src/model/multiplexer.cpp"
+find = "return QStringLiteral(\"tmux -u attach -t \")"
+replace = "return QStringLiteral(\"tmux attach -t \")"
+expect = "tmux_and_screen_listings_are_read"
