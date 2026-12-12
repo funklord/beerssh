@@ -14581,6 +14581,30 @@ its on-connect command.
   any locale, so `the_tmux_listing_survives_a_c_locale` runs the real one,
   in the C locale, on a server of its own. Attaching takes `-u` too: the
   terminal is UTF-8 whatever the server's locale says.
+- **One host on -- [BUILT 2026-12-12].** The holder: "when ssh through
+  multiple host we cannot use the mux feature ... It would be REALLY nice,
+  even if ugly", the Terminals picker's screen and tmux rows meant, and one
+  hop agreed. Over SSH the listing also finds the shell's foreground as the
+  working-directory probe does and, when it is an `ssh`, prints its
+  arguments. `bssh_mux_onward_from` reads them back into a login a listing
+  can repeat -- options kept, `-t`, `-T` and `-n` left to the listing, and
+  refused outright for a command after the host or for `-N`, `-W`, `-G`,
+  `-Q`, `-O`, `-V`, `-f`, `-s` -- and the session lists again through
+  `ssh -o BatchMode=yes -o ConnectTimeout=4 -T -n <the same>`, on the first
+  host, so no password is ever asked and a host that wants one simply lists
+  nothing. Those sessions follow the first host's, named "on <host>" in the
+  drawer and the picker. **Switching is the ugly half, accepted:** the tab's
+  shell is replaced, as for any switch, by `ssh -t <the same>` attaching
+  there and leaving a login shell there, then one here; the ssh the user
+  typed ends with the shell it ran in. Typing the attach into it instead
+  was rejected: whatever is in front there would get the keystrokes. While
+  a tab shows a far session its shell's ssh has a command, which the probe
+  will not repeat, so the way it took is kept for relisting. Not covered: a
+  local shell's ssh (no `SSH_CONNECTION` to find the shell by), a second
+  hop, mosh and telnet, and BeerSSH's own jump hosts, which need none of
+  this since their connection reaches the last host. `session_registry_test`
+  and `live_ssh_test` (a real shell running ssh back into the test sshd);
+  `tool/sabotage/mux-onward.toml` and `mux-onward-live.toml`.
 - **Attached by exact name**: `tmux attach -t '=name'`, so `work` is not
   `workshop`, and `screen -x 'pid.name'`, which joins even while attached
   elsewhere -- what a reconnect needs before the old connection has

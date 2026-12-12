@@ -39,8 +39,16 @@ struct bssh_mux_session_t {
 	/* The one this tab is showing; set by the session, not the listing. */
 	bool current = false;
 
+	/*
+	 * One host further on (the holder, 2026-12-12): the arguments of the
+	 * ssh the shell is running, that reach the host this one is on, and
+	 * that host as ssh was given it. Empty for one on the shell's own host.
+	 */
+	QStringList via;
+	QString host;
+
 	bool operator==(const bssh_mux_session_t &other) const {
-		return kind == other.kind && name == other.name;
+		return kind == other.kind && name == other.name && via == other.via;
 	}
 };
 
@@ -58,6 +66,31 @@ QString bssh_mux_listing_command();
 
 /* What that line printed, as sessions: tmux's first, in the order listed. */
 QList<bssh_mux_session_t> bssh_mux_parse(const QByteArray &output);
+
+/*
+ * One host further on -- sec 10.2a, the holder, 2026-12-12: "when ssh
+ * through multiple host we cannot use the mux feature". Over SSH the
+ * listing command also reports what the shell's foreground ssh was run
+ * with; these read it, and list that host's sessions through it.
+ *
+ * An onward ssh the listing can go through: the arguments to give it
+ * again, and the host they name. Empty when the shell is running no ssh,
+ * or one that a listing cannot repeat -- with a command of its own, a
+ * forward alone (-N, -W) or a question (-G, -Q, -O, -V).
+ */
+struct bssh_mux_onward_t {
+	QStringList args;
+	QString host;
+	bool usable() const { return !host.isEmpty(); }
+};
+bssh_mux_onward_t bssh_mux_parse_onward(const QByteArray &output);
+bssh_mux_onward_t bssh_mux_onward_from(const QStringList &argv);
+
+/*
+ * The listing run on the shell's host, through that ssh: no password
+ * asked (BatchMode), a short connect, nothing read from the terminal.
+ */
+QString bssh_mux_onward_listing_command(const QStringList &via);
 
 /*
  * The line typed into the shell to attach to it. tmux's name is matched

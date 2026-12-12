@@ -51,6 +51,9 @@ private slots:
 	void a_session_stopped_on_a_question_is_not_connecting();
 	void tmux_and_screen_listings_are_read();
 	void tmux_and_screen_are_offered_on_connect();
+	void an_onward_ssh_is_read_from_its_arguments();
+	void sessions_one_host_on_are_offered_too();
+	void the_terminals_list_names_a_host_one_on();
 
 	/*
 	 * An open drawer lists them again -- on opening and while it stays

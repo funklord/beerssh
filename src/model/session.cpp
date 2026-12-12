@@ -581,10 +581,44 @@ void bssh_session::wire_transport() {
 			return;
 		}
 		if (!m_mux_listing) return;
-		m_mux_listing = false;
-		if (m_mux_answered) return;
+		if (m_mux_answered) {
+			m_mux_listing = false;
+			m_mux_onward_listing = false;
+			return;
+		}
 
-		QList<bssh_mux_session_t> found = bssh_mux_parse(output);
+		/*
+		 * One host on (sec 10.2a): a shell running ssh is listed again
+		 * through that ssh, and both answers are offered, the far host's
+		 * after. A tab already showing a session there runs an ssh with a
+		 * command, which the listing will not repeat, so the way it took
+		 * is kept while it shows it.
+		 */
+		QList<bssh_mux_session_t> found;
+		if (m_mux_onward_listing) {
+			m_mux_onward_listing = false;
+			found = m_mux_here;
+			for (bssh_mux_session_t each : bssh_mux_parse(output)) {
+				each.via = m_mux_onward.args;
+				each.host = m_mux_onward.host;
+				found.append(each);
+			}
+		} else {
+			found = bssh_mux_parse(output);
+			bssh_mux_onward_t onward = bssh_mux_parse_onward(output);
+			if (!onward.usable() && !m_mux_command.isEmpty() && !m_mux_current.via.isEmpty()) {
+				onward.args = m_mux_current.via;
+				onward.host = m_mux_current.host;
+			}
+			if (onward.usable() && m_transport) {
+				m_mux_here = found;
+				m_mux_onward = onward;
+				m_mux_onward_listing = true;
+				m_transport->run_on_the_side(bssh_mux_onward_listing_command(onward.args), 8000);
+				return;
+			}
+		}
+		m_mux_listing = false;
 		if (found.isEmpty()) {
 			/* Nothing left running there: the drawer has nothing to offer. */
 			if (!m_mux_pending.isEmpty()) {
@@ -752,6 +786,7 @@ void bssh_session::open_remote_shell() {
 	 * after it from listing.
 	 */
 	m_mux_listing = false;
+	m_mux_onward_listing = false;
 
 	/*
 	 * tmux and screen (sec 10.2a): what is running is listed
@@ -907,6 +942,7 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 	}
 
 	m_mux_listing = false;
+	m_mux_onward_listing = false;
 	list_multiplexers();
 }
 

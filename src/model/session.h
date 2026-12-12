@@ -614,6 +614,10 @@ private:
 	QList<bssh_mux_session_t> m_mux_pending;
 	bool m_mux_answered = false;
 	bool m_mux_listing = false;
+	/* The second listing, one host on through the shell's ssh (sec 10.2a). */
+	bool m_mux_onward_listing = false;
+	bssh_mux_onward_t m_mux_onward;
+	QList<bssh_mux_session_t> m_mux_here;
 	bool m_fuzznet_pairing = false;
 	bool m_key_installing = false;
 

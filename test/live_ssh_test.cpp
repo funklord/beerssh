@@ -18,6 +18,7 @@
 #include "live_ssh_test.h"
 #include "ssh/key_material.h"
 #include "model/key_ring.h"
+#include "model/multiplexer.h"
 #include "platform/secret_store.h"
 #include "ssh/ssh_session.h"
 #include "model/session.h"
@@ -1311,6 +1312,81 @@ void live_ssh_test::a_command_runs_beside_the_shell_without_disturbing_it()
 	QVERIFY2(shell.contains("BSSH_AFTER_OK"),
 	         qPrintable(QStringLiteral("the shell did not answer after it; saw: %1")
 	                            .arg(QString::fromLocal8Bit(shell.right(200)))));
+
+	session->disconnect_from_host();
+	delete session;
+}
+
+/*
+ * sec 10.2a, one host on (the holder, 2026-12-12): a shell running ssh is
+ * found by the listing on a real server, with what that ssh was run with,
+ * and the listing then runs on the far side through the same arguments.
+ * The far host is this server again, reached from its own shell.
+ */
+void live_ssh_test::a_shells_onward_ssh_is_listed_through()
+{
+	if (!server_available()) return;
+	if (!fresh_connection_expected()) {
+		QSKIP("this phase has taken the link down or swapped the key before "
+		       "here; a fresh connection cannot authenticate by design");
+	}
+	if (!QFileInfo::exists(QStringLiteral("/proc/self"))) QSKIP("no /proc to find the shell's foreground in");
+
+	bssh_ssh_session *session = bssh_ssh_session::create();
+	QEventLoop loop;
+	QList<QByteArray> sides;
+	QByteArray shell;
+	QObject::connect(session, &bssh_ssh_session::host_key_unknown,
+	                  [session](const QString &) { session->accept_host_key(); });
+	QObject::connect(session, &bssh_ssh_session::failed, &loop, &QEventLoop::quit);
+	QObject::connect(session, &bssh_ssh_session::bytes_received,
+	                  [&shell](const QByteArray &bytes) { shell += bytes; });
+	QObject::connect(session, &bssh_ssh_session::side_output_ready, &loop,
+	                  [&](const QByteArray &output) {
+		sides.append(output);
+		loop.quit();
+	});
+	QObject::connect(session, &bssh_ssh_session::state_changed,
+	                  [&](bssh_ssh_session::state_t state) {
+		if (state == bssh_ssh_session::CONNECTED) loop.quit();
+	});
+	QTimer guard;
+	guard.setSingleShot(true);
+	QObject::connect(&guard, &QTimer::timeout, &loop, &QEventLoop::quit);
+
+	session->set_identity_file(test_key());
+	const QString user = qEnvironmentVariable("USER");
+	session->connect_to_host(QStringLiteral("127.0.0.1"), test_port(), user);
+	guard.start(15000);
+	loop.exec();
+	QCOMPARE(session->state(), bssh_ssh_session::CONNECTED);
+	session->open_shell(80, 24);
+
+	/* ssh onward from the shell, and in front until the test ends. */
+	const QString destination = user + QStringLiteral("@127.0.0.1");
+	session->send(QStringLiteral("ssh -i %1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
+	                             "-p %2 %3\n")
+	                      .arg(test_key()).arg(test_port()).arg(destination).toUtf8());
+	QTRY_VERIFY_WITH_TIMEOUT(shell.count("$") + shell.count("#") + shell.count(">") >= 2 || shell.size() > 400, 10000);
+	QTest::qWait(1500);
+
+	session->run_on_the_side(bssh_mux_listing_command());
+	guard.start(10000);
+	loop.exec();
+	QCOMPARE(sides.size(), 1);
+	const bssh_mux_onward_t onward = bssh_mux_parse_onward(sides.first());
+	QVERIFY2(onward.usable(), sides.first().constData());
+	QCOMPARE(onward.host, destination);
+	QCOMPARE(onward.args, QStringList({ "-i", test_key(), "-o", "StrictHostKeyChecking=no", "-o",
+	                                    "UserKnownHostsFile=/dev/null", "-p", QString::number(test_port()),
+	                                    destination }));
+
+	/* And through it: the far side's listing, its screen mark and all. */
+	session->run_on_the_side(bssh_mux_onward_listing_command(onward.args), 8000);
+	guard.start(12000);
+	loop.exec();
+	QCOMPARE(sides.size(), 2);
+	QVERIFY2(sides.last().contains("@@bssh-screen@@"), sides.last().constData());
 
 	session->disconnect_from_host();
 	delete session;

@@ -2982,6 +2982,8 @@ QList<bssh_terminal_entry_t> bssh_main_window::terminal_entries() const {
 				                                                 : bssh_terminal_entry_t::TMUX;
 				entry.title = mux.detail.isEmpty() ? mux.name
 				            : QStringLiteral("%1  (%2)").arg(mux.name, mux.detail);
+				/* One host on, through the shell's ssh: named with its host. */
+				if (!mux.via.isEmpty()) entry.title += QStringLiteral("  on %1").arg(mux.host);
 				entry.session = m_current;
 				entry.mux = mux;
 				entry.current = mux.current;

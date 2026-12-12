@@ -1,0 +1,52 @@
+# Sabotages for tmux and screen one host on (sec 10.2a, the holder,
+# 2026-12-12): a shell running ssh is listed again through that ssh. The
+# probe on a real server is in mux-onward-live.toml, under make check-ssh.
+
+[[sabotage]]
+name = "an ssh with a command of its own is repeated"
+file = "src/model/multiplexer.cpp"
+find = "\t\tif (!found.host.isEmpty()) return none;  /* a command after the host */\n"
+replace = ""
+expect = "an_onward_ssh_is_read_from_its_arguments"
+
+[[sabotage]]
+name = "the listing keeps the ssh's own -t"
+file = "src/model/multiplexer.cpp"
+find = "const QString dropped = QStringLiteral(\"tTn\");"
+replace = "const QString dropped = QStringLiteral(\"Tn\");"
+expect = "an_onward_ssh_is_read_from_its_arguments"
+
+[[sabotage]]
+name = "a session one host on is not named with its host"
+file = "src/model/multiplexer.cpp"
+find = "\tif (!session.via.isEmpty()) label += QStringLiteral(\"  on %1\").arg(session.host);\n"
+replace = ""
+expect = "an_onward_ssh_is_read_from_its_arguments"
+
+[[sabotage]]
+name = "the onward listing may ask for a password"
+file = "src/model/multiplexer.cpp"
+find = "QStringLiteral(\"-o\"), QStringLiteral(\"BatchMode=yes\"),"
+replace = ""
+expect = "sessions_one_host_on_are_offered_too"
+
+[[sabotage]]
+name = "a shell running ssh is never listed through it"
+file = "src/model/session.cpp"
+find = "\t\t\tif (onward.usable() && m_transport) {"
+replace = "\t\t\tif (false && onward.usable() && m_transport) {"
+expect = "sessions_one_host_on_are_offered_too"
+
+[[sabotage]]
+name = "a tab showing a far session forgets the way to it"
+file = "src/model/session.cpp"
+find = "\t\t\tif (!onward.usable() && !m_mux_command.isEmpty() && !m_mux_current.via.isEmpty()) {"
+replace = "\t\t\tif (false) {"
+expect = "sessions_one_host_on_are_offered_too"
+
+[[sabotage]]
+name = "the Terminals picker does not say which host"
+file = "src/ui/main_window.cpp"
+find = "\t\t\t\tif (!mux.via.isEmpty()) entry.title += QStringLiteral(\"  on %1\").arg(mux.host);\n"
+replace = ""
+expect = "the_terminals_list_names_a_host_one_on"

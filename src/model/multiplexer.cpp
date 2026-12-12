@@ -7,6 +7,9 @@ namespace {
 /* Between tmux's lines and screen's, so neither can be read as the other. */
 const char BSSH_MUX_SCREEN_MARK[] = "@@bssh-screen@@";
 
+/* After screen's lines: what follows is the shell's onward ssh, if any. */
+const char BSSH_MUX_ONWARD_MARK[] = "@@bssh-onward@@";
+
 /* Single-quoted for the shell the line is typed into. */
 QString quoted(const QString &word) {
 	QString inner = word;
@@ -37,7 +40,110 @@ QString bssh_mux_listing_script() {
 }
 
 QString bssh_mux_listing_command() {
-	return QStringLiteral("sh -c ") + quoted(bssh_mux_listing_script());
+	/*
+	 * And then the shell's foreground, found as the working-directory
+	 * probe finds it (bssh_working_directory_probe, which says how): the
+	 * session leader of a terminal whose environment holds our
+	 * SSH_CONNECTION, and its terminal's foreground process group. When
+	 * that is an ssh, its arguments, with unit separators between, for
+	 * bssh_mux_parse_onward. Nothing without /proc or SSH_CONNECTION --
+	 * a local shell has neither of ours.
+	 */
+	static const char *const onward[] = {
+		"echo %1",
+		"[ -d /proc/self ] || exit 0",
+		"c=$SSH_CONNECTION",
+		"[ -n \"$c\" ] || exit 0",
+		"for d in /proc/[0-9]*; do "
+		    "t=$(readlink \"$d/fd/0\" 2>/dev/null) || continue; "
+		    "case \"$t\" in /dev/pts/*|/dev/tty*) ;; *) continue ;; esac; "
+		    "tr \"\\000\" \"\\n\" < \"$d/environ\" 2>/dev/null | grep -qxF \"SSH_CONNECTION=$c\" || continue; "
+		    "s=$(cat \"$d/stat\" 2>/dev/null) || continue; "
+		    "set -- ${s##*) }; "
+		    "[ \"${d#/proc/}\" = \"$4\" ] || continue; "
+		    "f=/proc/$6; "
+		    "[ \"$(cat \"$f/comm\" 2>/dev/null)\" = ssh ] || exit 0; "
+		    "printf \"onward\\t\"; tr \"\\000\" \"\\037\" < \"$f/cmdline\"; echo; "
+		    "exit 0; "
+		"done",
+	};
+	QStringList script{ bssh_mux_listing_script() };
+	for (const char *step : onward) script << QString::fromLatin1(step);
+	script[1] = script.at(1).arg(QLatin1String(BSSH_MUX_ONWARD_MARK));
+	return QStringLiteral("sh -c ") + quoted(script.join(QStringLiteral("; ")));
+}
+
+bssh_mux_onward_t bssh_mux_onward_from(const QStringList &argv) {
+	bssh_mux_onward_t none;
+	if (argv.isEmpty() || argv.first().section(QLatin1Char('/'), -1) != QLatin1String("ssh")) return none;
+
+	/* ssh's options that take a value, as OpenSSH 9 documents them. */
+	const QString valued = QStringLiteral("BbcDEeFIiJLlmOoPpQRSWw");
+	/* Ones that make it anything but a login a listing could repeat. */
+	const QString refused = QStringLiteral("GNOQVWfs");
+	/* Ones the listing sets its own way: no terminal, no input. */
+	const QString dropped = QStringLiteral("tTn");
+
+	bssh_mux_onward_t found;
+	for (int i = 1; i < argv.size(); ++i) {
+		const QString word = argv.at(i);
+		if (!found.host.isEmpty()) return none;  /* a command after the host */
+		if (word == QLatin1String("--")) {
+			if (i + 1 >= argv.size() || i + 2 < argv.size()) return none;
+			found.host = argv.at(i + 1);
+			found.args << argv.at(i + 1);
+			break;
+		}
+		if (!word.startsWith(QLatin1Char('-')) || word.size() < 2) {
+			found.host = word;
+			found.args << word;
+			continue;
+		}
+		QString kept = QStringLiteral("-");
+		for (int j = 1; j < word.size(); ++j) {
+			const QChar letter = word.at(j);
+			if (refused.contains(letter)) return none;
+			if (valued.contains(letter)) {
+				QString value = word.mid(j + 1);
+				if (value.isEmpty()) {
+					if (++i >= argv.size()) return none;
+					value = argv.at(i);
+				}
+				if (kept.size() > 1) found.args << kept;
+				kept = QStringLiteral("-");
+				found.args << QStringLiteral("-") + letter << value;
+				break;
+			}
+			if (!dropped.contains(letter)) kept += letter;
+		}
+		if (kept.size() > 1) found.args << kept;
+	}
+	return found.host.isEmpty() ? none : found;
+}
+
+bssh_mux_onward_t bssh_mux_parse_onward(const QByteArray &output) {
+	bool after = false;
+	for (QByteArray line : output.split('\n')) {
+		if (line.endsWith('\r')) line.chop(1);
+		if (line.trimmed() == BSSH_MUX_ONWARD_MARK) {
+			after = true;
+			continue;
+		}
+		if (!after || !line.startsWith("onward\t")) continue;
+		QStringList argv = QString::fromUtf8(line.mid(7)).split(QChar(0x1f));
+		while (!argv.isEmpty() && argv.last().isEmpty()) argv.removeLast();
+		return bssh_mux_onward_from(argv);
+	}
+	return {};
+}
+
+QString bssh_mux_onward_listing_command(const QStringList &via) {
+	QStringList words{ QStringLiteral("ssh"), QStringLiteral("-o"), QStringLiteral("BatchMode=yes"),
+	                   QStringLiteral("-o"), QStringLiteral("ConnectTimeout=4"),
+	                   QStringLiteral("-T"), QStringLiteral("-n") };
+	for (const QString &arg : via) words << quoted(arg);
+	words << quoted(QStringLiteral("sh -c ") + quoted(bssh_mux_listing_script()));
+	return QStringLiteral("sh -c ") + quoted(words.join(QLatin1Char(' ')));
 }
 
 QList<bssh_mux_session_t> bssh_mux_parse(const QByteArray &output) {
@@ -47,6 +153,7 @@ QList<bssh_mux_session_t> bssh_mux_parse(const QByteArray &output) {
 	const QStringList lines = QString::fromUtf8(output).split(QLatin1Char('\n'));
 	for (QString line : lines) {
 		if (line.endsWith(QLatin1Char('\r'))) line.chop(1);
+		if (line.trimmed() == QLatin1String(BSSH_MUX_ONWARD_MARK)) break;
 		if (line.trimmed() == QLatin1String(BSSH_MUX_SCREEN_MARK)) {
 			in_screen = true;
 			continue;
@@ -126,12 +233,27 @@ QString bssh_mux_label(const bssh_mux_session_t &session) {
 	QString detail = session.detail;
 	if (session.kind == bssh_mux_session_t::TMUX && session.attached)
 		detail += QStringLiteral(", attached");
-	return detail.isEmpty() ? QStringLiteral("%1  %2").arg(kind, session.name)
-	                        : QStringLiteral("%1  %2  (%3)").arg(kind, session.name, detail);
+	QString label = detail.isEmpty() ? QStringLiteral("%1  %2").arg(kind, session.name)
+	                                 : QStringLiteral("%1  %2  (%3)").arg(kind, session.name, detail);
+	if (!session.via.isEmpty()) label += QStringLiteral("  on %1").arg(session.host);
+	return label;
 }
 
 QString bssh_mux_switch_script(const bssh_mux_session_t &session) {
-	return bssh_mux_attach_command(session) + QStringLiteral("; exec \"${SHELL:-/bin/sh}\" -l");
+	const QString shell = QStringLiteral("; exec \"${SHELL:-/bin/sh}\" -l");
+	if (session.via.isEmpty()) return bssh_mux_attach_command(session) + shell;
+
+	/*
+	 * One host on: the same ssh again, with a terminal, attaching there and
+	 * leaving a login shell there once detached -- and when that ends, one
+	 * here, as the tab had before. The ssh the shell was running ends with
+	 * the shell it ran in: the ugly half the holder accepted ("even if
+	 * ugly"), since typing into it would reach whatever runs there instead.
+	 */
+	QStringList words{ QStringLiteral("ssh"), QStringLiteral("-t") };
+	for (const QString &arg : session.via) words << quoted(arg);
+	words << quoted(QStringLiteral("sh -c ") + quoted(bssh_mux_attach_command(session) + shell));
+	return words.join(QLatin1Char(' ')) + shell;
 }
 
 QStringList bssh_mux_switch_command(const bssh_mux_session_t &session, bool local) {

@@ -59,7 +59,7 @@ expect = "tmux_and_screen_are_offered_on_connect"
 [[sabotage]]
 name = "a listing lost with its connection blocks the next"
 file = "src/model/session.cpp"
-find = "\tm_mux_listing = false;\n\n\t/*\n\t * tmux and screen (sec 10.2a): what is running"
+find = "\tm_mux_listing = false;\n\tm_mux_onward_listing = false;\n\n\t/*\n\t * tmux and screen (sec 10.2a): what is running"
 replace = "\t/*\n\t * tmux and screen (sec 10.2a): what is running"
 expect = "tmux_and_screen_are_offered_on_connect"
 

@@ -1,0 +1,9 @@
+# The probe for a shell's onward ssh, on a real server (sec 10.2a). Run with
+#   BSSH_SABOTAGE_SUITE="make check-ssh" tool/sabotage.py tool/sabotage/mux-onward-live.toml
+
+[[sabotage]]
+name = "the listing never says what the shell's ssh was run with"
+file = "src/model/multiplexer.cpp"
+find = 'printf \"onward\\t\"; tr'
+replace = 'true; tr'
+expect = "a_shells_onward_ssh_is_listed_through"

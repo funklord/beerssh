@@ -1700,3 +1700,145 @@ void session_registry_test::the_corner_button_and_a_chord_open_the_list_over_the
 		QTRY_COMPARE(window.terminals_panel_shown(), shown);
 	}
 }
+
+/*
+ * One host on (sec 10.2a, the holder, 2026-12-12): what the shell's ssh
+ * was run with, read back into a login a listing can repeat -- or refused.
+ */
+void session_registry_test::an_onward_ssh_is_read_from_its_arguments() {
+	const auto args = [](const QStringList &argv) { return bssh_mux_onward_from(argv).args; };
+	const auto host = [](const QStringList &argv) { return bssh_mux_onward_from(argv).host; };
+
+	QCOMPARE(args({ "ssh", "box" }), QStringList({ "box" }));
+	QCOMPARE(host({ "/usr/bin/ssh", "-p", "2222", "-A", "me@box" }), QStringLiteral("me@box"));
+	QCOMPARE(args({ "/usr/bin/ssh", "-p", "2222", "-A", "me@box" }),
+	         QStringList({ "-p", "2222", "-A", "me@box" }));
+
+	/* A value joined to its option, or in a cluster, comes apart. */
+	QCOMPARE(args({ "ssh", "-p2222", "box" }), QStringList({ "-p", "2222", "box" }));
+	QCOMPARE(args({ "ssh", "-oProxyJump=gate", "box" }), QStringList({ "-o", "ProxyJump=gate", "box" }));
+	QCOMPARE(args({ "ssh", "-Ap", "22", "box" }), QStringList({ "-A", "-p", "22", "box" }));
+
+	/* The terminal and input are the listing's to set. */
+	QCOMPARE(args({ "ssh", "-tt", "box" }), QStringList({ "box" }));
+	QCOMPARE(args({ "ssh", "-At", "box" }), QStringList({ "-A", "box" }));
+	QCOMPARE(args({ "ssh", "--", "box" }), QStringList({ "box" }));
+
+	/* Not a login to repeat: a command, a forward alone, a question. */
+	QVERIFY(!bssh_mux_onward_from({ "ssh", "box", "top" }).usable());
+	QVERIFY(!bssh_mux_onward_from({ "ssh", "-N", "-L", "1:a:2", "box" }).usable());
+	QVERIFY(!bssh_mux_onward_from({ "ssh", "-G", "box" }).usable());
+	QVERIFY(!bssh_mux_onward_from({ "ssh", "-W", "a:22", "gate" }).usable());
+	QVERIFY(!bssh_mux_onward_from({ "ssh", "-p" }).usable());
+	QVERIFY(!bssh_mux_onward_from({ "ssh" }).usable());
+	QVERIFY(!bssh_mux_onward_from({ "mosh", "box" }).usable());
+
+	/* As the listing prints it: after its mark, unit separators between. */
+	const QByteArray printed = sample_listing + "@@bssh-onward@@\nonward\tssh\x1f-p\x1f" "2222\x1f" "box\x1f\n";
+	QCOMPARE(bssh_mux_parse_onward(printed).args, QStringList({ "-p", "2222", "box" }));
+	QCOMPARE(bssh_mux_parse(printed).size(), bssh_mux_parse(sample_listing).size());
+	QVERIFY(!bssh_mux_parse_onward(sample_listing).usable());
+	QVERIFY(!bssh_mux_parse_onward("onward\tssh\x1f" "box\n").usable());
+
+	/* Shown with its host, and attached through the same ssh. */
+	bssh_mux_session_t far;
+	far.name = QStringLiteral("work");
+	far.via = QStringList({ "-p", "2222", "box" });
+	far.host = QStringLiteral("box");
+	QVERIFY(bssh_mux_label(far).endsWith(QStringLiteral("on box")));
+	const QString script = bssh_mux_switch_script(far);
+	QVERIFY2(script.startsWith(QStringLiteral("ssh -t '-p' '2222' 'box' ")), qPrintable(script));
+	QVERIFY2(script.contains(QStringLiteral("tmux -u attach")), qPrintable(script));
+	QVERIFY2(script.endsWith(QStringLiteral("; exec \"${SHELL:-/bin/sh}\" -l")), qPrintable(script));
+	bssh_mux_session_t here = far;
+	here.via.clear();
+	QVERIFY(!(here == far));
+}
+
+/*
+ * And the session: a shell running ssh is listed again through it, and the
+ * far host's sessions are offered after this one's, switched to through it.
+ */
+void session_registry_test::sessions_one_host_on_are_offered_too() {
+	const offer_multiplexers_t offer;
+	QList<bssh_fake_ssh_session *> fakes;
+	const bssh_factory_reset_t factory_reset;
+	bssh_ssh_session::set_factory([&fakes](QObject *parent) -> bssh_ssh_session * {
+		fakes.append(new bssh_fake_ssh_session(parent));
+		return fakes.last();
+	});
+
+	bssh_session_registry registry;
+	bssh_session *session = registry.create(profile_for(QStringLiteral("hop"),
+	                                                     QStringLiteral("gate.example")));
+	QSignalSpy found(session, &bssh_session::multiplexers_found);
+	session->connect_to_host();
+	fakes.last()->simulate_key_auth_success();
+	QCOMPARE(fakes.last()->side_commands().size(), 1);
+
+	fakes.last()->simulate_side_output(sample_listing + "@@bssh-onward@@\nonward\tssh\x1f" "box\n");
+	QCOMPARE(found.count(), 0);
+	QCOMPARE(fakes.last()->side_commands().size(), 2);
+	QCOMPARE(fakes.last()->side_commands().last(), bssh_mux_onward_listing_command({ "box" }));
+	QVERIFY(fakes.last()->side_commands().last().contains(QStringLiteral("BatchMode=yes")));
+
+	fakes.last()->simulate_side_output("far\t1\t0\n@@bssh-screen@@\n");
+	QCOMPARE(found.count(), 1);
+	const auto offered = found.first().first().value<QList<bssh_mux_session_t>>();
+	const int near = int(bssh_mux_parse(sample_listing).size());
+	QCOMPARE(offered.size(), near + 1);
+	QCOMPARE(offered.last().name, QStringLiteral("far"));
+	QCOMPARE(offered.last().host, QStringLiteral("box"));
+	QVERIFY(offered.first().via.isEmpty());
+
+	/* Switched to through the ssh; listed again through it while it shows
+	 * it, though the shell's ssh now has a command of its own. */
+	session->choose_multiplexer(offered.last());
+	QCOMPARE(fakes.last()->restarts().last(),
+	         bssh_mux_switch_command(offered.last(), false).join(QLatin1Char(' ')));
+	QVERIFY(bssh_mux_switch_script(offered.last()).startsWith(QStringLiteral("ssh -t 'box' ")));
+	session->relist_multiplexers();
+	fakes.last()->simulate_side_output(sample_listing + "@@bssh-onward@@\nonward\tssh\x1f-t\x1f" "box\x1fsh -c x\n");
+	QCOMPARE(fakes.last()->side_commands().last(), bssh_mux_onward_listing_command({ "box" }));
+	fakes.last()->simulate_side_output("far\t1\t1\n@@bssh-screen@@\n");
+	QVERIFY(session->pending_multiplexers().last().current);
+
+	/* No ssh in front: one listing, as before. */
+	session->decline_multiplexers();
+}
+
+/* The Terminals picker names a session one host on with its host. */
+void session_registry_test::the_terminals_list_names_a_host_one_on() {
+	const offer_multiplexers_t offer;
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	const auto unset = qScopeGuard([] { bssh_ssh_session::set_factory(nullptr); });
+
+	bssh_main_window window;
+	window.resize(900, 600);
+	window.show();
+	bssh_session *session = window.registry()->create(profile_for(QStringLiteral("hop"),
+	                                                               QStringLiteral("gate.example")));
+	window.adopt_session(session);
+	session->connect_to_host();
+	QVERIFY(fake);
+	fake->simulate_key_auth_success();
+	const QByteArray near = sample_listing + "@@bssh-onward@@\nonward\tssh\x1f" "box\n";
+	const QByteArray far = "far\t1\t0\n@@bssh-screen@@\n";
+	fake->simulate_side_output(near);
+	fake->simulate_side_output(far);
+	QTRY_COMPARE(session->pending_multiplexers().size(), 5);
+
+	window.set_terminals_panel_shown(true);
+	fake->simulate_side_output(near);
+	fake->simulate_side_output(far);
+	QListWidget *rows = window.terminals_panel()->list();
+	QStringList texts;
+	for (int i = 0; i < rows->count(); ++i) texts << rows->item(i)->text();
+	QVERIFY2(texts.contains(QStringLiteral("far  (1 window)  on box")), qPrintable(texts.join(QLatin1Char('|'))));
+	QVERIFY2(texts.contains(QStringLiteral("work  (3 windows)")), qPrintable(texts.join(QLatin1Char('|'))));
+}
