@@ -853,6 +853,7 @@ void pty_session_test::the_tmux_listing_survives_a_c_locale() {
 	plain.insert(QStringLiteral("PATH"), QString::fromLocal8Bit(qgetenv("PATH")));
 	plain.insert(QStringLiteral("HOME"), sockets.path());
 	plain.insert(QStringLiteral("TMUX_TMPDIR"), sockets.path());
+	/* Its exit status, or -1 for one that did not end by itself. */
 	const auto run = [&](const QStringList &arguments, QByteArray *out) {
 		QProcess process;
 		process.setProcessEnvironment(plain);
@@ -860,17 +861,23 @@ void pty_session_test::the_tmux_listing_survives_a_c_locale() {
 		if (!process.waitForFinished(10000)) {
 			process.kill();
 			process.waitForFinished(2000);
-			return false;
+			return -1;
 		}
 		if (out) *out = process.readAllStandardOutput();
-		return process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
+		return process.exitStatus() == QProcess::NormalExit ? process.exitCode() : -1;
 	};
 	const auto stop = qScopeGuard([&] { run({ tmux, QStringLiteral("kill-server") }, nullptr); });
 
 	QVERIFY(run({ tmux, QStringLiteral("-f"), QStringLiteral("/dev/null"), QStringLiteral("new-session"),
-	              QStringLiteral("-d"), QStringLiteral("-s"), QStringLiteral("work") }, nullptr));
+	              QStringLiteral("-d"), QStringLiteral("-s"), QStringLiteral("work") }, nullptr) == 0);
+
+	/*
+	 * Its status is screen's, the listing's last command, which is not 0
+	 * where screen has nothing running or is not installed: ended is
+	 * enough. The CI runner has no screen session, and failed here.
+	 */
 	QByteArray listed;
-	QVERIFY(run({ QStringLiteral("/bin/sh"), QStringLiteral("-c"), bssh_mux_listing_script() }, &listed));
+	QVERIFY(run({ QStringLiteral("/bin/sh"), QStringLiteral("-c"), bssh_mux_listing_script() }, &listed) >= 0);
 
 	const QList<bssh_mux_session_t> found = bssh_mux_parse(listed);
 	QVERIFY2(!found.isEmpty() && found.first().kind == bssh_mux_session_t::TMUX,
