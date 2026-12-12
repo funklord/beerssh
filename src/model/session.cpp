@@ -1391,6 +1391,13 @@ namespace {
 
 const char BSSH_SESSION_HANDOFF_MAGIC[] = "bssh-session";
 const quint32 BSSH_SESSION_HANDOFF_FORMAT = 1;
+/*
+ * A kept shell's move (sec 8.4, sec 5.6): no connection and no descriptors,
+ * only the shell's name on the server, the screen and the settings. The
+ * giver detaches as a drop would, without the hang-up a closed tab sends,
+ * and the taker reconnects and attaches to the same shell by that name.
+ */
+const quint32 BSSH_SESSION_HANDOFF_KEPT_FORMAT = 2;
 
 void write_profile(QDataStream &out, const bssh_profile_t &profile) {
 	out << qint32(profile.id) << profile.name << profile.host << profile.user << profile.port
@@ -1431,10 +1438,37 @@ bool bssh_session::export_handoff(QByteArray &state, QList<int> &fds, QString *w
 		return false;
 	}
 
-	/* Its place in the stream lives here, and nothing carries that yet. */
+	/*
+	 * A kept shell moves by its name rather than its connection: its place
+	 * in the stream lives here and nothing carries that, but the shell on
+	 * the server keeps everything a fresh attach needs (sec 5.6). So kept
+	 * shells move too -- which they could not until 2026-12-12, a new
+	 * version's takeover among them.
+	 */
 	if (m_resume == RESUME_ACTIVE) {
-		if (why) *why = QStringLiteral("the session is kept on the server");
-		return false;
+		if (m_profile.fuzznet) {
+			if (why) *why = QStringLiteral("a session kept over fuzznet cannot move yet");
+			return false;
+		}
+		if (m_resume_name.isEmpty()) {
+			if (why) *why = QStringLiteral("the session is kept on the server under no name");
+			return false;
+		}
+		QDataStream out(&state, QIODevice::WriteOnly);
+		out.setVersion(QDataStream::Qt_6_0);
+		out << QByteArray(BSSH_SESSION_HANDOFF_MAGIC) << BSSH_SESSION_HANDOFF_KEPT_FORMAT;
+		write_profile(out, m_profile);
+		QJsonObject settings = m_settings;
+		settings.insert(QStringLiteral("old_algorithms"), m_profile.old_algorithms);
+		settings.insert(QStringLiteral("forward_agent"), m_profile.forward_agent);
+		out << QJsonDocument(settings).toJson(QJsonDocument::Compact) << qint32(m_font_zoom)
+		    << qint32(m_emulator->screen().cols()) << qint32(m_emulator->screen().rows())
+		    << m_remote_title << m_password << m_used_key_auth << m_password_requested
+		    << qint32(m_profile.resume_choice) << m_resume_name << m_keep_every_update
+		    << m_emulator->export_state();
+		m_moving = true;
+		m_moving_kept = true;
+		return true;
 	}
 
 	m_moving = true;
@@ -1492,6 +1526,17 @@ bool bssh_session::export_handoff(QByteArray &state, QList<int> &fds, QString *w
 }
 
 void bssh_session::release_handoff() {
+	/*
+	 * A kept shell: detached, as a drop would leave it -- no hang-up, which
+	 * would end the shell the taker is about to attach to.
+	 */
+	if (m_moving && m_moving_kept) {
+		m_moving_kept = false;
+		m_held_output.clear();
+		m_user_disconnected = true;
+		if (m_transport) m_transport->disconnect_from_host();
+		return;
+	}
 	if (!m_moving || !m_transport) return;
 	m_transport->release_transport();
 	m_held_output.clear();
@@ -1503,6 +1548,14 @@ void bssh_session::release_handoff() {
 void bssh_session::resume_handoff() {
 	if (!m_moving) return;
 	m_moving = false;
+	/* A kept shell's move paused no connection: what it held goes out. */
+	if (m_moving_kept) {
+		m_moving_kept = false;
+		const QByteArray held = m_held_output;
+		m_held_output.clear();
+		send_out(held);
+		return;
+	}
 	if (m_transport) m_transport->resume_transport();
 	const QByteArray held = m_held_output;
 	m_held_output.clear();
@@ -1517,9 +1570,53 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	quint32 format = 0;
 	in >> magic >> format;
 	if (in.status() != QDataStream::Ok || magic != BSSH_SESSION_HANDOFF_MAGIC ||
-	    format != BSSH_SESSION_HANDOFF_FORMAT) {
+	    (format != BSSH_SESSION_HANDOFF_FORMAT && format != BSSH_SESSION_HANDOFF_KEPT_FORMAT)) {
 		if (why) *why = QStringLiteral("the session's state is not one this BeerSSH reads");
 		return nullptr;
+	}
+
+	if (format == BSSH_SESSION_HANDOFF_KEPT_FORMAT) {
+		bssh_profile_t profile;
+		read_profile(in, profile);
+		QByteArray settings, name, terminal;
+		qint32 font_zoom = 0, cols = 0, rows = 0, choice = 0;
+		QString title, password;
+		bool used_key_auth = false, password_requested = false, every_update = false;
+		in >> settings >> font_zoom >> cols >> rows >> title >> password >> used_key_auth
+		   >> password_requested >> choice >> name >> every_update >> terminal;
+		if (in.status() != QDataStream::Ok || !in.atEnd() || cols <= 0 || rows <= 0 || name.isEmpty()
+		    || choice < bssh_profile_t::RESUME_FOLLOW_DEFAULT || choice > bssh_profile_t::RESUME_NEVER) {
+			if (why) *why = QStringLiteral("the session's state is damaged");
+			return nullptr;
+		}
+		QJsonObject carried_settings = QJsonDocument::fromJson(settings).object();
+		profile.old_algorithms = carried_settings.take(QStringLiteral("old_algorithms")).toBool();
+		profile.forward_agent = carried_settings.take(QStringLiteral("forward_agent")).toBool();
+		/* Kept, whatever the taker's default: the shell is there to attach to. */
+		profile.resume_choice = bssh_profile_t::RESUME_ALWAYS;
+		bssh_session *session = new bssh_session(profile, parent);
+		session->set_settings(carried_settings);
+		session->set_font_zoom(font_zoom);
+		session->resize(cols, rows);
+		if (!session->m_emulator->import_state(terminal)) {
+			if (why) *why = QStringLiteral("the terminal's state does not fit this BeerSSH");
+			delete session;
+			return nullptr;
+		}
+		session->restore_kept_name(name);
+		session->m_keep_every_update = every_update;
+		session->m_remote_title = title;
+		session->m_password = password;
+		session->m_used_key_auth = used_key_auth;
+		session->m_password_requested = password_requested;
+
+		/*
+		 * Connected once the giver has let go: the handoff waits for its
+		 * "released" before this turn of the loop comes, and a session
+		 * dropped for want of it is deleted first, which cancels this.
+		 */
+		QTimer::singleShot(0, session, [session] { session->connect_to_host(); });
+		return session;
 	}
 
 	bssh_profile_t profile;

@@ -94,6 +94,6 @@ expect = "only_sockets_nobody_listens_on_are_swept"
 [[sabotage]]
 name = "a session mid-resize is handed over at a size its screen does not have"
 file = "src/model/session.cpp"
-find = "\t    << qint32(m_emulator->screen().cols()) << qint32(m_emulator->screen().rows())\n"
-replace = "\t    << qint32(m_cols) << qint32(m_rows)\n"
+find = "\n\t    << qint32(m_emulator->screen().cols()) << qint32(m_emulator->screen().rows())\n"
+replace = "\n\t    << qint32(m_cols) << qint32(m_rows)\n"
 expect = "a_session_mid_resize_still_moves"

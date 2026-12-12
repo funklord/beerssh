@@ -707,6 +707,8 @@ private:
 
 	/* A move in progress (export_handoff): output held, not sent. */
 	bool m_moving = false;
+	/* That move is of a kept shell: carried by name, reattached by the taker. */
+	bool m_moving_kept = false;
 	QString m_handoff_id;
 	QByteArray m_held_output;
 	void wire_transport();

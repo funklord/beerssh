@@ -21,7 +21,8 @@ expect = "the_agent_is_forwarded_where_its_host_says_so"
 [[sabotage]]
 name = "a moved session forgets that it forwards"
 file = "src/model/session.cpp"
-find = "\tsettings.insert(QStringLiteral(\"forward_agent\"), m_profile.forward_agent);\n"
+find = "\n\tsettings.insert(QStringLiteral(\"forward_agent\"), m_profile.forward_agent);\n"
+replace = "\n"
 expect = "the_agent_is_forwarded_where_its_host_says_so"
 
 [[sabotage]]

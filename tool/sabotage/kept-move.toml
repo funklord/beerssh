@@ -1,0 +1,26 @@
+# A kept shell moving between processes by its name (sec 8.4, sec 5.6). Live:
+#   BSSH_SABOTAGE_SUITE="make check-ssh" tool/sabotage.py tool/sabotage/kept-move.toml
+
+# Refused again, as before 2026-12-12.
+[[sabotage]]
+name = "a kept shell cannot move"
+file = "src/model/session.cpp"
+find = "\t\tif (m_resume_name.isEmpty()) {\n\t\t\tif (why) *why = QStringLiteral(\"the session is kept on the server under no name\");"
+replace = "\t\tif (true) {\n\t\t\tif (why) *why = QStringLiteral(\"the session is kept on the server under no name\");"
+expect = "a_kept_session_moves_to_another_process"
+
+# The giver hangs up as a closed tab does, ending the shell the taker wants.
+[[sabotage]]
+name = "the giver hangs up the kept shell"
+file = "src/model/session.cpp"
+find = "\t\tm_held_output.clear();\n\t\tm_user_disconnected = true;\n\t\tif (m_transport) m_transport->disconnect_from_host();\n\t\treturn;"
+replace = "\t\tm_held_output.clear();\n\t\tdisconnect_from_host();\n\t\treturn;"
+expect = "a_kept_session_moves_to_another_process"
+
+# The taker forgets the shell's name and starts a new one.
+[[sabotage]]
+name = "the taker starts a new shell"
+file = "src/model/session.cpp"
+find = "\t\tsession->restore_kept_name(name);\n"
+replace = ""
+expect = "a_kept_session_moves_to_another_process"

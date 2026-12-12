@@ -9842,6 +9842,19 @@ covered shape's divisions changed nothing measurable, so it went.
      deadline would leave two writers. At that edge the worst case is a
      session neither keeps. `bssh_handoff_wire` carries the messages and
      descriptors by `SCM_RIGHTS`.
+     **A kept shell moves by name, since 2026-12-12** (sec 5.6). Its place
+     in the stream lives in the client and nothing carries it, so it was
+     refused -- "the session is kept on the server" -- a new version's
+     takeover included, which also kept kept shells from becoming the
+     default. A second state format carries no connection and no
+     descriptors: the profile, settings, screen and the shell's name. On
+     "released" the giver detaches as a drop would, without the hang-up a
+     closed tab sends, and the taker reconnects and attaches to the same
+     shell, kept whatever its own default. Refused for a session kept over
+     fuzznet, whose settings the profile here does not carry.
+     `live_ssh_test::a_kept_session_moves_to_another_process` (the same
+     shell's pid and a variable set before the move, after it);
+     `tool/sabotage/kept-move.toml` under `make check-ssh`.
      Tests: a local shell moved between session objects and, by
      `handoff_test`, into another process (the test binary run again
      with `--handoff-take`), answering a command there; a live SSH

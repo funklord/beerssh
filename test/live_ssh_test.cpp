@@ -1392,6 +1392,90 @@ void live_ssh_test::a_shells_onward_ssh_is_listed_through()
 	delete session;
 }
 
+/*
+ * A kept shell moves between processes by its name (sec 8.4, sec 5.6): the
+ * giver detaches without hanging up, the taker reconnects and attaches to
+ * the same shell. It was refused until 2026-12-12 -- "the session is kept on
+ * the server" -- a new version's takeover included, and was why kept shells
+ * could not become the default.
+ */
+void live_ssh_test::a_kept_session_moves_to_another_process()
+{
+	if (!server_available()) return;
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	if (!QFile::exists(qEnvironmentVariable("BSSH_TEST_SESSION_BIN")))
+		QSKIP("no beerssh-session: run this through make check-ssh");
+
+	bssh_profile_t profile;
+	profile.name = QStringLiteral("kept-move");
+	profile.host = QStringLiteral("127.0.0.1");
+	profile.port = test_port();
+	profile.user = qEnvironmentVariable("USER");
+	profile.identity_file = test_key();
+	profile.resume_choice = bssh_profile_t::RESUME_ALWAYS;
+
+	const auto shows = [](bssh_session *session, const QRegularExpression &pattern, int ms) {
+		QElapsedTimer timer;
+		timer.start();
+		QRegularExpressionMatch match;
+		while (timer.elapsed() < ms) {
+			QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+			match = pattern.match(session->emulator()->screen().to_text());
+			if (match.hasMatch()) return match;
+			QTest::qWait(20);
+		}
+		return match;
+	};
+	const auto type = [](bssh_session *session, const QString &text) {
+		session->emulator()->send_paste(text);
+		session->emulator()->send_char(U'\r', 0);
+	};
+
+	auto *from = new bssh_session(profile);
+	connect(from, &bssh_session::host_key_unknown, from, [from](const QString &) { from->accept_host_key(); });
+	from->connect_to_host();
+	QRegularExpressionMatch first;
+	for (int tries = 0; tries < 10 && !first.hasMatch(); ++tries) {
+		type(from, QStringLiteral("export KEPT=$$; echo \"kept\"\"=$KEPT.\""));
+		first = shows(from, QRegularExpression(QStringLiteral("kept=(\\d+)\\.")), 2000);
+	}
+	QVERIFY2(first.hasMatch(), qPrintable(from->emulator()->screen().to_text()));
+	QVERIFY(from->is_kept());
+	const QString shell = first.captured(1);
+
+	QByteArray state;
+	QList<int> fds;
+	QString why;
+	QVERIFY2(from->export_handoff(state, fds, &why), qPrintable(why));
+	QVERIFY2(fds.isEmpty(), "a kept shell's move carries no descriptors");
+	bssh_session *to = bssh_session::import_handoff(state, fds, nullptr, &why);
+	QVERIFY2(to, qPrintable(why));
+	from->release_handoff();
+	delete from;
+
+	/* However this test ends: a failure must not leave a shell on the host. */
+	struct hang_up_t {
+		bssh_session *session;
+		~hang_up_t() {
+			session->disconnect_from_host();
+			QTest::qWait(300);
+			delete session;
+		}
+	} hang_up{ to };
+	connect(to, &bssh_session::host_key_unknown, to, [to](const QString &) { to->accept_host_key(); });
+
+	/* The same shell: its pid, and the variable set before the move. */
+	QRegularExpressionMatch after;
+	for (int tries = 0; tries < 10 && !after.hasMatch(); ++tries) {
+		type(to, QStringLiteral("echo \"sa\"\"me:$$:$KEPT.\""));
+		after = shows(to, QRegularExpression(QStringLiteral("same:(\\d+):(\\d+)\\.")), 2000);
+	}
+	QVERIFY2(after.hasMatch(), qPrintable(to->emulator()->screen().to_text()));
+	QCOMPARE(after.captured(1), shell);
+	QCOMPARE(after.captured(2), shell);
+	QVERIFY(to->is_kept());
+}
+
 void live_ssh_test::a_dropped_file_goes_to_the_shells_directory_by_sftp()
 {
 	if (!server_available()) return;
