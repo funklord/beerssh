@@ -119,6 +119,34 @@ static inline situ_err_t situ_msg_transmittable(const situ_msg_t *msg)
 	return msg->dirty == 0u ? SITU_OK : SITU_ERR_TAG;
 }
 
+/* What a builder hands the caller's AEAD to seal a region in place
+ * (26.1192). situ never sees a key or runs a cipher (14.6): the primitive
+ * and the key are the caller's, behind `ctx`; what situ states is which
+ * bytes are which. `aad` is the tag's coverage before the region -- the
+ * same span `<tag>_covered()` hands a reader, less the region -- and the
+ * seal encrypts `text` where it lies and writes the tag. `key_id` is the
+ * value of the field the region's `key =` names, for a caller holding
+ * more than one key. A nonzero return refuses the build with SITU_ERR_TAG
+ * and the region is zeroed, so no plaintext is left in the buffer.
+ *
+ * A tag over authenticated bytes and no sealed region -- a MAC or a
+ * signature -- is the same call with nothing to encrypt: `aad` is its
+ * whole coverage, `text` is NULL and the seal writes `tag` (26.1193). */
+typedef struct situ_sealing {
+	uint64_t       key_id;
+	int            has_key_id;
+	const uint8_t *nonce;           /* NULL where the region names none */
+	uint32_t       nonce_len;
+	const uint8_t *aad;
+	uint32_t       aad_len;
+	uint8_t       *text;            /* plaintext in, ciphertext out */
+	uint32_t       text_len;
+	uint8_t       *tag;
+	uint32_t       tag_len;
+} situ_sealing_t;
+
+typedef int (*situ_seal_fn)(void *ctx, const situ_sealing_t *sealing);
+
 /* A view: a resolved frame base plus a bounds limit, passed by value. Field
  * access inside a view is a constant offset from base, with the bounds check
  * amortized at acquisition. The generation is the one the owning message had
@@ -144,6 +172,31 @@ typedef struct situ_view {
 	 * goes wrong. */
 	const struct situ_msg *owner;
 } situ_view_t;
+
+/* Where a walk over a run stands, for a run's `_next` (0060).
+ *
+ * A run whose elements have no single size is Sequential: `_at(index)`
+ * reaches element `index` by reading every one before it, so a loop over
+ * `_at` is quadratic. `_next` resumes from here instead. Zero it to start
+ * -- `situ_cursor_t c = {0};` -- and keep it with the view it walks: it
+ * holds an offset, not a pointer.
+ *
+ * `at` is where the element `_next` last handed out begins, and `n` how
+ * many it has handed out. The next call reads that element again to ask
+ * whether it ended the run -- a `while` run's condition is a question
+ * about the element just read -- so the cursor need not remember the
+ * answer, and the walk is the run's own, the one `_at` takes.
+ *
+ * `total` is a counted run's count, read on the first call and kept: the
+ * count is a field, and one placed behind another run is found by walking
+ * that run, so asked on every call a pass over bitcoin's outputs walked
+ * its inputs once per output (26.1224). Zeroing the cursor is still all a
+ * caller does; one filled field by field must zero `total` too. */
+typedef struct situ_cursor {
+	uint32_t at;
+	uint32_t n;
+	uint32_t total;
+} situ_cursor_t;
 
 /* One run of bytes a scattered transform runs over (13.2b).
  *
@@ -320,6 +373,76 @@ static inline situ_err_t situ_bounds_check(situ_view_t view, uint32_t off, uint3
  * does.
  * ------------------------------------------------------------------------ */
 
+/* An IEEE 754 value and the bits that carry it, without converting: a
+ * cast turns the bit pattern of 1.5 into 4.6e18 and stores 1.5 as 1, which
+ * every C and C++ float accessor did (26.1349). `__builtin_memcpy` where
+ * the compiler has it, defined in C and C++ and needing no <string.h>; a
+ * union elsewhere, which C11 defines. */
+static inline float situ_f32_from_bits(uint32_t bits)
+{
+	float value;
+#if defined(__GNUC__)
+	__builtin_memcpy(&value, &bits, sizeof value);
+#else
+	union { uint32_t bits; float value; } pun;
+	pun.bits = bits;
+	value = pun.value;
+#endif
+	return value;
+}
+
+static inline double situ_f64_from_bits(uint64_t bits)
+{
+	double value;
+#if defined(__GNUC__)
+	__builtin_memcpy(&value, &bits, sizeof value);
+#else
+	union { uint64_t bits; double value; } pun;
+	pun.bits = bits;
+	value = pun.value;
+#endif
+	return value;
+}
+
+static inline uint32_t situ_f32_to_bits(float value)
+{
+	uint32_t bits;
+#if defined(__GNUC__)
+	__builtin_memcpy(&bits, &value, sizeof bits);
+#else
+	union { uint32_t bits; float value; } pun;
+	pun.value = value;
+	bits = pun.bits;
+#endif
+	return bits;
+}
+
+static inline uint64_t situ_f64_to_bits(double value)
+{
+	uint64_t bits;
+#if defined(__GNUC__)
+	__builtin_memcpy(&bits, &value, sizeof bits);
+#else
+	union { uint64_t bits; double value; } pun;
+	pun.value = value;
+	bits = pun.bits;
+#endif
+	return bits;
+}
+
+/* One byte has no order; the 8-bit forms exist so that a generator writing
+ * `situ_get_be<bits>` for a field of any width -- a one-byte endian marker,
+ * ELF's EI_DATA -- names a function that is there (26.1347). */
+static inline uint8_t situ_get_be8(const uint8_t *p)
+{
+	return p[0];
+}
+
+static inline void situ_put_be8(uint8_t *p, uint8_t v)
+{
+	p[0] = v;
+}
+
 static inline uint16_t situ_get_be16(const uint8_t *p)
 {
 	return (uint16_t)(((uint16_t)p[0] << 8) | (uint16_t)p[1]);
@@ -390,6 +513,27 @@ static inline void situ_put_le64(uint8_t *p, uint64_t v)
 {
 	situ_put_le32(p,     (uint32_t)(v));
 	situ_put_le32(p + 4, (uint32_t)(v >> 32));
+}
+
+/* A word's bytes reversed. A register is read as ONE volatile word -- the
+ * bus transaction -- and only then put in the order its block declares,
+ * so a big-endian register on a little-endian host is one load and a swap,
+ * never four byte loads (26.1257). */
+static inline uint16_t situ_swap16(uint16_t v)
+{
+	return (uint16_t)((uint32_t)(v >> 8) | (uint32_t)(v << 8));
+}
+
+static inline uint32_t situ_swap32(uint32_t v)
+{
+	return ((v & 0x000000FFu) << 24) | ((v & 0x0000FF00u) << 8)
+	     | ((v & 0x00FF0000u) >> 8)  | ((v & 0xFF000000u) >> 24);
+}
+
+static inline uint64_t situ_swap64(uint64_t v)
+{
+	return ((uint64_t)situ_swap32((uint32_t)v) << 32)
+	     | (uint64_t)situ_swap32((uint32_t)(v >> 32));
 }
 
 static inline uint16_t situ_get_ne16(const uint8_t *p)
@@ -935,16 +1079,18 @@ static inline uint32_t situ_scan_any(const uint8_t *data, uint32_t limit,
 
 	*took = 0u;
 	for (i = 0u; i < limit; i++) {
-		uint32_t best = 0u;
+		const uint8_t byte = data[i];
+		uint32_t      best = 0u;
 
 		for (d = 0u; d < count; d++) {
 			const uint32_t n = lens[d];
 			uint32_t       j;
 
-			if (n == 0u || n <= best || i + n > limit) {
+			if (n == 0u || delims[d][0] != byte || n <= best
+			    || i + n > limit) {
 				continue;
 			}
-			for (j = 0u; j < n; j++) {
+			for (j = 1u; j < n; j++) {
 				if (data[i + j] != delims[d][j]) {
 					break;
 				}
@@ -958,6 +1104,31 @@ static inline uint32_t situ_scan_any(const uint8_t *data, uint32_t limit,
 			return i;
 		}
 	}
+	return limit;
+}
+
+/* `situ_scan_any` where every alternative is one byte: the first byte of
+ * the message that is in the set, `*took` one where there is one and zero
+ * where there is none -- the answer `situ_scan_any` gives for such a list,
+ * without its per-alternative length and match loop. `before ',' | ']' |
+ * '}'` asked that of every JSON number at about twelve instructions per
+ * byte per alternative (26.1230).
+ */
+static inline uint32_t situ_scan_bytes(const uint8_t *data, uint32_t limit,
+        const uint8_t *set, uint32_t count, uint32_t *took)
+{
+	uint32_t i;
+	uint32_t d;
+
+	for (i = 0u; i < limit; i++) {
+		for (d = 0u; d < count; d++) {
+			if (data[i] == set[d]) {
+				*took = 1u;
+				return i;
+			}
+		}
+	}
+	*took = 0u;
 	return limit;
 }
 
@@ -1613,11 +1784,24 @@ static inline int situ_ascii_ci_eq(const uint8_t *a, uint32_t alen,
  * it identically, which is what keeps them naming the same check when a
  * frame is refused.
  */
+/* Whether a byte is a digit in `radix` -- what makes a `0` before it a
+ * leading zero. A scaled number's `0.5` and `0e3` open with the whole of
+ * their integer part, and JSON's rule is exactly this one: a zero that
+ * opens the integer part is all of it (26.1205). Over an integer's digits
+ * it is the old test, every byte after the first being a digit. */
+static inline int situ_digit_of(uint8_t byte, uint32_t radix)
+{
+	if (byte >= (uint8_t)'0' && byte <= (uint8_t)'9') {
+		return (uint32_t)(byte - (uint8_t)'0') < radix;
+	}
+	byte = (uint8_t)(byte | 0x20u);
+	return byte >= (uint8_t)'a' && byte <= (uint8_t)'z'
+	       && (uint32_t)(byte - (uint8_t)'a') + 10u < radix;
+}
+
 static inline int situ_digits_minimal(const uint8_t *data, uint32_t len,
         uint32_t radix)
 {
-	uint32_t i;
-
 	if (len > 0u && data[0] == (uint8_t)'-') {
 		data += 1;
 		len  -= 1u;
@@ -1625,10 +1809,14 @@ static inline int situ_digits_minimal(const uint8_t *data, uint32_t len,
 	if (len == 0u) {
 		return 0;
 	}
-	if (len > 1u && data[0] == (uint8_t)'0') {
+	if (len > 1u && data[0] == (uint8_t)'0'
+	                && situ_digit_of(data[1], radix)) {
 		return 0;		/* a leading zero, and the value is not zero */
 	}
 	if (radix > 10u) {
+		uint32_t i;	/* in the block that uses it: cppcheck counted it
+				 * once for every schema including this header */
+
 		for (i = 0u; i < len; i++) {
 			if (data[i] >= (uint8_t)'A' && data[i] <= (uint8_t)'F') {
 				return 0;	/* upper case is the second spelling */
@@ -1636,6 +1824,96 @@ static inline int situ_digits_minimal(const uint8_t *data, uint32_t len,
 		}
 	}
 	return 1;
+}
+
+/* Whether digits follow the schema's spelling rules (26.1166), each one
+ * rule: SITU_SPELL_NO_ZERO refuses a leading zero, SITU_SPELL_LOWER an
+ * upper-case digit, SITU_SPELL_UPPER a lower-case one. `[minimal]` is the
+ * first two, which `situ_digits_minimal` asks as one; this is for a
+ * schema that states them apart. A leading `-` or `+` is skipped first,
+ * as `situ_digits_minimal` skips the `-`.
+ */
+#define SITU_SPELL_NO_ZERO 1u
+#define SITU_SPELL_LOWER   2u
+#define SITU_SPELL_UPPER   4u
+
+static inline int situ_digits_spelled(const uint8_t *data, uint32_t len,
+        uint32_t radix, uint32_t rules)
+{
+	uint32_t i;
+
+	if (len > 0u && (data[0] == (uint8_t)'-' || data[0] == (uint8_t)'+')) {
+		data += 1;
+		len  -= 1u;
+	}
+	if (len == 0u) {
+		return 0;
+	}
+	if ((rules & SITU_SPELL_NO_ZERO) != 0u && len > 1u
+	                && data[0] == (uint8_t)'0'
+	                && situ_digit_of(data[1], radix)) {
+		return 0;
+	}
+	if (radix > 10u) {
+		for (i = 0u; i < len; i++) {
+			if ((rules & SITU_SPELL_LOWER) != 0u
+			                && data[i] >= (uint8_t)'A'
+			                && data[i] <= (uint8_t)'F') {
+				return 0;
+			}
+			if ((rules & SITU_SPELL_UPPER) != 0u
+			                && data[i] >= (uint8_t)'a'
+			                && data[i] <= (uint8_t)'f') {
+				return 0;
+			}
+		}
+	}
+	return 1;
+}
+
+/* `situ_parse_uint`, with a leading `+` admitted where the schema says
+ * `[plus_sign]` (26.1166). `+` alone and `+-` are still refused. */
+static inline int situ_parse_uint_plus(const uint8_t *data, uint32_t len,
+        uint32_t radix, uint64_t max, uint64_t *out)
+{
+	if (len > 1u && data[0] == (uint8_t)'+'
+	                && data[1] != (uint8_t)'+' && data[1] != (uint8_t)'-') {
+		return situ_parse_uint(data + 1, len - 1u, radix, max, out);
+	}
+	return situ_parse_uint(data, len, radix, max, out);
+}
+
+/* `situ_parse_int`, with the sign spellings the schema admits beyond
+ * situ's own (26.1166): SITU_SIGN_PLUS a leading `+`, SITU_SIGN_NEG_ZERO
+ * `-0` (and `-00` where leading zeros are allowed) as zero. */
+#define SITU_SIGN_PLUS     1u
+#define SITU_SIGN_NEG_ZERO 2u
+
+static inline int situ_parse_int_signs(const uint8_t *data, uint32_t len,
+        uint32_t radix, int64_t min, int64_t max, uint32_t signs,
+        int64_t *out)
+{
+	if ((signs & SITU_SIGN_PLUS) != 0u && len > 1u
+	                && data[0] == (uint8_t)'+'
+	                && data[1] != (uint8_t)'+' && data[1] != (uint8_t)'-') {
+		return situ_parse_int(data + 1, len - 1u, radix, min, max, out);
+	}
+	if ((signs & SITU_SIGN_NEG_ZERO) != 0u && len > 1u
+	                && data[0] == (uint8_t)'-') {
+		uint32_t i;
+		int      zero = 1;
+
+		for (i = 1u; i < len; i++) {
+			if (data[i] != (uint8_t)'0') {
+				zero = 0;
+			}
+		}
+		if (zero) {
+			*out = 0;
+			return 0;
+		}
+	}
+	return situ_parse_int(data, len, radix, min, max, out);
 }
 
 static inline int situ_ascii_valid(const uint8_t *data, uint32_t len)
@@ -2136,6 +2414,7 @@ static inline uint32_t situ_varint_marked_put(uint8_t *p, uint32_t avail,
 #define SITU_COMPACTSIZE_FORM 0xFDu, 0xFDu, 3u, 0x842u, 0, 0xFFu
 #define SITU_LENENC_FORM      0xFBu, 0xFCu, 3u, 0x832u, 0, 0xFFu
 #define SITU_CBOR_FORM        24u, 24u, 4u, 0x8421u, 1, 0x1Fu
+#define SITU_WEBSOCKET_FORM   126u, 126u, 2u, 0x82u, 1, 0x7Fu
 
 static inline uint32_t situ_varint_der_get(const uint8_t *p, uint32_t avail,
         uint32_t max_bytes, uint64_t *out)
@@ -2206,6 +2485,26 @@ static inline uint32_t situ_varint_cbor_put(uint8_t *p, uint32_t avail,
         uint64_t value)
 {
 	return situ_varint_marked_put(p, avail, value, SITU_CBOR_FORM);
+}
+
+/* A WebSocket frame's payload length (RFC 6455, 5.2): the low seven bits of
+ * a byte whose top one is the mask flag. */
+static inline uint32_t situ_varint_websocket_get(const uint8_t *p,
+        uint32_t avail, uint32_t max_bytes, uint64_t *out)
+{
+	return situ_varint_marked_get(p, avail, max_bytes, SITU_WEBSOCKET_FORM,
+	                              out);
+}
+
+static inline uint32_t situ_varint_websocket_len(uint64_t value)
+{
+	return situ_varint_marked_len(value, 126u, 2u, 0x82u);
+}
+
+static inline uint32_t situ_varint_websocket_put(uint8_t *p, uint32_t avail,
+        uint64_t value)
+{
+	return situ_varint_marked_put(p, avail, value, SITU_WEBSOCKET_FORM);
 }
 
 /* An integer in the low `prefix` bits of a byte, where all of them set says

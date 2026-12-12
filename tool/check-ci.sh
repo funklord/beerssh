@@ -49,11 +49,16 @@ docker)
 	fi
 	;;
 hull)
-	# hull off the PATH, or a checkout of it beside this one, built: it is
-	# not vendored, so this names where it usually is and HULL overrides.
-	HULL=${HULL:-$(command -v hull || echo "$HOME/src/hull/build/hull")}
+	# The installed hull, the hull package's: not a build tree beside this
+	# one, which may be weeks stale and say nothing of it (the holder,
+	# 2026-12-12). HULL names another, for whoever is developing hull.
+	HULL=${HULL:-$(command -v hull || true)}
+	if [ -z "$HULL" ]; then
+		echo "check-ci: hull is not installed; install the hull package, or use docker." >&2
+		exit 1
+	fi
 	if [ ! -x "$HULL" ]; then
-		echo "check-ci: no hull at $HULL; set HULL to one, or use docker." >&2
+		echo "check-ci: HULL=$HULL is not a program." >&2
 		exit 1
 	fi
 	;;

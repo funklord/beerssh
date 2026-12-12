@@ -1111,22 +1111,34 @@ $(BUILD_DIR)/session.flags: FORCE
 
 # The session protocol's bytes are defined by src/session/frame.situ, and what
 # situ generates from it is committed, so building needs no situ. This says
-# whether the two still agree, against situ's committed HEAD: a working tree
-# may be mid-edit, and the check would then describe nothing anybody has. Each
-# run overwrites what the last one left, so it deletes nothing.
-SITU_DIR ?= ../situ
+# whether the two still agree, against the installed situc (the situ package):
+# not a checkout beside this one, which may be mid-edit or weeks old. SITUC
+# names another for a developer; without one the check is skipped, saying so.
+# The committed code came from situ 1.01, so an older situc is refused by name
+# rather than read as a mismatch. Each run overwrites what the last one left,
+# so it deletes nothing.
+SITUC ?= situc
+SITUC_MIN = 1.01
 SCHEMA_DIR = $(TEST_BUILD_DIR)/schema
 .PHONY: schema
 schema:
-	@test -x "$(SITU_DIR)/bin/situc" || { echo "schema: no situc at $(SITU_DIR)/bin"; exit 1; }
-	@mkdir -p "$(SCHEMA_DIR)/situ"
-	@git -C "$(SITU_DIR)" archive HEAD | tar -x -C "$(SCHEMA_DIR)/situ"
-	@python3 "$(SCHEMA_DIR)/situ/bin/situc" build --target c --out "$(SCHEMA_DIR)/out" src/session/frame.situ >/dev/null
-	@cmp "$(SCHEMA_DIR)/out/frame.c" src/session/generated/frame.c
-	@cmp "$(SCHEMA_DIR)/out/frame.h" src/session/generated/frame.h
-	@cmp "$(SCHEMA_DIR)/situ/runtime/c/situ.h" src/session/generated/situ.h
-	@cmp "$(SCHEMA_DIR)/situ/runtime/c/situ.c" src/session/generated/situ.c
-	@echo "schema: generated code matches situ $$(git -C "$(SITU_DIR)" rev-parse --short HEAD)"
+	@if ! command -v "$(SITUC)" >/dev/null; then \
+		echo "schema: SKIPPED -- no $(SITUC), so the committed code was NOT checked; install the situ package, or set SITUC"; \
+		exit 0; \
+	 fi; \
+	 have=$$("$(SITUC)" --version | awk 'NR==1 {print $$2}'); \
+	 if [ -z "$$have" ] || [ "$$(printf '%s\n%s\n' "$(SITUC_MIN)" "$$have" | sort -V | head -1)" != "$(SITUC_MIN)" ]; then \
+		echo "schema: $(SITUC) is situ '$$have'; the committed code needs $(SITUC_MIN) or later -- update the situ package" >&2; \
+		exit 1; \
+	 fi; \
+	 mkdir -p "$(SCHEMA_DIR)/out" && \
+	 "$(SITUC)" build --target c --out "$(SCHEMA_DIR)/out" src/session/frame.situ >/dev/null && \
+	 runtime="$$("$(SITUC)" --print-std-dir)/runtime/c" && \
+	 cmp "$$runtime/situ.h" src/session/generated/situ.h && \
+	 cmp "$$runtime/situ.c" src/session/generated/situ.c && \
+	 cmp "$(SCHEMA_DIR)/out/frame.c" src/session/generated/frame.c && \
+	 cmp "$(SCHEMA_DIR)/out/frame.h" src/session/generated/frame.h && \
+	 echo "schema: generated code matches $$("$(SITUC)" --version | head -1)"
 
 # The offscreen QPA plugin is what makes both of these runnable in CI at
 # all -- a GUI that only starts with a display is a GUI CI never exercises.
