@@ -1,4 +1,5 @@
 #include "ui/session_dialog.h"
+#include "ui/touch_metrics.h"
 #include "model/key_ring.h"
 #include "model/session_registry.h"
 #include "ui/key_page.h"
@@ -267,6 +268,7 @@ QWidget *bssh_session_dialog::build_session_page() {
 	 */
 	QHBoxLayout *host_row = new QHBoxLayout();
 	m_host = new QLineEdit(page);
+	bssh_plain_text_field(m_host);
 	m_host->setAccessibleName(QStringLiteral("Host name or IP address"));
 	host_row->addWidget(m_host, 1);
 
@@ -281,6 +283,7 @@ QWidget *bssh_session_dialog::build_session_page() {
 	destination->addRow(QStringLiteral("Host Name (or IP address)"), host_row);
 
 	m_user = new QLineEdit(page);
+	bssh_plain_text_field(m_user);
 	m_user->setAccessibleName(QStringLiteral("User name"));
 	destination->addRow(QStringLiteral("User name"), m_user);
 
@@ -298,6 +301,7 @@ QWidget *bssh_session_dialog::build_session_page() {
 	 */
 	QHBoxLayout *identity_row = new QHBoxLayout();
 	m_identity = new QLineEdit(page);
+	bssh_plain_text_field(m_identity);
 	m_identity->setPlaceholderText(QStringLiteral("default keys (~/.ssh/id_ed25519 and friends)"));
 	m_identity->setAccessibleName(QStringLiteral("Private key file"));
 	m_identity->setAccessibleDescription(
@@ -352,6 +356,7 @@ QWidget *bssh_session_dialog::build_session_page() {
 	 * spelled, since that is the string the user already has.
 	 */
 	m_jump = new QLineEdit(page);
+	bssh_plain_text_field(m_jump);
 	m_jump->setPlaceholderText(QStringLiteral("direct (or user@bastion[:port])"));
 	m_jump->setAccessibleName(QStringLiteral("Connect via jump host"));
 	m_jump->setAccessibleDescription(

@@ -52,6 +52,7 @@ bssh_key_row_editor::bssh_key_row_editor(const QString &spec, QWidget *parent)
 
 	QFormLayout *form = new QFormLayout;
 	m_spec = new QLineEdit(spec, this);
+	bssh_plain_text_field(m_spec);
 	m_spec->setPlaceholderText(QStringLiteral("esc tab ctrl alt left down up right"));
 	form->addRow(QStringLiteral("Row"), m_spec);
 	column->addLayout(form);

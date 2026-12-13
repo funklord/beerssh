@@ -817,12 +817,14 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	bssh_fit_items(m_player);
 	if (on_this_page(SECTION_TERMINAL, m_player)) form->addRow(QStringLiteral("Media player"), m_player);
 	m_player_command = new QLineEdit(this);
+	bssh_plain_text_field(m_player_command);
 	m_player_command->setObjectName(QStringLiteral("player_command"));
 	m_player_command->setPlaceholderText(QStringLiteral("mpv --fs %U"));
 	if (on_this_page(SECTION_TERMINAL, m_player_command)) form->addRow(QStringLiteral("Custom command"), m_player_command);
 	m_player_in_terminal = new QCheckBox(QStringLiteral("Run the custom command in a terminal"), this);
 	if (on_this_page(SECTION_TERMINAL, m_player_in_terminal)) form->addRow(m_player_in_terminal);
 	m_player_terminal = new QLineEdit(this);
+	bssh_plain_text_field(m_player_terminal);
 	m_player_terminal->setObjectName(QStringLiteral("player_terminal"));
 	m_player_terminal->setPlaceholderText(QStringLiteral("The first installed, x-terminal-emulator -e first"));
 	if (on_this_page(SECTION_TERMINAL, m_player_terminal)) form->addRow(QStringLiteral("Terminal for a player"), m_player_terminal);

@@ -118,6 +118,15 @@ void bssh_fit_menu_to_input(QMenu *menu);
 void bssh_fit_dialog_to_input(QDialog *dialog);
 
 /*
+ * A field for a host, a user, a path or a command: no capital put first
+ * and no word guessed by the phone's keyboard. Gboard capitalised a user
+ * typed into the host editor (API 36 emulator, 2026-12-13), and "Root" is
+ * not "root". A password field has these from Qt already.
+ */
+class QLineEdit;
+void bssh_plain_text_field(QLineEdit *field);
+
+/*
  * The narrowest window a chosen split keyboard is drawn in (project.md sec
  * 6.2, *The split keyboard*): two halves at their 120dp floor and a terminal
  * as wide as both. Narrower, the halves left the terminal about seven

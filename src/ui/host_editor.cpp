@@ -100,10 +100,12 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 
 	m_host = new QLineEdit(this);
+	bssh_plain_text_field(m_host);
 	m_host->setPlaceholderText(QStringLiteral("example.com or 10.0.0.42"));
 	m_host->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 
 	m_user = new QLineEdit(this);
+	bssh_plain_text_field(m_user);
 	m_user->setPlaceholderText(QStringLiteral("root"));
 	m_user->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 
@@ -147,6 +149,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	 * string here.
 	 */
 	m_jump = new QLineEdit(this);
+	bssh_plain_text_field(m_jump);
 	m_jump->setPlaceholderText(QStringLiteral("direct"));
 	m_jump->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 

@@ -6484,6 +6484,90 @@ void layout_test::the_file_panels_field_gets_the_forms_keyboard() {
 	QVERIFY(!form->isVisible());
 }
 
+/*
+ * With BeerSSH's keyboard chosen, a form switched to the system keyboard
+ * keeps it (sec 6.2). Its opening resizes the window, which runs the
+ * keyboard choice again, and that put it away within a second: the form
+ * had no keyboard at all (API 36 emulator, 2026-12-13). Counted by the
+ * window, there being no system keyboard offscreen.
+ */
+void layout_test::a_form_switched_to_the_system_keyboard_keeps_it() {
+	const forced_touch_t touch(1);
+	forced_screen_t held(QSize(360, 740));
+	bssh_app_settings settings;
+	const bssh_app_settings::keyboard_t before = settings.keyboard();
+	settings.set_keyboard(bssh_app_settings::KEYBOARD_BUILT_IN);
+	struct restore_t {
+		bssh_app_settings::keyboard_t was;
+		~restore_t() { bssh_app_settings().set_keyboard(was); }
+	} restore{before};
+
+	bssh_main_window window;
+	window.resize(360, 700);
+	window.show();
+	window.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&window));
+	sk_keyboard *ours = window.findChild<sk_keyboard *>(QStringLiteral("form-keyboard"));
+	QVERIFY(ours);
+
+	QStackedWidget *pages = window.findChild<QStackedWidget *>();
+	bssh_host_editor *editor = window.findChild<bssh_host_editor *>();
+	QVERIFY(pages && editor);
+	QWidget *page = editor;
+	while (page && page->parentWidget() != pages) page = page->parentWidget();
+	QVERIFY(page);
+	pages->setCurrentWidget(page);
+	QCoreApplication::processEvents();
+	QLineEdit *field = nullptr;
+	for (QLineEdit *each : editor->findChildren<QLineEdit *>())
+		if (!field && each->isVisible() && !each->isReadOnly()) field = each;
+	QVERIFY(field);
+	field->setFocus();
+	QTRY_VERIFY(ours->isVisible());
+
+	/* Ours puts the system one away, as it should. */
+	const int at_start = window.property("bssh_system_keyboard_hides").toInt();
+	window.apply_device_settings();
+	QVERIFY(window.property("bssh_system_keyboard_hides").toInt() > at_start);
+
+	/* Switched to the system keyboard: it stays, through what its opening sets off. */
+	emit ours->system_keyboard_requested();
+	QTRY_VERIFY(!ours->isVisible());
+	QVERIFY(qApp->autoSipEnabled());
+	const int switched = window.property("bssh_system_keyboard_hides").toInt();
+	window.apply_device_settings();
+	window.resize(360, 400);
+	QCoreApplication::processEvents();
+	QCOMPARE(window.property("bssh_system_keyboard_hides").toInt(), switched);
+	QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(field));
+}
+
+/*
+ * A host, a user and a jump host typed on a phone's keyboard keep their
+ * case: Gboard capitalised the first letter (API 36 emulator,
+ * 2026-12-13), and "Root" is a different user from "root".
+ */
+void layout_test::a_hosts_fields_take_no_capitals() {
+	const forced_touch_t touch(1);
+	forced_screen_t held(QSize(360, 740));
+	bssh_main_window window;
+	window.resize(360, 700);
+	window.show();
+	bssh_host_editor *editor = window.findChild<bssh_host_editor *>();
+	QVERIFY(editor);
+	int checked = 0;
+	for (QLineEdit *field : editor->findChildren<QLineEdit *>()) {
+		const QString hint = field->placeholderText();
+		if (hint != QStringLiteral("root") && hint != QStringLiteral("direct") && !hint.startsWith(QStringLiteral("example.com")))
+			continue;
+		const Qt::InputMethodHints hints = field->inputMethodHints();
+		QVERIFY2(hints.testFlag(Qt::ImhNoAutoUppercase), qPrintable(hint));
+		QVERIFY2(hints.testFlag(Qt::ImhNoPredictiveText), qPrintable(hint));
+		++checked;
+	}
+	QCOMPARE(checked, 3);
+}
+
 void layout_test::a_form_switches_to_softkeys_and_back() {
 	const forced_touch_t touch(1);
 	forced_screen_t held(QSize(360, 740));

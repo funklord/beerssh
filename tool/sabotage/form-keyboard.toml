@@ -131,3 +131,20 @@ file = "src/ui/password_prompt.cpp"
 find = "\tconst bool beside = need <= wide;\n"
 replace = "\tconst bool beside = true;\n"
 expect = "the_password_prompt_types_with_softkeys"
+
+# The system keyboard put away even while a form switched to it holds the
+# focus: on Android it came up and went within a second, no keyboard at all.
+[[sabotage]]
+name = "system keyboard hidden from a form that chose it"
+file = "src/ui/main_window.cpp"
+find = "\tif (built_in && !form_typing) {"
+replace = "\tif (built_in) {"
+expect = "a_form_switched_to_the_system_keyboard_keeps_it"
+
+# The phone's keyboard capitalising and guessing in a host's fields.
+[[sabotage]]
+name = "technical fields take capitals"
+file = "src/ui/touch_metrics.cpp"
+find = "\tfield->setInputMethodHints(field->inputMethodHints() | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);\n"
+replace = ""
+expect = "a_hosts_fields_take_no_capitals"

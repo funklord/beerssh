@@ -308,6 +308,8 @@ private slots:
 	void the_forms_start_on_the_chosen_keyboard();
 	void the_file_panels_field_gets_the_forms_keyboard();
 	void a_form_switches_to_softkeys_and_back();
+	void a_form_switched_to_the_system_keyboard_keeps_it();
+	void a_hosts_fields_take_no_capitals();
 
 	/*
 	 * The password prompt is a window of its own, so it carries its own

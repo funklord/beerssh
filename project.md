@@ -2196,9 +2196,8 @@ still be arriving -- and offsets alone cannot tell the two apart. The host ends
 the old link for a new epoch and ignores the one it replaced. `test/stream_test.cpp` runs two ends over a link that
 loses 20%, repeats 5% and reorders by up to 60 ms, twelve seeds, and every byte
 arrives once and in order; the fuzz harness feeds it the same bytes as
-datagrams. **Not yet:** anything carrying it -- opening a device session from the
-client and from beersshd's side are the next steps, and the client's choice
-between this and SSH.
+datagrams. Carried since the same day: beersshd's side and the client's
+`fuzznet_link.c` below.
 
 **fuzznet vendored, 2026-11-18, on the holder's word ("yes, wire fuzznet in as a
 submodule").** `fuzznet/` is a submodule, HTTPS and shallow -- its history is
@@ -3620,11 +3619,18 @@ up, a strip of modifiers has nothing to modify.
   by type, which the second keyboard broke in nine places; the terminal's
   is named `terminal-keyboard` now and they ask for it by name. Held by
   `a_form_switches_to_softkeys_and_back` and
-  `tool/sabotage/form-keyboard.toml`. **Not yet seen on the device**, and
-  that is the part a desktop test cannot stand in for: whether Qt's
-  Android input context brings the panel back on a focus change by
-  itself (`QAndroidInputContext::reset` restarts input), and where the
-  button lands with the status bar hidden.
+  `tool/sabotage/form-keyboard.toml`. **Seen on the API 36 emulator,
+  2026-12-13**, with BeerSSH's keyboard the setting: Add host opened with
+  the forms' keyboard under it and typed into the field; its key back to
+  Android's keyboard then left **no keyboard at all**. Gboard came up and
+  BeerSSH put it away within a second (`ImeTracker`: a hide from the
+  client, `HIDE_SOFT_INPUT_BY_INSETS_API`): its opening resizes the
+  window, the keyboard choice runs again, and with BeerSSH's keyboard
+  chosen it hides the system one. It now leaves it up while a form that
+  was switched to it has a field focused, and Gboard stayed and typed,
+  BeerSSH's switch above it at the bottom left
+  (`a_form_switched_to_the_system_keyboard_keeps_it`). Not yet on a
+  phone: where the button lands with the status bar hidden.
 
 - **An editor for the built-in keyboard's keys — [DEFERRED by the holder,
   2026-10-08]:** "do that after the default is perfected". The key row has

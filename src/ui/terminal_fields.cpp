@@ -1,4 +1,5 @@
 #include "ui/terminal_fields.h"
+#include "ui/touch_metrics.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -51,6 +52,7 @@ bssh_terminal_fields::bssh_terminal_fields(QWidget *parent) : QWidget(parent) {
 	m_form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
 
 	m_term = new QLineEdit(this);
+	bssh_plain_text_field(m_term);
 	m_term->setObjectName(QStringLiteral("fields-term"));
 	m_term->setPlaceholderText(bssh_preset_t().term);
 
@@ -132,6 +134,7 @@ bssh_terminal_fields::bssh_terminal_fields(QWidget *parent) : QWidget(parent) {
 	                        "machines you do not control."));
 
 	m_on_connect = new QLineEdit(this);
+	bssh_plain_text_field(m_on_connect);
 	m_on_connect->setObjectName(QStringLiteral("fields-on-connect"));
 	m_on_connect->setPlaceholderText(QStringLiteral("tmux attach || tmux new"));
 

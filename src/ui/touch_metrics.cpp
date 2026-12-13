@@ -254,3 +254,8 @@ sk_catalog::style_t bssh_keyboard_style_for(sk_catalog::style_t wanted, int widt
 		wanted = sk_catalog::STYLE_COMPACT;
 	return sk_keyboard_style_for(wanted, width_dp, height_dp);
 }
+
+void bssh_plain_text_field(QLineEdit *field) {
+	if (!field) return;
+	field->setInputMethodHints(field->inputMethodHints() | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);
+}

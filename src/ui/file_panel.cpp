@@ -111,6 +111,7 @@ bssh_file_panel::bssh_file_panel(bssh_session *session, QWidget *parent)
 	m_up->setAccessibleName(tr("Up a directory"));
 	row->addWidget(m_up);
 	m_location = new QLineEdit(this);
+	bssh_plain_text_field(m_location);
 	m_location->setAccessibleName(tr("Remote directory"));
 	m_location->setPlaceholderText(tr("Directory on the host"));
 	row->addWidget(m_location, 1);
