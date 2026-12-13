@@ -6540,6 +6540,27 @@ void layout_test::a_form_switched_to_the_system_keyboard_keeps_it() {
 	QCoreApplication::processEvents();
 	QCOMPARE(window.property("bssh_system_keyboard_hides").toInt(), switched);
 	QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(field));
+
+	/*
+	 * And the password prompt, switched to the system keyboard while the
+	 * forms are on ours: the window learns its choice only when it closes,
+	 * so meanwhile the prompt's own word goes.
+	 */
+	emit window.findChild<sk_keyboard_switch *>()->switch_requested();
+	QTRY_VERIFY(ours->isVisible());
+	bssh_password_prompt prompt(QStringLiteral("someone@example.com"), false, &window);
+	prompt.use_softkeys(true);
+	prompt.show();
+	prompt.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&prompt));
+	prompt.use_softkeys(false);
+	QLineEdit *secret = prompt.findChild<QLineEdit *>();
+	QVERIFY(secret);
+	secret->setFocus();
+	QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(secret));
+	const int prompting = window.property("bssh_system_keyboard_hides").toInt();
+	window.apply_device_settings();
+	QCOMPARE(window.property("bssh_system_keyboard_hides").toInt(), prompting);
 }
 
 /*

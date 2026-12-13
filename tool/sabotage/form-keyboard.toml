@@ -148,3 +148,12 @@ file = "src/ui/touch_metrics.cpp"
 find = "\tfield->setInputMethodHints(field->inputMethodHints() | Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText);\n"
 replace = ""
 expect = "a_hosts_fields_take_no_capitals"
+
+# The password prompt, switched to the system keyboard while the forms are
+# on ours: the window hid it, the prompt's choice not yet known to it.
+[[sabotage]]
+name = "system keyboard hidden from the prompt that chose it"
+file = "src/ui/main_window.cpp"
+find = "\t                         && (!m_forms_use_softkeys || focus->window() != window());"
+replace = "\t                         && !m_forms_use_softkeys;"
+expect = "a_form_switched_to_the_system_keyboard_keeps_it"

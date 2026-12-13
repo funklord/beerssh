@@ -2574,11 +2574,15 @@ void bssh_main_window::apply_keyboard_choice() {
 	 * to the system keyboard: its opening resizes the window, this runs
 	 * again, and it was put away within a second of coming up -- a form
 	 * with no keyboard at all, seen on the API 36 emulator, 2026-12-13.
-	 * The property counts the hides, for a test with no keyboard to see.
+	 * Nor while the focus is in another window, the password prompt,
+	 * which keeps the system keyboard down or up for itself and tells
+	 * this one its choice only when it closes. The property counts the
+	 * hides, for a test with no keyboard to see.
 	 */
 	QWidget *focus = QApplication::focusWidget();
-	const bool form_typing = !m_forms_use_softkeys && focus && !qobject_cast<bssh_terminal_view *>(focus)
-	                         && focus->inputMethodQuery(Qt::ImEnabled).toBool();
+	const bool form_typing = focus && !qobject_cast<bssh_terminal_view *>(focus)
+	                         && focus->inputMethodQuery(Qt::ImEnabled).toBool()
+	                         && (!m_forms_use_softkeys || focus->window() != window());
 	if (built_in && !form_typing) {
 		QGuiApplication::inputMethod()->hide();
 		setProperty("bssh_system_keyboard_hides", property("bssh_system_keyboard_hides").toInt() + 1);

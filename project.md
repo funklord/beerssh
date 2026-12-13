@@ -3629,8 +3629,13 @@ up, a strip of modifiers has nothing to modify.
   chosen it hides the system one. It now leaves it up while a form that
   was switched to it has a field focused, and Gboard stayed and typed,
   BeerSSH's switch above it at the bottom left
-  (`a_form_switched_to_the_system_keyboard_keeps_it`). Not yet on a
-  phone: where the button lands with the status bar hidden.
+  (`a_form_switched_to_the_system_keyboard_keeps_it`). The password
+  prompt has its own switch and tells the window only when it closes, so
+  while it has the focus its choice is left to it. A host's, a user's and
+  a path's fields ask for no capital and no guesses (`bssh_plain_text_field`):
+  Gboard had typed "Vibes", and on the emulator it then opened on lower
+  case and typed "vib". Not yet on a phone: where the button lands with
+  the status bar hidden.
 
 - **An editor for the built-in keyboard's keys — [DEFERRED by the holder,
   2026-10-08]:** "do that after the default is perfected". The key row has
