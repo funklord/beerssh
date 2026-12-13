@@ -11,9 +11,11 @@
 #include <QPointer>
 #include <QWidget>
 
+#include "model/size_hold.h"
 #include "ui/input_mode.h"
 
 #include <functional>
+#include <memory>
 
 class QMimeData;
 class QScrollArea;
@@ -328,7 +330,7 @@ private:
 	bssh_terminal_view *add_pane_view(bssh_session *session, QSplitter *parent,
 	                                  QWidget *replacing = nullptr);
 	bool swap_one_pane(const QList<bssh_session *> &panes);
-	void hold_sizes(const QList<bssh_session *> &panes);
+	void hold_sizes();
 	void release_sizes();
 	bool tabs_as_built(int except) const;
 	QString visible_shape(const QList<bssh_session *> &panes) const;
@@ -427,8 +429,8 @@ private:
 	/* What the last rebuild built, as structure alone: refresh() swaps
 	 * one pane only while the tree still has this shape. */
 	QString m_built_shape;
-	/* Sessions whose remote is not told sizes until the panes settle. */
-	QList<QPointer<bssh_session>> m_size_held;
+	/* The share of bssh_size_hold kept until the panes settle. */
+	std::unique_ptr<bssh_size_hold_t> m_settle_hold;
 	QTimer *m_settle = nullptr;
 	Qt::Edge m_built_edge = Qt::TopEdge;
 	bool m_built_column = false;

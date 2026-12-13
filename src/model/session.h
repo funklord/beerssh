@@ -651,6 +651,7 @@ private:
 	bool m_away_history_kept = false;
 	bssh_scrollback m_away_history;
 	void keep_history_while_away();
+	void take_carried_size(int cols, int rows);
 	bool m_keep_every_update = false;
 	void send_output_mode();
 
@@ -691,6 +692,8 @@ private:
 	int m_sent_cols = 0;
 	int m_sent_rows = 0;
 	int m_size_holds = 0;
+	/* Holding for bssh_size_hold, one of m_size_holds. */
+	bool m_process_held = false;
 	void send_size();
 
 	/* Out through the transport, counted. */

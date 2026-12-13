@@ -1,4 +1,7 @@
 #include "model/session.h"
+#include "model/size_hold.h"
+
+#include <QLoggingCategory>
 
 #include "model/key_install.h"
 #include "model/key_ring.h"
@@ -117,6 +120,23 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	connect(m_emulator, &bssh_emulator::title_changed, this, [this](const QString &title) {
 		m_remote_title = title;
 		emit title_changed();
+	});
+
+	/*
+	 * The process-wide hold a large operation takes (bssh_size_hold): this
+	 * terminal keeps its size while it is held, and every terminal takes
+	 * its settled size together when it is let go. Made while it is held,
+	 * a session starts held.
+	 */
+	bssh_size_hold *process_hold = bssh_size_hold::instance();
+	if (process_hold->held()) {
+		m_process_held = true;
+		hold_size(true);
+	}
+	connect(process_hold, &bssh_size_hold::held_changed, this, [this](bool held) {
+		if (held == m_process_held) return;
+		m_process_held = held;
+		hold_size(held);
 	});
 }
 
@@ -1230,6 +1250,18 @@ void bssh_session::resize(int cols, int rows) {
 	send_size();
 }
 
+/*
+ * The size a terminal arrives with from another process, which its
+ * carried screen is: put on the screen at once, held or not, since this
+ * is the screen being restored rather than a size passing through. A
+ * start-up holds every size (bssh_size_hold), and an import that waited
+ * found the screen 80x24 and refused a state of another size.
+ */
+void bssh_session::take_carried_size(int cols, int rows) {
+	resize(cols, rows);
+	m_emulator->resize(cols, rows);
+}
+
 void bssh_session::keep_history_while_away() {
 	if (m_away_history_kept || m_resume_flowing || !m_resume_client || !m_resume_client->next) return;
 	m_away_history = m_emulator->scrollback();
@@ -1264,11 +1296,18 @@ void bssh_session::hold_size(bool held) {
 	send_size();
 }
 
+/*
+ * Each size a remote is told, with QT_LOGGING_RULES=bssh.size=true: how
+ * one sees whether an operation told a terminal one size or several.
+ */
+Q_LOGGING_CATEGORY(bssh_size_log, "bssh.size", QtWarningMsg)
+
 void bssh_session::send_size() {
 	if (m_size_holds || !m_transport) return;
 	if (m_cols == m_sent_cols && m_rows == m_sent_rows) return;
 	m_sent_cols = m_cols;
 	m_sent_rows = m_rows;
+	qCDebug(bssh_size_log, "%s told %dx%d", qPrintable(m_profile.name), m_cols, m_rows);
 	if (m_resume == RESUME_ACTIVE) {
 		uint8_t frame[16];
 		m_transport->send(QByteArray(reinterpret_cast<const char *>(frame),
@@ -1615,7 +1654,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 		bssh_session *session = new bssh_session(profile, parent);
 		session->set_settings(carried_settings);
 		session->set_font_zoom(font_zoom);
-		session->resize(cols, rows);
+		session->take_carried_size(cols, rows);
 		if (!session->m_emulator->import_state(terminal)) {
 			if (why) *why = QStringLiteral("the terminal's state does not fit this BeerSSH");
 			delete session;
@@ -1660,7 +1699,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	bssh_session *session = new bssh_session(profile, parent);
 	session->set_settings(carried_settings);
 	session->set_font_zoom(font_zoom);
-	session->resize(cols, rows);
+	session->take_carried_size(cols, rows);
 	if (!session->m_emulator->import_state(terminal)) {
 		if (why) *why = QStringLiteral("the terminal's state does not fit this BeerSSH");
 		delete session;

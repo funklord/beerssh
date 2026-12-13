@@ -1,0 +1,31 @@
+# The process-wide terminal size hold (project.md sec 8, "one hold for
+# the whole process"): taken for a large operation's length, every
+# terminal taking its settled size together, once, at the end.
+
+[[sabotage]]
+name = "a session does not follow the hold"
+file = "src/model/session.cpp"
+find = "\t\tm_process_held = held;\n\t\thold_size(held);\n"
+replace = "\t\tm_process_held = held;\n"
+expect = "a_size_hold_is_counted_and_settles"
+
+[[sabotage]]
+name = "a session made while held starts free"
+file = "src/model/session.cpp"
+find = "\tif (process_hold->held()) {\n\t\tm_process_held = true;\n\t\thold_size(true);\n\t}\n"
+replace = ""
+expect = "a_size_hold_is_counted_and_settles"
+
+[[sabotage]]
+name = "the hold is let go without a settle"
+file = "src/model/size_hold.cpp"
+find = "\tm_settle.start();\n}"
+replace = "\tsettle();\n}"
+expect = "a_size_hold_is_counted_and_settles"
+
+[[sabotage]]
+name = "a nested holder lets the hold go"
+file = "src/model/size_hold.cpp"
+find = "\tif (--m_holders) return;"
+replace = "\tm_holders = 0;"
+expect = "a_size_hold_is_counted_and_settles"

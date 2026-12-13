@@ -14,6 +14,7 @@ class layout_test : public QObject {
 	Q_OBJECT
 
 private slots:
+	void init();
 	void size_classes_follow_the_window_not_the_platform();
 	void a_custom_palette_keeps_only_the_colours_chosen();
 	void a_measured_default_has_a_way_back();
@@ -366,6 +367,8 @@ private slots:
 	void switching_tabs_in_one_pane_leaves_the_others_alone();
 	void a_tab_dropped_on_its_own_pane_stays();
 	void splitting_a_pane_keeps_what_its_terminals_show();
+	void a_large_operation_tells_each_terminal_one_size();
+	void a_size_hold_is_counted_and_settles();
 	void a_bar_a_tab_was_torn_from_is_left_drawn_as_it_is();
 	void a_terminal_moved_to_a_pane_is_told_the_pane_size();
 	void a_tab_torn_out_at_the_screen_edge_opens_on_the_screen();

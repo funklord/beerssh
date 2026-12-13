@@ -42,13 +42,16 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 
+#include <functional>
 #include <memory>
 #include <QContextMenuEvent>
 #include <QtTest>
 
 #include <QAccessible>
 #include <QAbstractSlider>
+#include <QThread>
 #include <QTimer>
+#include "model/size_hold.h"
 #include "model/conn_manager.h"
 #include "model/command_line.h"
 #include "model/profile.h"
@@ -17614,6 +17617,14 @@ void layout_test::a_tab_dropped_on_its_own_pane_stays() {
 	}
 }
 
+/*
+ * Each test from a settled size hold: one an earlier test's operation left
+ * settling would hold the sessions this one makes (bssh_size_hold).
+ */
+void layout_test::init() {
+	QTRY_VERIFY_WITH_TIMEOUT(!bssh_size_hold::instance()->held(), 5000);
+}
+
 void layout_test::splitting_a_pane_keeps_what_its_terminals_show() {
 	/*
 	 * Seen driving the desktop build with a real pointer on 2026-10-31: a
@@ -17688,6 +17699,143 @@ void layout_test::splitting_a_pane_keeps_what_its_terminals_show() {
 			         qPrintable(QStringLiteral("%1 lost its lines in the split").arg(name)));
 		}
 	}
+}
+
+void layout_test::a_large_operation_tells_each_terminal_one_size() {
+	/*
+	 * The holder, 2026-12-13: tiling, a workspace shown and the like each
+	 * take every pane down and build it again, and the terminals were
+	 * resized several times on the way, each a redraw for its program. A
+	 * process-wide hold (bssh_size_hold) is taken for each such operation,
+	 * and when it is let go every terminal takes the size it settled at,
+	 * once: here, at most one size told per terminal per operation, and
+	 * that one the size its pane shows.
+	 *
+	 * A guard, not the proof: offscreen, the build before the hold told
+	 * one size here too. Under Xvfb it told every terminal two on Maximise
+	 * Pane, and with the hold one (project.md sec 8.2, the size hold).
+	 */
+	const forced_touch_t desktop(0);
+	const bssh_factory_reset_t factory_reset;
+	QHash<QString, bssh_fake_ssh_session *> fakes;
+	QString naming;
+	bssh_ssh_session::set_factory([&fakes, &naming](QObject *parent) -> bssh_ssh_session * {
+		auto *fake = new bssh_fake_ssh_session(parent);
+		fakes.insert(naming, fake);
+		return fake;
+	});
+	bssh_session_registry *shared = bssh_session_registry::shared();
+	while (shared->count() > 0) shared->close(shared->at(0));
+	const registry_left_as_found_t tidy(shared);
+
+	bssh_main_window window;
+	window.resize(1200, 700);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+	QList<bssh_session *> sessions;
+	for (const QString &name : { QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d") }) {
+		naming = name;
+		bssh_session *session = window.registry()->create(named(name));
+		session->connect_to_host();
+		window.adopt_session(session);
+		QCoreApplication::processEvents();
+		/* a | (b over c over d), uneven, as tile_all_gives_every_pane_the_same_size. */
+		if (!sessions.isEmpty())
+			window.drop_session_on(session, window.layout_manager()->front_of(sessions.last()),
+			                       sessions.size() == 1 ? bssh_layout_manager::EDGE_RIGHT
+			                                            : bssh_layout_manager::EDGE_BOTTOM);
+		QCoreApplication::processEvents();
+		sessions.append(session);
+	}
+	QTRY_COMPARE(window.layout_manager()->intent().size(), 4);
+	QTest::qWait(300);
+
+	const auto once_each = [&](const char *what, const std::function<void()> &operation) -> bool {
+		QHash<QString, int> told_before;
+		for (auto it = fakes.cbegin(); it != fakes.cend(); ++it)
+			told_before.insert(it.key(), int(it.value()->sizes_told().size()));
+		operation();
+		if (!QTest::qWaitFor([] { return !bssh_size_hold::instance()->held(); }, 5000)) {
+			qWarning("%s: the size hold was never let go", what);
+			return false;
+		}
+		QTest::qWait(200);
+		for (auto it = fakes.cbegin(); it != fakes.cend(); ++it) {
+			const QList<QSize> told = it.value()->sizes_told().mid(told_before.value(it.key()));
+			QString seen;
+			for (const QSize &size : told) seen += QStringLiteral(" %1x%2").arg(size.width()).arg(size.height());
+			if (told.size() > 1) {
+				qWarning("%s: %s was told%s", what, qPrintable(it.key()), qPrintable(seen));
+				return false;
+			}
+		}
+		for (bssh_session *session : sessions) {
+			bssh_terminal_view *view = window.panes()->view_for(session);
+			if (!view || !view->isVisible()) continue;
+			if (session->emulator()->screen().cols() != view->cols()
+			    || session->emulator()->screen().rows() != view->rows()) {
+				qWarning("%s: a screen is not the size of its pane", what);
+				return false;
+			}
+		}
+		return true;
+	};
+	const auto trigger = [&window](const char *name) {
+		QAction *action = window.findChild<QAction *>(QString::fromLatin1(name));
+		QVERIFY2(action && action->isEnabled(), name);
+		action->trigger();
+	};
+
+	QVERIFY(once_each("tiling", [&] { trigger("menu_tile_all"); }));
+	QVERIFY(once_each("maximising", [&] { trigger("menu_maximise_pane"); }));
+	QVERIFY(once_each("putting back", [&] { trigger("menu_maximise_pane"); }));
+	QVERIFY(once_each("a new workspace", [&] { window.move_to_new_workspace(sessions.at(2)); }));
+	QVERIFY(once_each("the first workspace", [&] { window.show_workspace(0); }));
+}
+
+void layout_test::a_size_hold_is_counted_and_settles() {
+	/* Nested and overlapping holders, a settle after the last, and a hold
+	 * that expired let go of nothing when its holder finally releases. */
+	bssh_size_hold *hold = bssh_size_hold::instance();
+	QTRY_VERIFY(!hold->held());
+	QList<bool> said;
+	const QMetaObject::Connection watch =
+	        connect(hold, &bssh_size_hold::held_changed, [&said](bool held) { said.append(held); });
+	{
+		bssh_size_hold_t outer;
+		{
+			bssh_size_hold_t inner;
+			bssh_size_hold_t copy = inner;
+			QVERIFY(hold->held());
+		}
+		QCOMPARE(hold->holders(), 1);
+	}
+	QCOMPARE(hold->holders(), 0);
+	QVERIFY2(hold->held(), "let go before the layout had a moment to settle");
+	QTRY_VERIFY(!hold->held());
+	QCOMPARE(said, QList<bool>({ true, false }));
+	disconnect(watch);
+
+	/* A session made while held starts held, and takes its size on release. */
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		return fake = new bssh_fake_ssh_session(parent);
+	});
+	bssh_session_registry *shared = bssh_session_registry::shared();
+	const registry_left_as_found_t tidy(shared);
+	auto held = std::make_unique<bssh_size_hold_t>();
+	bssh_session *session = shared->create(named(QStringLiteral("held")));
+	session->connect_to_host();
+	QVERIFY(fake);
+	const int before = int(fake->sizes_told().size());
+	session->resize(100, 30);
+	session->resize(90, 31);
+	QCOMPARE(int(fake->sizes_told().size()), before);
+	held.reset();
+	QTRY_COMPARE(int(fake->sizes_told().size()), before + 1);
+	QCOMPARE(fake->sizes_told().last(), QSize(90, 31));
 }
 
 void layout_test::a_bar_a_tab_was_torn_from_is_left_drawn_as_it_is() {

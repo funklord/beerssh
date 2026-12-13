@@ -9,6 +9,7 @@
 
 #include "platform/headless.h"
 #include "model/app_settings.h"
+#include "model/size_hold.h"
 #include "ui/interface_scale.h"
 #include "model/command_line.h"
 #include "term/term_features.h"
@@ -378,6 +379,13 @@ int main(int argc, char *argv[]) {
 		        bssh_term_features_t::from_spec(line.term_features, ignored));
 	}
 
+	/*
+	 * The windows put back and the terminals a new version takes over all
+	 * arrive before the event loop runs, and Qt lays them out once it does:
+	 * one hold over all of it, let go at the loop, so each terminal is told
+	 * the size it settles at once (bssh_size_hold).
+	 */
+	bssh_size_hold_t starting;
 	bssh_main_window window(line.self_test ? bssh_profile_t() : launch);
 	window.resize(900, 600);
 
@@ -643,5 +651,6 @@ int main(int argc, char *argv[]) {
 		if (state != Qt::ApplicationActive) registry->save_kept_scrollback();
 	});
 
+	starting.release();
 	return app.exec();
 }

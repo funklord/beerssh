@@ -177,6 +177,7 @@ SOURCES += \
     ../src/model/settings_resolver.cpp \
     ../src/model/window_title.cpp \
     ../src/model/session.cpp \
+    ../src/model/size_hold.cpp \
     ../src/model/handoff_wire.cpp \
     ../src/model/arrangement.cpp \
     ../src/model/program_watch.cpp \
@@ -333,6 +334,7 @@ HEADERS += \
     ../src/model/settings_resolver.h \
     ../src/model/window_title.h \
     ../src/model/session.h \
+    ../src/model/size_hold.h \
     ../src/model/handoff_wire.h \
     ../src/model/arrangement.h \
     ../src/model/program_watch.h \

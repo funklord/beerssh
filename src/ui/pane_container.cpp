@@ -1,6 +1,8 @@
 #include "ui/touch_metrics.h"
 #include "ui/pane_container.h"
 
+#include "model/size_hold.h"
+
 #include <QApplication>
 #include <QMetaType>
 #include <QMimeData>
@@ -744,14 +746,14 @@ bssh_pane_container::~bssh_pane_container() {
  * The panes' sessions tell their remotes nothing until the layout has
  * been quiet a moment: Qt lays a new nested split out in steps, the first
  * of which gives a pane its minimum, and a shell told that redraws its
- * prompt for it and erases what was above (bssh_session::hold_size).
+ * prompt for it and erases what was above (bssh_session::hold_size). A
+ * share of the process-wide hold (bssh_size_hold) rather than one of this
+ * container's own, so a rebuild inside a larger operation -- tiling, a
+ * workspace shown, a new version taking over -- ends with the rest, and
+ * every terminal in every window takes its size together.
  */
-void bssh_pane_container::hold_sizes(const QList<bssh_session *> &panes) {
-	for (bssh_session *session : panes) {
-		if (!session || m_size_held.contains(session)) continue;
-		session->hold_size(true);
-		m_size_held.append(session);
-	}
+void bssh_pane_container::hold_sizes() {
+	if (!m_settle_hold) m_settle_hold = std::make_unique<bssh_size_hold_t>();
 	if (!m_settle) {
 		m_settle = new QTimer(this);
 		m_settle->setSingleShot(true);
@@ -762,10 +764,7 @@ void bssh_pane_container::hold_sizes(const QList<bssh_session *> &panes) {
 }
 
 void bssh_pane_container::release_sizes() {
-	const QList<QPointer<bssh_session>> held = std::exchange(m_size_held, {});
-	for (const QPointer<bssh_session> &session : held) {
-		if (session) session->hold_size(false);
-	}
+	m_settle_hold.reset();
 }
 
 void bssh_pane_container::refresh() {
@@ -832,8 +831,7 @@ bool bssh_pane_container::swap_one_pane(const QList<bssh_session *> &panes) {
 
 	m_rebuilding = true;
 	/* The neighbours too: the slot is empty for a moment. */
-	hold_sizes(m_sessions);
-	hold_sizes({ now });
+	hold_sizes();
 	const QList<int> sizes = parent->sizes();
 	add_pane_view(now, parent, old_frame);
 	/* Built at the end of the lists; moved into the slot it took. */
@@ -970,7 +968,7 @@ void bssh_pane_container::rebuild() {
 	 * (measured 2026-11-20; the holder: "a huge update party when moving
 	 * terminals around"). Held from before the first goes.
 	 */
-	hold_sizes(m_sessions);
+	hold_sizes();
 	m_rebuilding = true;
 	qDeleteAll(m_frames);
 	m_frames.clear();
@@ -1007,7 +1005,7 @@ void bssh_pane_container::rebuild() {
 	m_sessions = panes;
 	update_on_screen();
 
-	hold_sizes(panes);
+	hold_sizes();
 	build_panes(panes);
 	if (!column) restore_divisions(m_layout->visible_tree());
 	m_built_shape = visible_shape(panes);

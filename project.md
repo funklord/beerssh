@@ -8698,6 +8698,32 @@ between a widget and the screen.
   keeps the size it had and takes the settled one on release; the view
   draws a screen of another size for that moment, as it already could.
   0021's chosen cost stands for a real narrowing the program is told of.
+  **And one hold for the whole process, since 2026-12-13** (the holder:
+  workspaces, tiling and a new version taking over each "clear and resize
+  terminal widgets", several times an operation, and the terminals load
+  slowly). The container's 50 ms hold was its own window's, taken per
+  rebuild, so an operation longer than one rebuild -- tiling evens the
+  shares a turn after it rebuilds -- or reaching two windows told each
+  terminal a size per step. `bssh_size_hold` is now one counted hold for
+  the process: every session follows it, and one made while it is held
+  starts held. Tiling, maximising, showing or making a workspace,
+  adopting a terminal, restoring a window's layout and the whole of
+  start-up (where a new version takes the old one's terminals) take it
+  for their length, and the container's rebuild takes a share. When the
+  last holder lets go and the layout has been quiet for 50 ms, every
+  terminal in every window takes its settled size in the same call, once.
+  A hold left held by a fault expires 30 s after the last take or release
+  rather than freezing every terminal, and a release of one that expired
+  lets go of nothing. Measured with the real desktop app under Xvfb, four
+  local terminals each logging its SIGWINCH: Maximise Pane told every
+  terminal two sizes before (38x48, then its own), one after, all in the
+  same millisecond. Offscreen the test window told one size either way, so
+  `a_large_operation_tells_each_terminal_one_size` is a guard rather than
+  the proof, and `size-hold.toml` keeps only the edits a test catches; the
+  hold's own counting and settling is `a_size_hold_is_counted_and_settles`.
+  A terminal taken over from another process puts its carried size on its
+  screen at once, held or not (`take_carried_size`): held, the import found
+  an 80x24 screen and refused the state, and a new version took nothing.
   `a_held_size_keeps_the_cursors_line` fails before and passes after; two
   sabotages in `resize-to-the-remote.toml`.
   **Not the cause of what prompted it**, which is worth keeping: on an

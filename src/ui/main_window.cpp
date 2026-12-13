@@ -75,6 +75,7 @@ static bool another_beerssh_under_pointer(const QWidget *ours);
 static bool s_restart_offered = false;
 static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 
+#include "model/size_hold.h"
 #include "model/profile_store.h"
 #include "model/session.h"
 #include "model/conn_manager.h"
@@ -3193,6 +3194,8 @@ void bssh_main_window::handle_shortcut(bssh_input_router::shortcut_t shortcut) {
 
 void bssh_main_window::toggle_maximised(bssh_session *front) {
 	if (!m_layout || !front) return;
+	/* One size for each terminal at the end (bssh_size_hold). */
+	const bssh_size_hold_t hold;
 	const bool on = m_layout->maximised() && m_layout->front_of(front) == m_layout->maximised();
 	m_layout->set_maximised(on ? nullptr : front);
 	if (m_panes) m_panes->focus_session(m_layout->front_of(front));
@@ -3205,6 +3208,9 @@ bool bssh_main_window::can_tile_all() const {
 
 void bssh_main_window::tile_all() {
 	if (!can_tile_all()) return;
+	/* One size for each terminal at the end (bssh_size_hold), which is
+	 * after the shares are evened below, a turn later. */
+	const bssh_size_hold_t hold;
 
 	/* The grid is chosen for the room and the characters the panes have. */
 	bssh_terminal_view *view = m_panes->view_for(m_layout->front_of(m_current));
@@ -3222,7 +3228,7 @@ void bssh_main_window::tile_all() {
 	 */
 	QPointer<bssh_pane_container> panes = m_panes;
 	QPointer<bssh_session> held = focused;
-	QTimer::singleShot(0, this, [panes, held] {
+	QTimer::singleShot(0, this, [panes, held, hold] {
 		if (!panes) return;
 		panes->equalize_panes();
 		if (held) panes->focus_session(held);
@@ -3972,6 +3978,8 @@ void bssh_main_window::wire_session(bssh_session *session) {
 }
 void bssh_main_window::adopt_session(bssh_session *session) {
 	if (!session || m_shown.contains(session)) return;
+	/* One size for each terminal at the end (bssh_size_hold). */
+	const bssh_size_hold_t hold;
 
 	/*
 	 * Wired before it is shown: show_session() retargets things that
@@ -5253,12 +5261,16 @@ void bssh_main_window::open_grid_window(int cols, int rows, int profile_id) {
 
 void bssh_main_window::new_workspace() {
 	if (!m_layout) return;
+	/* One size for each terminal at the end (bssh_size_hold). */
+	const bssh_size_hold_t hold;
 	m_layout->add_workspace();
 	open_another_session(false);
 }
 
 void bssh_main_window::show_workspace(int index) {
 	if (!m_layout || !m_panes) return;
+	/* One size for each terminal at the end (bssh_size_hold). */
+	const bssh_size_hold_t hold;
 	/* The container's rebuild focuses a pane of the one shown. */
 	m_layout->switch_workspace(index);
 	update_status();
@@ -5266,6 +5278,8 @@ void bssh_main_window::show_workspace(int index) {
 
 void bssh_main_window::move_to_new_workspace(bssh_session *session) {
 	if (!session || !m_layout || !m_panes || m_layout->workspace_of(session) < 0) return;
+	/* One size for each terminal at the end (bssh_size_hold). */
+	const bssh_size_hold_t hold;
 	m_layout->add_workspace();
 	m_layout->move_to_workspace(session, m_layout->current_workspace());
 	m_panes->focus_session(session);
@@ -6408,6 +6422,8 @@ void bssh_main_window::restore_windows() {
 void bssh_main_window::restore_layout() {
 	const bssh_profile_store::layout_state_t layout = m_profile_store->layout();
 	if (layout.is_empty()) return;
+	/* One size for each terminal at the end (bssh_size_hold). */
+	const bssh_size_hold_t hold;
 
 	if (layout.geometry.isValid()) {
 		resize(layout.geometry.size());
