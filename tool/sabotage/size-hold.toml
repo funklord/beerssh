@@ -29,3 +29,17 @@ file = "src/model/size_hold.cpp"
 find = "\tif (--m_holders) return;"
 replace = "\tm_holders = 0;"
 expect = "a_size_hold_is_counted_and_settles"
+
+[[sabotage]]
+name = "a hidden terminal takes a passing size when the hold lets go"
+file = "src/model/session.cpp"
+find = "\tif (m_pane_counted && m_panes == 0 && screen.cols() > 0 && screen.rows() > 0) {"
+replace = "\tif (0) {"
+expect = "a_large_operation_tells_each_terminal_one_size"
+
+[[sabotage]]
+name = "a window taking a pane away counts it twice"
+file = "src/ui/pane_container.cpp"
+find = "\tif (was == paned) return;\n"
+replace = ""
+expect = "a_large_operation_tells_each_terminal_one_size"

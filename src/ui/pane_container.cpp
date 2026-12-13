@@ -739,6 +739,10 @@ QString bssh_pane_container::visible_shape(const QList<bssh_session *> &panes) c
 }
 
 bssh_pane_container::~bssh_pane_container() {
+	/* Its panes go with it: a window closed counts none for its terminals. */
+	for (const QPointer<bssh_session> &session : std::as_const(m_paned))
+		if (session) session->count_pane(false);
+	m_paned.clear();
 	release_sizes();
 }
 
@@ -765,6 +769,17 @@ void bssh_pane_container::hold_sizes() {
 
 void bssh_pane_container::release_sizes() {
 	m_settle_hold.reset();
+}
+
+/* This container's count in each session's panes (bssh_session::count_pane),
+ * given and taken once each. */
+void bssh_pane_container::set_paned(bssh_session *session, bool paned) {
+	if (!session) return;
+	const bool was = m_paned.contains(session);
+	if (was == paned) return;
+	if (paned) m_paned.insert(session, QPointer<bssh_session>(session));
+	else m_paned.remove(session);
+	session->count_pane(paned);
 }
 
 void bssh_pane_container::refresh() {
@@ -843,6 +858,8 @@ bool bssh_pane_container::swap_one_pane(const QList<bssh_session *> &panes) {
 	parent->setSizes(sizes);
 
 	was->set_on_screen(false);
+	set_paned(was, false);
+	set_paned(now, true);
 	m_sessions[at] = now;
 	update_on_screen();
 	m_rebuilding = false;
@@ -999,10 +1016,14 @@ void bssh_pane_container::rebuild() {
 	 * screen, one without is a tab.
 	 */
 	for (bssh_session *session : m_sessions) {
-		if (!panes.contains(session)) session->set_on_screen(false);
+		if (!panes.contains(session)) {
+			session->set_on_screen(false);
+			set_paned(session, false);
+		}
 	}
 
 	m_sessions = panes;
+	for (bssh_session *session : panes) set_paned(session, true);
 	update_on_screen();
 
 	hold_sizes();

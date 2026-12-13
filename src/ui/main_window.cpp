@@ -5280,8 +5280,12 @@ void bssh_main_window::move_to_new_workspace(bssh_session *session) {
 	if (!session || !m_layout || !m_panes || m_layout->workspace_of(session) < 0) return;
 	/* One size for each terminal at the end (bssh_size_hold). */
 	const bssh_size_hold_t hold;
+	/* And one build: the empty workspace on its own showed the rest for a
+	 * moment, and each took that pane's size. */
+	one_refresh_t once(m_panes);
 	m_layout->add_workspace();
 	m_layout->move_to_workspace(session, m_layout->current_workspace());
+	once.end();
 	m_panes->focus_session(session);
 	update_status();
 }

@@ -1235,6 +1235,11 @@ void bssh_session::set_on_screen(bool on_screen) {
 	m_on_screen = on_screen;
 }
 
+void bssh_session::count_pane(bool given) {
+	m_panes = qMax(0, m_panes + (given ? 1 : -1));
+	m_pane_counted = true;
+}
+
 void bssh_session::resize(int cols, int rows) {
 	if (cols <= 0 || rows <= 0) return;
 	if (cols == m_cols && rows == m_rows) return;
@@ -1289,6 +1294,21 @@ void bssh_session::hold_size(bool held) {
 	m_size_holds = qMax(0, m_size_holds + (held ? 1 : -1));
 	if (m_size_holds) return;
 	const bssh_screen &screen = m_emulator->screen();
+	/*
+	 * A terminal the operation left without a pane keeps the size it had:
+	 * what it was given while held came from a pane on its way out -- the
+	 * rest under Maximise Pane, a workspace's panes as its bar took a row
+	 * -- and a hidden terminal resized for nothing redraws for nothing
+	 * (the holder, 2026-12-13). Given a pane again, the pane says its size.
+	 * Only one a window has taken its pane from: one no window has placed
+	 * yet takes what it was given. A pane, not "on screen", which also
+	 * asks whether the app is in front: a window behind a browser still
+	 * lays its panes out.
+	 */
+	if (m_pane_counted && m_panes == 0 && screen.cols() > 0 && screen.rows() > 0) {
+		m_cols = screen.cols();
+		m_rows = screen.rows();
+	}
 	if (m_cols > 0 && m_rows > 0 && (screen.cols() != m_cols || screen.rows() != m_rows)) {
 		keep_history_while_away();
 		m_emulator->resize(m_cols, m_rows);

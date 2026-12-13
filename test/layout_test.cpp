@@ -17769,6 +17769,15 @@ void layout_test::a_large_operation_tells_each_terminal_one_size() {
 				qWarning("%s: %s was told%s", what, qPrintable(it.key()), qPrintable(seen));
 				return false;
 			}
+			/* And one whose pane is not shown now, nothing at all. */
+			bssh_session *session = nullptr;
+			for (bssh_session *each : sessions)
+				if (each->profile().name == it.key()) session = each;
+			bssh_terminal_view *view = session ? window.panes()->view_for(session) : nullptr;
+			if (!told.isEmpty() && (!view || !view->isVisible())) {
+				qWarning("%s: %s is not shown and was told%s", what, qPrintable(it.key()), qPrintable(seen));
+				return false;
+			}
 		}
 		for (bssh_session *session : sessions) {
 			bssh_terminal_view *view = window.panes()->view_for(session);

@@ -332,6 +332,7 @@ private:
 	bool swap_one_pane(const QList<bssh_session *> &panes);
 	void hold_sizes();
 	void release_sizes();
+	void set_paned(bssh_session *session, bool paned);
 	bool tabs_as_built(int except) const;
 	QString visible_shape(const QList<bssh_session *> &panes) const;
 
@@ -431,6 +432,8 @@ private:
 	QString m_built_shape;
 	/* The share of bssh_size_hold kept until the panes settle. */
 	std::unique_ptr<bssh_size_hold_t> m_settle_hold;
+	/* The sessions this container has counted a pane for. */
+	QHash<bssh_session *, QPointer<bssh_session>> m_paned;
 	QTimer *m_settle = nullptr;
 	Qt::Edge m_built_edge = Qt::TopEdge;
 	bool m_built_column = false;

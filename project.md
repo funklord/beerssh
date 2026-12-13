@@ -8721,6 +8721,20 @@ between a widget and the screen.
   `a_large_operation_tells_each_terminal_one_size` is a guard rather than
   the proof, and `size-hold.toml` keeps only the edits a test catches; the
   hold's own counting and settling is `a_size_hold_is_counted_and_settles`.
+  **And a terminal left without a pane keeps its size.** What a hidden
+  terminal was given while held came from a pane on its way out -- the
+  rest under Maximise Pane, a workspace's panes as the workspace bar took
+  a row -- and it took that passing size at the release, a resize and a
+  redraw for nothing. Each pane container now counts the panes it gives
+  each session (`bssh_session::count_pane`; counted because one window may
+  build before another lets go), and a session counted at none keeps the
+  size its screen has; given a pane again, the pane says its size. A pane
+  and not "on screen", which also asks whether the app is in front: a
+  window behind another program still lays its panes out. Under Xvfb:
+  start-up told each terminal one size, Maximise Pane told only the
+  maximised one, and putting it back only that one again; the hidden three
+  were never told anything. Moving a terminal to a new workspace is one
+  pane build now, not two.
   A terminal taken over from another process puts its carried size on its
   screen at once, held or not (`take_carried_size`): held, the import found
   an 80x24 screen and refused the state, and a new version took nothing.

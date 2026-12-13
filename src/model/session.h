@@ -266,6 +266,9 @@ public:
 
 	/* Shown or hidden -- drives whether a bell counts as unseen. */
 	void set_on_screen(bool on_screen);
+	/* A window gives it a pane, or takes one away: the size rule's question
+	 * (hold_size). Counted, since one window may build before the other lets go. */
+	void count_pane(bool given);
 
 	/*
 	 * What the connection has actually carried, for Connection Details
@@ -685,6 +688,9 @@ private:
 	bool m_used_key_auth;
 	bool m_password_requested;
 	bool m_on_screen;
+	/* How many windows give it a pane, once one has (count_pane). */
+	int m_panes = 0;
+	bool m_pane_counted = false;
 	bool m_asking = false;
 	int m_cols;
 	int m_rows;
