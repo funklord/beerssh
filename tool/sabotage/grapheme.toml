@@ -63,7 +63,7 @@ expect = "grapheme_clusters_are_one_cell_in_mode_2027"
 [[sabotage]]
 name = "2027 survives a reset"
 file = "vterm/src/state.c"
-find = "  state->mode.grapheme_clusters = 0;\n"
+find = "  state->mode.grapheme_clusters = 0;"
 replace = ""
 expect = "grapheme_clusters_are_one_cell_in_mode_2027"
 
