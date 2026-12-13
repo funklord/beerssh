@@ -1654,6 +1654,85 @@ int bssh_handoff_swap_mode() {
  * swap between two programs*). Reported by the holder, 2026-12-11: the one
  * dropped on became a tab, and the other program closed up the space.
  */
+void handoff_test::an_arrival_lands_where_its_zone_showed() {
+	/*
+	 * The holder, 2026-12-14: a terminal dragged from another window was
+	 * put in a window of its own, and had to be dragged again to where the
+	 * blue zone had shown it would go. The swap's branch had taken the
+	 * new window as its else, so every arrival that was not a swap was
+	 * placed and then moved out. Dropped on a pane's right edge, it splits
+	 * that pane here, and no window is made.
+	 */
+	runtime_dir_t runtime;
+	bssh_session_registry *registry = bssh_session_registry::shared();
+	bssh_session *target = shell_saying(registry, QStringLiteral("target"));
+	QVERIFY(target);
+
+	bssh_main_window window;
+	window.resize(760, 560);   /* on the offscreen screen, 800x600, so the edge is somewhere */
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	window.adopt_session(target);
+	QCoreApplication::processEvents();
+	const auto windows = [] {
+		int count = 0;
+		for (QWidget *each : QApplication::topLevelWidgets())
+			if (qobject_cast<bssh_main_window *>(each) && each->isVisible()) ++count;
+		return count;
+	};
+	const int before = windows();
+
+	bssh_handoff_point point(registry_finder(registry));
+	QObject::connect(&point, &bssh_handoff_point::session_given, registry,
+	                 &bssh_session_registry::give_away);
+	QVERIFY(point.listen());
+
+	QTemporaryDir lent;
+	QVERIFY(lent.isValid());
+	QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+	environment.insert(QStringLiteral("BSSH_TEST_LENT_HOME"), lent.path());
+	QProcess other;
+	other.setProcessChannelMode(QProcess::SeparateChannels);
+	other.setProcessEnvironment(environment);
+	other.start(QCoreApplication::applicationFilePath(), { QStringLiteral("--handoff-swap") });
+	QVERIFY(other.waitForStarted(10000));
+	const auto stop = qScopeGuard([&other] {
+		if (other.state() != QProcess::NotRunning) {
+			other.kill();
+			other.waitForFinished(5000);
+		}
+	});
+	QByteArray line;
+	QElapsedTimer ready;
+	ready.start();
+	while (!line.contains('\n') && ready.elapsed() < 30000 && other.state() == QProcess::Running) {
+		other.waitForReadyRead(100);
+		line += other.readAllStandardOutput();
+	}
+	const QByteArray first = line.left(line.indexOf('\n')).trimmed();
+	const qsizetype gap = first.lastIndexOf(' ');
+	QVERIFY2(gap > 0, line.constData());
+
+	bssh_terminal_view *view = window.panes()->view_for(target);
+	/* Inside the band along the edge, which makes a bar there, rather than a split. */
+	const int inside = bssh_drop_band(view->cell_height()) + 8;
+	const QPoint right_edge = view->mapToGlobal(QPoint(view->width() - inside, view->height() / 2));
+	QCOMPARE(bssh_drop_zone_at(view->mapFromGlobal(right_edge), view->size(),
+	                           bssh_drop_band(view->cell_height())),
+	         int(bssh_layout_manager::EDGE_RIGHT));
+	bssh_main_window::take_from_another_process(QString::fromUtf8(first.left(gap)),
+	                                            QString::fromUtf8(first.mid(gap + 1)), right_edge);
+
+	QTRY_COMPARE_WITH_TIMEOUT(window.shown_sessions().size(), 2, 20000);
+	QVERIFY(window.shown_sessions().contains(target));
+	QCOMPARE(window.panes()->views().size(), 2);
+	QTest::qWait(300);
+	QCOMPARE(windows(), before);
+
+	while (registry->count() > 0) registry->close(registry->at(0));
+	QCoreApplication::processEvents();
+}
+
 void handoff_test::a_swap_with_another_program_trades_places() {
 	runtime_dir_t runtime;
 	bssh_session_registry *registry = bssh_session_registry::shared();

@@ -5032,22 +5032,28 @@ void bssh_main_window::take_from_another_process(const QString &path, const QStr
 	 * taken down.
 	 */
 	const auto end_preview = qScopeGuard([] { preview_arrival(QPoint(), false); });
+	/*
+	 * A window of its own only where it landed on none of ours. The swap
+	 * below once took this branch as its own else, so every arrival that
+	 * was not a swap was placed where the highlight said and then moved
+	 * into a new window (the holder, 2026-12-14).
+	 */
 	if (spot.on_tab_row && spot.front) spot.window->drop_session_as_tab(session, spot.front, spot.slot);
 	else if (spot.window && spot.target) spot.window->drop_session_on(session, spot.target, spot.edge);
 	else if (spot.window) spot.window->adopt_session(session);
-	if (swap && spot.window->m_shown.contains(spot.target)) {
-		if (const bssh_handoff_point *point = bssh_handoff_point::instance()) {
-			if (!bssh_handoff_point::offer(path, point->path(), spot.target->handoff_id(), global, &why,
-			                               handoff_id))
-				qWarning("handoff: could not send the swapped terminal back: %s", qPrintable(why));
-		}
-	}
 	else {
 		bssh_main_window *window = new bssh_main_window;
 		window->setAttribute(Qt::WA_DeleteOnClose);
 		window->show();
 		window->adopt_session(session);
 		window->move(global - QPoint(40, 20));
+	}
+	if (swap && spot.window->m_shown.contains(spot.target)) {
+		if (const bssh_handoff_point *point = bssh_handoff_point::instance()) {
+			if (!bssh_handoff_point::offer(path, point->path(), spot.target->handoff_id(), global, &why,
+			                               handoff_id))
+				qWarning("handoff: could not send the swapped terminal back: %s", qPrintable(why));
+		}
 	}
 	if (bssh_main_window *window = window_showing(session)) {
 		window->raise();

@@ -18,6 +18,7 @@ private slots:
 	void a_taker_that_vanishes_leaves_the_session_running();
 	void a_drag_payload_names_where_to_ask();
 	void a_dropped_session_lands_in_this_process();
+	void an_arrival_lands_where_its_zone_showed();
 	void a_swap_with_another_program_trades_places();
 	void a_new_version_takes_every_session();
 	void another_process_lists_its_terminals_by_title();

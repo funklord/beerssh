@@ -97,3 +97,12 @@ file = "src/model/session.cpp"
 find = "\n\t    << qint32(m_emulator->screen().cols()) << qint32(m_emulator->screen().rows())\n"
 replace = "\n\t    << qint32(m_cols) << qint32(m_rows)\n"
 expect = "a_session_mid_resize_still_moves"
+
+# An arrival from another program lands where its zone showed, and is not
+# then moved into a window of its own (the holder, 2026-12-14).
+[[sabotage]]
+name = "every arrival that is not a swap gets a window of its own"
+file = "src/ui/main_window.cpp"
+find = "\telse if (spot.window) spot.window->adopt_session(session);\n\telse {\n"
+replace = "\telse if (spot.window) spot.window->adopt_session(session);\n\tif (!swap) {\n"
+expect = "an_arrival_lands_where_its_zone_showed"

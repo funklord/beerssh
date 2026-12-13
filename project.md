@@ -10180,6 +10180,16 @@ covered shape's divisions changed nothing measurable, so it went.
   one-pane window can take its swap back. `handoff_test`'s
   `a_swap_with_another_program_trades_places` runs both programs;
   `tool/sabotage/swap-between-programs.toml`.
+  **And it broke every other drop between programs, until 2026-12-14.**
+  The holder: a terminal dragged to another window came up in a window of
+  its own, to be dragged again to where the blue zone had shown. The swap's
+  `if` had gone between the placement and the branch that opens a window
+  for an arrival landing on none, which became the swap's `else`: each
+  arrival that was not a swap was placed where the zone said and then moved
+  into a new window. The branch is the placement's again.
+  `an_arrival_lands_where_its_zone_showed` drops one on a pane's right edge
+  from the other program and counts the windows; `session-move.toml`
+  restores the misplaced `else`, and it fails.
 
   *Defects found, independent of any decision:*
   1. **A drop on another BeerSSH process moves the wrong session.** The
