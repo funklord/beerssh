@@ -1,3 +1,13 @@
+beerssh (1.02-006) unstable; urgency=medium
+
+  * A form switched to Android's keyboard keeps it; it was put away
+    within a second of coming up, leaving no keyboard at all. The password
+    prompt's switch likewise.
+  * Fields for a host, a user, a path or a command take no capital letter
+    or guessed word from the phone's keyboard.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 13 Dec 2026 16:40:45 +0100
+
 beerssh (1.02-005) unstable; urgency=medium
 
   * A program that asks for mode 2027 gets emoji sequences as one cell:
