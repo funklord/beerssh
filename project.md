@@ -2843,6 +2843,18 @@ quirks on Android.
 
 ### 6.2 On-screen keyboard strategy (touch platforms)
 
+**Space where space is, and labels sized to the key -- [softkeys 757ad21,
+2026-12-13].** The holder, 2026-12-12, of the unfolded Fold: "the full keyboard
+when folded out has an esc key in place of the space bar, this is confusing at
+best", and "the keyboard font is too small it should optimize for visibility".
+Both are softkeys', asked of its inbox and answered there: the full keyboard's
+bottom row is the same on both pages, space included, with Esc top left on the
+keypad page as on the main one (636549f); and a key's label grows with the key,
+a capital to 0.42 of its height and a word to 0.6 of that, shrunk to fit its
+width (5679ea0). The suite passes against it; not yet looked at on a phone,
+where softkeys points at the AltGr hint sitting close to a descender on the
+compact board's narrowest keys.
+
 **A dialog on a phone is the whole screen -- [FIXED 2026-12-11].** The import of
 an SSH config was wider than the phone with its Import button past the edge, so
 it could not be finished on one; the custom colours and the custom key row had
