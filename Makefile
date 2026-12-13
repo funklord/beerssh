@@ -1118,8 +1118,11 @@ $(BUILD_DIR)/session.flags: FORCE
 # not a checkout beside this one, which may be mid-edit or weeks old. SITUC
 # names another for a developer; without one the check is skipped, saying so.
 # The committed code came from situ 1.02, so an older situc is refused by name
-# rather than read as a mismatch. Each run overwrites what the last one left,
-# so it deletes nothing.
+# rather than read as a mismatch. A generated file's first line names the
+# situc build that wrote it, and situ keeps no promise about that text: it is
+# left out of the comparison, so a situ build bump with nothing else changed
+# (1.02 to 1.02-001, 2026-12-13) is not called stale. Each run overwrites what
+# the last one left, so it deletes nothing.
 SITUC ?= situc
 SITUC_MIN = 1.02
 SCHEMA_DIR = $(TEST_BUILD_DIR)/schema
@@ -1139,8 +1142,11 @@ schema:
 	 runtime="$$("$(SITUC)" --print-std-dir)/runtime/c" && \
 	 cmp "$$runtime/situ.h" src/session/generated/situ.h && \
 	 cmp "$$runtime/situ.c" src/session/generated/situ.c && \
-	 cmp "$(SCHEMA_DIR)/out/frame.c" src/session/generated/frame.c && \
-	 cmp "$(SCHEMA_DIR)/out/frame.h" src/session/generated/frame.h && \
+	 for f in frame.c frame.h; do \
+		tail -n +2 "$(SCHEMA_DIR)/out/$$f" > "$(SCHEMA_DIR)/$$f.made" && \
+		tail -n +2 "src/session/generated/$$f" > "$(SCHEMA_DIR)/$$f.kept" && \
+		cmp "$(SCHEMA_DIR)/$$f.made" "$(SCHEMA_DIR)/$$f.kept" || exit 1; \
+	 done && \
 	 echo "schema: generated code matches $$("$(SITUC)" --version | head -1)"
 
 # The offscreen QPA plugin is what makes both of these runnable in CI at
