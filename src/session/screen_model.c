@@ -675,6 +675,8 @@ size_t bssh_screen_model_repaint(const bssh_screen_model_t *model, uint8_t *out,
 	 * mode push cells along, and a wrap needs autowrap.
 	 */
 	put_text(&sink, "\x1b[?1049l\x1b[?6l\x1b[4l\x1b[r\x1b[?7h\x1b[0m\x1b[H\x1b[2J");
+	/* Mode 2027 before any cell, so a sequence drawn is one cell there too. */
+	put_text(&sink, state_now->mode.grapheme_clusters ? "\x1b[?2027h" : "\x1b[?2027l");
 	if (model->alternate) {
 		put_screen(&sink, model, 1, rows, columns);
 		snprintf(text, sizeof text, "\x1b[0m\x1b[%d;%dH", state_now->saved_primary.pos.row + 1,

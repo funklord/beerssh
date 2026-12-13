@@ -1016,15 +1016,18 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 	 * had set before.
 	 */
 	const QByteArray everything_on = QByteArrayLiteral(
-	        "\x1b[?1h\x1b=\x1b[?2004h\x1b[?1004h\x1b[?1002h\x1b[?1006h\x1b[?7l\x1b[4h\x1b[20h\x1b[3;8r\x1b[?6h");
+	        "\x1b[?1h\x1b=\x1b[?2004h\x1b[?1004h\x1b[?1002h\x1b[?1006h\x1b[?7l\x1b[4h\x1b[20h\x1b[3;8r\x1b[?6h"
+	        "\x1b[?2027h");
 	const QByteArray everything_off = QByteArrayLiteral(
 	        "\x1b[?1l\x1b>\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?7h\x1b[4l"
-	        "\x1b[20l\x1b[r\x1b[?6l");
+	        "\x1b[20l\x1b[r\x1b[?6l\x1b[?2027l");
 	const QList<QByteArray> streams = {
 		everything_on + QByteArrayLiteral("\x1b[2;3Hin the region"),
 		everything_off + QByteArrayLiteral("plain"),
 		QByteArrayLiteral("\x1b[?1003h\x1b[?1005h\x1b[5;20r\x1b[7;1Hx"),
 		QByteArrayLiteral("\x1b[?1000h\x1b[?1015h"),
+		/* Grapheme clusters, set before the heart the screen holds is drawn. */
+		QByteArrayLiteral("\x1b[?2027h\xe2\x9d\xa4\xef\xb8\x8f|"),
 	};
 
 	/* What a client does that depends on a mode, as the bytes it sends and draws. */
@@ -1050,6 +1053,10 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 		said += '|' + client.screen().to_text().toUtf8();
 		client.feed(QByteArrayLiteral("0123456789012345678901234567890123456789XYZ\n\n\n\n\n\n\nend\x1b[1;1Hhome\nnl"));
 		said += '|' + client.screen().to_text().toUtf8();
+
+		/* And a red heart's columns, which mode 2027 decides. */
+		client.feed(QByteArrayLiteral("\r\xe2\x9d\xa4\xef\xb8\x8f"));
+		said += '|' + QByteArray::number(client.screen().cursor_col());
 		return said;
 	};
 

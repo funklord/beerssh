@@ -130,3 +130,12 @@ file = "src/term/grapheme.cpp"
 find = "const int BSSH_GRAPHEME_LONGEST = 12;"
 replace = "const int BSSH_GRAPHEME_LONGEST = 6;"
 expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# A kept shell's repaint leaves the mode out: after a reconnect the client
+# counts columns another way than the program does.
+[[sabotage]]
+name = "2027 not in the repaint"
+file = "src/session/screen_model.c"
+find = "\tput_text(&sink, state_now->mode.grapheme_clusters ? \"\\x1b[?2027h\" : \"\\x1b[?2027l\");\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"

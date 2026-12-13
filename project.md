@@ -13119,9 +13119,13 @@ is found:
   own. libvterm's export writes its cells raw, so its import now reads
   the narrower cells of a build before this, or a running terminal could
   not be handed to the new version (sec 8.4). The kept shell's server
-  copy (`screen_model`) keeps 6 characters a cell: its format is the
-  wire's, and a replayed family loses its last member until the next
-  redraw. `grapheme_clusters_are_one_cell_in_mode_2027`;
+  copy (`screen_model`) keeps 6 characters a cell, since it holds the
+  history too and that would grow by half; the wire carries a history
+  line's base characters only, so only its repaint draws marks at all,
+  and a replayed family loses its last member until the next redraw.
+  The repaint says mode 2027 before it draws a cell, so a client fed it
+  after a reconnect counts columns as the program does
+  (`a_repaint_carries_the_modes_a_program_set`). `grapheme_clusters_are_one_cell_in_mode_2027`;
   `tool/sabotage/grapheme.toml`. **Seen on the API 36 emulator,
   2026-12-13**: one line `cat` twice, mode 2027 off and then on -- off,
   the technologist's tone, laptop and each of the family in cells of their
