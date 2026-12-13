@@ -28,6 +28,9 @@ typedef struct history_line {
  * one over; `kept` changes only when one is whole.
  */
 #define SAID_BYTES 4096
+/* BSSH_MAX_KITTY_STACK and BSSH_KITTY_SUPPORTED_FLAGS, in src/term/emulator.h. */
+#define BSSH_SCREEN_KITTY_STACK 64
+#define BSSH_SCREEN_KITTY_FLAGS 31
 typedef struct {
 	char building[SAID_BYTES];
 	size_t building_length;
@@ -54,6 +57,16 @@ struct bssh_screen_model {
 	/* What a program named the window, and where it said its shell is. */
 	said_t title;
 	said_t directory;
+	/*
+	 * The keyboard modes a program asked for, which libvterm does not
+	 * model: the kitty flags, a stack per screen with the base at [0],
+	 * and xterm's modifyOtherKeys. Kept as the client's emulator keeps
+	 * them (on_unrecognised_csi in src/term/emulator_vterm.cpp), so a
+	 * client coming back sends keys as the program expects.
+	 */
+	int kitty[2][BSSH_SCREEN_KITTY_STACK];
+	int kitty_depth[2];
+	int modify_other_keys;
 	/* The end of the last read, held until the next completes it. */
 	uint8_t held[4];
 	size_t held_length;
@@ -122,8 +135,15 @@ static void take_fragment(said_t *said, VTermStringFragment fragment, int cut) {
 	said->set = 1;
 }
 
+static void reset_keyboard_modes(bssh_screen_model_t *model) {
+	memset(model->kitty, 0, sizeof model->kitty);
+	model->kitty_depth[0] = model->kitty_depth[1] = 1;
+	model->modify_other_keys = 0;
+}
+
 static int on_settermprop(VTermProp prop, VTermValue *value, void *user) {
 	bssh_screen_model_t *model = user;
+	if (prop == VTERM_PROP_RESET) reset_keyboard_modes(model);
 	if (prop == VTERM_PROP_CURSORVISIBLE) model->cursor_visible = value->boolean;
 	else if (prop == VTERM_PROP_ALTSCREEN) model->alternate = value->boolean;
 	else if (prop == VTERM_PROP_TITLE) take_fragment(&model->title, value->string, 1);
@@ -138,7 +158,60 @@ static int on_osc(int command, VTermStringFragment fragment, void *user) {
 	return 1;
 }
 
+static int on_csi(const char *leader, const long args[], int argcount, const char *intermed, char command,
+                  void *user) {
+	bssh_screen_model_t *model = user;
+	if (intermed && *intermed) return 0;
+	const char lead = leader ? leader[0] : 0;
+	if (command == 'u' && lead) {
+		int *stack = model->kitty[model->alternate ? 1 : 0];
+		int *depth = &model->kitty_depth[model->alternate ? 1 : 0];
+		if (lead == '>') {
+			const int flags = (argcount > 0 ? (int)CSI_ARG_OR(args[0], 0) : 0) & BSSH_SCREEN_KITTY_FLAGS;
+			/* At the cap the entry above the base goes, as the client's does. */
+			if (*depth >= BSSH_SCREEN_KITTY_STACK) {
+				memmove(stack + 1, stack + 2, (size_t)(*depth - 2) * sizeof *stack);
+				--*depth;
+			}
+			stack[(*depth)++] = flags;
+			return 1;
+		}
+		if (lead == '<') {
+			long count = argcount > 0 ? CSI_ARG_OR(args[0], 1) : 1;
+			if (count <= 0) count = 1;
+			for (long i = 0; i < count; ++i) {
+				if (*depth > 1) {
+					--*depth;
+				} else {
+					stack[0] = 0;
+					break;
+				}
+			}
+			return 1;
+		}
+		if (lead == '=') {
+			const int flags = (argcount > 0 ? (int)CSI_ARG_OR(args[0], 0) : 0) & BSSH_SCREEN_KITTY_FLAGS;
+			const long mode = argcount > 1 ? CSI_ARG_OR(args[1], 1) : 1;
+			int *top = &stack[*depth - 1];
+			if (mode == 2) *top |= flags;
+			else if (mode == 3) *top &= ~flags;
+			else *top = flags;
+			return 1;
+		}
+		return 0;
+	}
+	if (command == 'm' && lead == '>' && argcount > 0 && args[0] == 4) {
+		long level = argcount > 1 ? args[1] : 0;
+		if (level > 2) level = 2;
+		if (level < 0) level = 0;
+		model->modify_other_keys = (int)level;
+		return 1;
+	}
+	return 0;
+}
+
 static const VTermStateFallbacks fallbacks = {
+	.csi = on_csi,
 	.osc = on_osc,
 };
 
@@ -184,6 +257,7 @@ bssh_screen_model_t *bssh_screen_model_new(int rows, int columns) {
 		return NULL;
 	}
 	model->cursor_visible = 1;
+	reset_keyboard_modes(model);
 	bssh_screen_model_set_history_limit(model, BSSH_SCREEN_HISTORY_LINES);
 
 	/* As the client's emulator sets it up (src/term/emulator_vterm.cpp),
@@ -571,6 +645,23 @@ static void put_style(sink_t *sink, const bssh_screen_cell_t *cell) {
 	put_text(sink, "m");
 }
 
+/*
+ * One screen's kitty stack, onto the client's for the screen it shows:
+ * emptied first, whatever an earlier program left there, then the base
+ * set and the rest pushed.
+ */
+static void put_kitty_stack(sink_t *sink, const bssh_screen_model_t *model, int alternate) {
+	char text[24];
+	snprintf(text, sizeof text, "\x1b[<%du", BSSH_SCREEN_KITTY_STACK);
+	put_text(sink, text);
+	snprintf(text, sizeof text, "\x1b[=%d;1u", model->kitty[alternate][0]);
+	put_text(sink, text);
+	for (int i = 1; i < model->kitty_depth[alternate]; ++i) {
+		snprintf(text, sizeof text, "\x1b[>%du", model->kitty[alternate][i]);
+		put_text(sink, text);
+	}
+}
+
 /* A pen, as the style of a cell drawn with it. */
 static void put_pen(sink_t *sink, const struct VTermPen *pen) {
 	bssh_screen_cell_t cell;
@@ -767,7 +858,13 @@ size_t bssh_screen_model_repaint(const bssh_screen_model_t *model, uint8_t *out,
 	 * may bend the drawing: origin mode would move every placement, insert
 	 * mode push cells along, and a wrap needs autowrap.
 	 */
+	/* The alternate screen's kitty stack, through mode 47, which switches
+	 * and does no more; then each screen's own as it is drawn. */
+	put_text(&sink, "\x1b[?47h");
+	put_kitty_stack(&sink, model, 1);
+	put_text(&sink, "\x1b[?47l");
 	put_text(&sink, "\x1b[?1049l\x1b[?6l\x1b[4l\x1b[r\x1b[?7h\x1b[0m\x1b[H\x1b[2J");
+	put_kitty_stack(&sink, model, 0);
 	/* The title and the directory, as a program last said them. */
 	if (model->title.set) {
 		put_text(&sink, "\x1b]2;");
@@ -811,6 +908,8 @@ size_t bssh_screen_model_repaint(const bssh_screen_model_t *model, uint8_t *out,
 	put_text(&sink, state->mode.insert ? "\x1b[4h" : "\x1b[4l");
 	put_text(&sink, state->mode.newline ? "\x1b[20h" : "\x1b[20l");
 	put_text(&sink, state->mode.screen ? "\x1b[?5h" : "\x1b[?5l");
+	snprintf(text, sizeof text, "\x1b[>4;%dm", model->modify_other_keys);
+	put_text(&sink, text);
 
 	/*
 	 * The cursor DECSC saved on this screen, with its pen, for a DECRC

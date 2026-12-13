@@ -1018,10 +1018,11 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 	 */
 	const QByteArray everything_on = QByteArrayLiteral(
 	        "\x1b[?1h\x1b=\x1b[?2004h\x1b[?1004h\x1b[?1002h\x1b[?1006h\x1b[?7l\x1b[4h\x1b[20h\x1b[3;8r\x1b[?6h"
-	        "\x1b[?2027h\x1b[?5h\x1b[1;7;38;2;1;2;3m\x1b[9;30H\x1b" "7");
+	        "\x1b[?2027h\x1b[?5h\x1b[1;7;38;2;1;2;3m\x1b[9;30H\x1b" "7"
+	        "\x1b[>4;2m\x1b[>7u\x1b[>2u\x1b[?47h\x1b[>9u\x1b[?47l");
 	const QByteArray everything_off = QByteArrayLiteral(
 	        "\x1b[?1l\x1b>\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?7h\x1b[4l"
-	        "\x1b[20l\x1b[r\x1b[?6l\x1b[?2027l\x1b[?5l\x1b[0m");
+	        "\x1b[20l\x1b[r\x1b[?6l\x1b[?2027l\x1b[?5l\x1b[0m\x1b[>4;0m\x1b[<64u\x1b[?47h\x1b[<64u\x1b[?47l");
 	const QList<QByteArray> streams = {
 		everything_on + QByteArrayLiteral("\x1b[2;3Hin the region"),
 		everything_off + QByteArrayLiteral("plain"),
@@ -1036,6 +1037,12 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 		QByteArrayLiteral("\x1b[6 qinsert"),
 		QByteArrayLiteral("\x1b[3;5H\x1b[1;31m\x1b[4 q\x1b[?25l\x1b" "7\x1b[0m\x1b[?25h\x1b[2 q\x1b[9;1Hz"),
 		QByteArrayLiteral("\x1b[?1049h\x1b[2;2H\x1b[5 q\x1b" "7\x1b[1 q\x1b[6;6Halt"),
+		/* Keyboard modes, a kitty stack on each screen: helix's, say,
+		 * under an editor that asked for others. */
+		QByteArrayLiteral("\x1b[>4;1m\x1b[>1u\x1b[=3;2u\x1b[?1049h\x1b[>8u\x1b[?1049lback"),
+		QByteArrayLiteral("\x1b[=4u\x1b[>1u\x1b[?1049h\x1b[>2u\x1b[>4;2m\x1b[>4u"),
+		/* And a reset clears them, as the client's does. */
+		QByteArrayLiteral("\x1b[>1u\x1b[>4;2m\x1b" "c"),
 	};
 
 	/* What the view is told, from the start: a reset's cursor and screen. */
@@ -1090,6 +1097,20 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 		        + QByteArray::number(told.blink) + ',' + style_of(client.screen().cell(client.screen().cursor_row(),
 		                                                                                 client.screen().cursor_col() - 1));
 		client.feed(QByteArrayLiteral("\x1b[0m"));
+
+		/* The keyboard modes, on the screen showing and then on each. */
+		auto keyboard = [&client]() {
+			return QByteArray::number(client.kitty_keyboard_flags()) + '/'
+			       + QByteArray::number(client.kitty_stack_depth()) + '/'
+			       + QByteArray::number(client.modify_other_keys_level()) + ';';
+		};
+		said += '|' + keyboard();
+		client.feed(QByteArrayLiteral("\x1b[?1049l"));
+		said += keyboard();
+		client.feed(QByteArrayLiteral("\x1b[<u"));
+		said += keyboard();
+		client.feed(QByteArrayLiteral("\x1b[?1049h"));
+		said += keyboard();
 		client.feed(QByteArrayLiteral("0123456789012345678901234567890123456789XYZ\n\n\n\n\n\n\nend\x1b[1;1Hhome\nnl"));
 		said += '|' + client.screen().to_text().toUtf8();
 

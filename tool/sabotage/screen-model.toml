@@ -283,3 +283,47 @@ file = "src/session/screen_model.c"
 find = "\tif (model->title.set) {\n"
 replace = "\tif (0) {\n"
 expect = "a_repaint_says_the_title_and_the_directory"
+
+# The keyboard modes a program asked for, which libvterm does not model:
+# the kitty flags, a stack per screen, and modifyOtherKeys.
+[[sabotage]]
+name = "a kitty push is not kept"
+file = "src/session/screen_model.c"
+find = "\t\t\tstack[(*depth)++] = flags;\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "one kitty stack for both screens"
+file = "src/session/screen_model.c"
+find = "\t\tint *stack = model->kitty[model->alternate ? 1 : 0];\n\t\tint *depth = &model->kitty_depth[model->alternate ? 1 : 0];\n"
+replace = "\t\tint *stack = model->kitty[0];\n\t\tint *depth = &model->kitty_depth[0];\n"
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "the alternate screen's kitty stack is not repainted"
+file = "src/session/screen_model.c"
+find = "\tput_kitty_stack(&sink, model, 1);\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "the primary screen's kitty stack is not repainted"
+file = "src/session/screen_model.c"
+find = "\tput_kitty_stack(&sink, model, 0);\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "modifyOtherKeys is not repainted"
+file = "src/session/screen_model.c"
+find = "\tsnprintf(text, sizeof text, \"\\x1b[>4;%dm\", model->modify_other_keys);\n\tput_text(&sink, text);\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "a reset leaves the keyboard modes"
+file = "src/session/screen_model.c"
+find = "\tif (prop == VTERM_PROP_RESET) reset_keyboard_modes(model);"
+replace = "\tif (0) reset_keyboard_modes(model);"
+expect = "a_repaint_carries_the_modes_a_program_set"

@@ -1726,6 +1726,18 @@ is dropped, since half a path is another place.
 pieces and checks what a fresh client is told. Colours a program sets
 (OSC 4, 10, 11) are not kept: the client does not honour a set at all.
 
+**And the keyboard modes** (2026-12-13). The kitty keyboard flags and
+xterm's modifyOtherKeys live in the client's emulator alone, libvterm not
+modelling them, so helix or neovim reattached in a kept shell got legacy
+keys: Ctrl+I as Tab, Ctrl+C as a SIGINT it had asked to see as a key. The
+model now keeps both as the client does (a kitty stack per screen, base at
+the bottom, the cap and the reset alike), and the repaint empties each of
+the client's stacks and sets the server's -- the alternate one through
+mode 47, which switches screens and does nothing else -- and says
+modifyOtherKeys. The client applies them only where its own features
+allow, as for any program. Checked by the same modes test, a stack on each
+screen and a reset among its streams; `screen-model.toml` breaks six parts.
+
 **And which rows continue the row above** (the same day). A row a long line
 ran on to was drawn with a cursor move like any other, so at the client it
 was a line of its own: a copy split it, and a narrower window would not
