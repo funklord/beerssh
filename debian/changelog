@@ -1,3 +1,15 @@
+beerssh (1.02-007) unstable; urgency=medium
+
+  * Tiling, maximising, workspaces and a new version taking over hold
+    every terminal's size until they are done, so each terminal is told
+    its new size once; a terminal left without a pane keeps its size.
+  * Coming back to a kept shell brings back the cursor's shape, the
+    colours being written in, the saved cursor, reverse screen, the
+    title, the working directory and the keyboard modes a program set.
+  * A bare kitty keyboard push no longer turns every flag on.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 13 Dec 2026 22:28:09 +0100
+
 beerssh (1.02-006) unstable; urgency=medium
 
   * A form switched to Android's keyboard keeps it; it was put away
