@@ -40,3 +40,93 @@ file = "src/ui/terminal_view.cpp"
 find = "\t\t\tconst bool flag_first = regional_run % 2 == 1 && cell.width == 1"
 replace = "\t\t\tconst bool flag_first = false && cell.width == 1"
 expect = "two_regional_letters_are_a_flag"
+
+# Mode 2027, grapheme clusters (sec 9.3, vterm-patch 0027).
+
+# Never set: every sequence as wcwidth() counts it.
+[[sabotage]]
+name = "2027 never set"
+file = "vterm/src/state.c"
+find = "  case 2027:\n    state->mode.grapheme_clusters = val;\n"
+replace = "  case 2027:\n"
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# Set, but DECRQM says it is not.
+[[sabotage]]
+name = "2027 not reported"
+file = "vterm/src/state.c"
+find = "    case 2027:\n      reply = state->mode.grapheme_clusters;\n      break;\n"
+replace = ""
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# A reset leaves it set.
+[[sabotage]]
+name = "2027 survives a reset"
+file = "vterm/src/state.c"
+find = "  state->mode.grapheme_clusters = 0;\n"
+replace = ""
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# A joiner no longer keeps the pictograph after it.
+[[sabotage]]
+name = "ZWJ joins nothing"
+file = "vterm/src/state.c"
+find = "  if(chars[count - 1] == 0x200D && is_pictographic(c))\n    return 1;\n"
+replace = ""
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# A skin tone a cell of its own.
+[[sabotage]]
+name = "skin tone apart"
+file = "vterm/src/state.c"
+find = "  if(c >= 0x1F3FB && c <= 0x1F3FF && is_pictographic(chars[count - 1]))\n    return 1;\n"
+replace = ""
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# A flag two cells of letters.
+[[sabotage]]
+name = "regional indicators apart"
+file = "vterm/src/state.c"
+find = "  if(is_regional_indicator(c) && count == 1 && is_regional_indicator(chars[0]))\n    return 1;\n"
+replace = ""
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# U+FE0F leaves a one-column base one column.
+[[sabotage]]
+name = "selector does not widen"
+file = "vterm/src/state.c"
+find = "      if(chars[i] == 0xFE0F)\n        width = 2;"
+replace = "      if(0)\n        width = 2;"
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# A selector in the next write does not widen the cell it joins.
+[[sabotage]]
+name = "split cluster not widened"
+file = "vterm/src/state.c"
+find = "      if(wider > state->combine_width &&"
+replace = "      if(0 &&"
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# The version before's six-character cells refused, as before.
+[[sabotage]]
+name = "six-character cells refused"
+file = "vterm/src/screen.c"
+find = "  return (cell_size - sizeof(ScreenPen)) / sizeof(uint32_t) < VTERM_MAX_CHARS_PER_CELL;"
+replace = "  return 0;"
+expect = "a_terminal_from_six_character_cells_is_taken_over"
+
+# Switched off, and still spoken.
+[[sabotage]]
+name = "2027 not under its feature"
+file = "src/term/emulator_vterm.cpp"
+find = "\tcase 2027:\n\t\t/* Modelled in libvterm (vterm-patch 0027), so declined here. */\n\t\treturn bssh_term_features_t::GRAPHEME_CLUSTERS;\n"
+replace = ""
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"
+
+# The table keeping six characters: a family of four loses one.
+[[sabotage]]
+name = "sequences cut at six"
+file = "src/term/grapheme.cpp"
+find = "const int BSSH_GRAPHEME_LONGEST = 12;"
+replace = "const int BSSH_GRAPHEME_LONGEST = 6;"
+expect = "grapheme_clusters_are_one_cell_in_mode_2027"

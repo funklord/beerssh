@@ -25,6 +25,8 @@ private slots:
 	void decrc_with_nothing_saved_is_a_clean_cursor();
 	void decsc_keeps_the_line_drawing_set();
 	void a_characters_marks_stay_with_it();
+	void grapheme_clusters_are_one_cell_in_mode_2027();
+	void a_terminal_from_six_character_cells_is_taken_over();
 	void the_ansi_modes_answer_decrqm();
 	void urxvt_mouse_reports_carry_the_32();
 	void modified_plain_keys_need_a_protocol_for_csi_u();

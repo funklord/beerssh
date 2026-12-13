@@ -1,0 +1,285 @@
+Grapheme clusters in mode 2027
+
+Text goes into cells as wcwidth() counts it: a ZWJ sequence becomes one
+cell per pictograph, a skin tone a cell of its own, a flag two cells of
+letters, and U+2764 U+FE0F a one-column picture. A program that knows
+better asks for DEC private mode 2027 (Contour's proposal, which kitty,
+WezTerm, Ghostty and foot follow), and with it set a cluster is one cell:
+a ZWJ keeps the pictograph after it, a skin tone stays with the
+pictograph before it, two regional indicators are one flag, and U+FE0F
+makes a one-column base two. Unset, nothing changes. DECRQM answers for
+it, and a reset clears it. A cluster split between two writes still ends
+as one cell, widened in place where the line has room.
+
+A cell holds 12 characters rather than 6: a family of four is seven, and
+with skin tones eleven. What is past that is dropped from the cell rather
+than given cells of its own. The screen's export writes its cells raw, so
+its import now also reads the narrower cells of a build from before this,
+character by character, so that a running terminal can be handed to the
+new build.
+
+---
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -21,7 +21,9 @@
+ /* Any cell can contain at most one basic printing character and 5 combining
+  * characters. This number could be changed but will be ABI-incompatible if
+  * you do */
+-#define VTERM_MAX_CHARS_PER_CELL 6
++/* 12 rather than 6: a family emoji is seven characters, with skin tones
++ * eleven, and one cell holds the whole sequence in mode 2027. */
++#define VTERM_MAX_CHARS_PER_CELL 12
+ 
+ typedef struct VTerm VTerm;
+ typedef struct VTermState VTermState;
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -1606,6 +1606,33 @@
+   vterm_writer_put(w, &screen->pen, sizeof(screen->pen));
+ }
+ 
++/* Cells as another build wrote them. One whose cells held fewer characters
++ * -- six, before mode 2027 asked for whole emoji sequences -- is read cell
++ * by cell into these, the characters it had and then the pen, so a terminal
++ * handed over by the version before is taken over whole. */
++static int cell_size_readable(uint32_t cell_size)
++{
++  if(cell_size == sizeof(ScreenCell))
++    return 1;
++  if(cell_size <= sizeof(ScreenPen) || (cell_size - sizeof(ScreenPen)) % sizeof(uint32_t))
++    return 0;
++  return (cell_size - sizeof(ScreenPen)) / sizeof(uint32_t) < VTERM_MAX_CHARS_PER_CELL;
++}
++
++static void read_cells(VTermReader *r, ScreenCell *into, size_t cells, uint32_t cell_size)
++{
++  if(cell_size == sizeof(ScreenCell)) {
++    vterm_reader_get(r, into, cells * sizeof(ScreenCell));
++    return;
++  }
++  size_t chars = (cell_size - sizeof(ScreenPen)) / sizeof(uint32_t);
++  for(size_t i = 0; i < cells && r->ok; i++) {
++    memset(into[i].chars, 0, sizeof(into[i].chars));
++    vterm_reader_get(r, into[i].chars, chars * sizeof(uint32_t));
++    vterm_reader_get(r, &into[i].pen, sizeof(ScreenPen));
++  }
++}
++
+ /* Reads into new buffers and commits only once the whole of the state has
+  * been read -- the screen comes last, so that is the end of the input. */
+ int vterm_screen_import_internal(VTermScreen *screen, VTermReader *r)
+@@ -1617,19 +1644,19 @@
+   ScreenCell *primary = NULL, *alt = NULL;
+ 
+   if(!vterm_reader_get(r, &cell_size, sizeof(cell_size)) ||
+-     cell_size != sizeof(ScreenCell))
++     !cell_size_readable(cell_size))
+     return 0;
+   primary = alloc_buffer(screen, screen->rows, screen->cols);
+   if(!primary)
+     return 0;
+-  vterm_reader_get(r, primary, cells * sizeof(ScreenCell));
++  read_cells(r, primary, cells, cell_size);
+   vterm_reader_get(r, &has_alt, sizeof(has_alt));
+   if(r->ok && has_alt) {
+     alt = alloc_buffer(screen, screen->rows, screen->cols);
+     if(!alt)
+       r->ok = 0;
+     else
+-      vterm_reader_get(r, alt, cells * sizeof(ScreenCell));
++      read_cells(r, alt, cells, cell_size);
+   }
+   vterm_reader_get(r, &on_alt, sizeof(on_alt));
+   vterm_reader_get(r, &global_reverse, sizeof(global_reverse));
+--- a/src/state.c
++++ b/src/state.c
+@@ -321,6 +321,69 @@
+     state->lineinfo[row] = info;
+ }
+ 
++/* Mode 2027: text in grapheme clusters, as a person reads it rather than as
++ * wcwidth() counts it (Contour's proposal, which kitty, WezTerm, Ghostty and
++ * foot follow). Set, an emoji sequence is one cell: a ZWJ sequence keeps the
++ * pictographs after each joiner, a skin tone stays with its person, two
++ * regional indicators make a flag, and a selector U+FE0F makes a picture two
++ * columns wide. Unset, the width is wcwidth()'s and only the combining marks
++ * join, as before -- a program counting with wcwidth() asks for this mode
++ * before it stops expecting that.
++ *
++ * Extended_Pictographic by the blocks it lives in: close enough for joining,
++ * since a joiner followed by text is a sequence no font draws anyway. */
++static int is_pictographic(uint32_t c)
++{
++  return (c >= 0x1F000 && c <= 0x1FAFF) || (c >= 0x2600 && c <= 0x27BF) ||
++         (c >= 0x2300 && c <= 0x23FF) || (c >= 0x2B00 && c <= 0x2BFF) ||
++         (c >= 0x2190 && c <= 0x21FF) || c == 0x00A9 || c == 0x00AE ||
++         c == 0x203C || c == 0x2049 || c == 0x2122 || c == 0x2139 ||
++         c == 0x3030 || c == 0x303D || c == 0x3297 || c == 0x3299;
++}
++
++static int is_regional_indicator(uint32_t c)
++{
++  return c >= 0x1F1E6 && c <= 0x1F1FF;
++}
++
++/* Whether c belongs to the cluster chars[0 .. count-1] already holds. */
++static int joins_cluster(const VTermState *state, const uint32_t chars[], int count, uint32_t c)
++{
++  if(vterm_unicode_is_combining(c))
++    return 1;
++  if(!state->mode.grapheme_clusters || count < 1)
++    return 0;
++  if(chars[count - 1] == 0x200D && is_pictographic(c))
++    return 1;
++  if(c >= 0x1F3FB && c <= 0x1F3FF && is_pictographic(chars[count - 1]))
++    return 1;
++  if(is_regional_indicator(c) && count == 1 && is_regional_indicator(chars[0]))
++    return 1;
++  return 0;
++}
++
++/* The columns a cluster takes. Unset, the sum of wcwidth(), which is the
++ * base's since everything else that joins is a mark; set, the first
++ * character's, and two for a flag or anything asking for a picture. */
++static int cluster_width(const VTermState *state, const uint32_t chars[], int count)
++{
++  int width = 0;
++  if(!state->mode.grapheme_clusters) {
++    for(int i = 0; i < count; i++)
++      width += vterm_unicode_width(chars[i]);
++    return width;
++  }
++  width = vterm_unicode_width(chars[0]);
++  if(width == 1 && count > 1) {
++    if(is_regional_indicator(chars[0]) && is_regional_indicator(chars[1]))
++      width = 2;
++    for(int i = 1; i < count; i++)
++      if(chars[i] == 0xFE0F)
++        width = 2;
++  }
++  return width;
++}
++
+ static int on_text(const char bytes[], size_t len, void *user)
+ {
+   VTermState *state = user;
+@@ -355,8 +418,11 @@
+   int i = 0;
+ 
+   /* This is a combining char. that needs to be merged with the previous
+-   * glyph output */
+-  if(vterm_unicode_is_combining(codepoints[i])) {
++   * glyph output -- or, in mode 2027, anything else that continues it */
++  int combine_count = 0;
++  while(state->combine_chars[combine_count])
++    combine_count++;
++  if(joins_cluster(state, state->combine_chars, combine_count, codepoints[i])) {
+     /* See if the cursor has moved since */
+     if(state->pos.row == state->combine_pos.row && state->pos.col == state->combine_pos.col + state->combine_width) {
+ #ifdef DEBUG_GLYPH_COMBINE
+@@ -373,7 +439,7 @@
+         saved_i++;
+ 
+       /* Add extra ones */
+-      while(i < npoints && vterm_unicode_is_combining(codepoints[i])) {
++      while(i < npoints && joins_cluster(state, state->combine_chars, saved_i, codepoints[i])) {
+         if(saved_i >= state->combine_chars_size)
+           grow_combine_buffer(state);
+         state->combine_chars[saved_i++] = codepoints[i++];
+@@ -382,6 +448,24 @@
+         grow_combine_buffer(state);
+       state->combine_chars[saved_i] = 0;
+ 
++      /* Wider for what joined, where the line has the room: the cursor
++       * moves on by the difference. A cell holds only so many characters,
++       * so the screen keeps the first of them. */
++      if(saved_i > VTERM_MAX_CHARS_PER_CELL)
++        state->combine_chars[VTERM_MAX_CHARS_PER_CELL] = 0;
++      int wider = cluster_width(state, state->combine_chars, saved_i < VTERM_MAX_CHARS_PER_CELL ? saved_i : VTERM_MAX_CHARS_PER_CELL);
++      if(wider > state->combine_width &&
++         state->combine_pos.col + wider <= THISROWWIDTH(state)) {
++        state->combine_width = wider;
++        if(state->combine_pos.col + wider >= THISROWWIDTH(state)) {
++          state->pos.col = THISROWWIDTH(state) - 1;
++          if(state->mode.autowrap)
++            state->at_phantom = 1;
++        }
++        else
++          state->pos.col = state->combine_pos.col + wider;
++      }
++
+ #ifdef DEBUG_GLYPH_COMBINE
+       for(; state->combine_chars[printpos]; printpos++)
+         printf("U+%04x ", state->combine_chars[printpos]);
+@@ -403,7 +487,7 @@
+     for(glyph_ends = i + 1;
+         (glyph_ends < npoints) && (glyph_ends < glyph_starts + VTERM_MAX_CHARS_PER_CELL);
+         glyph_ends++)
+-      if(!vterm_unicode_is_combining(codepoints[glyph_ends]))
++      if(!joins_cluster(state, codepoints + glyph_starts, glyph_ends - glyph_starts, codepoints[glyph_ends]))
+         break;
+ 
+     int width = 0;
+@@ -412,17 +496,18 @@
+ 
+     for( ; i < glyph_ends; i++) {
+       chars[i - glyph_starts] = codepoints[i];
+-      int this_width = vterm_unicode_width(codepoints[i]);
+ #ifdef DEBUG
+-      if(this_width < 0) {
++      if(vterm_unicode_width(codepoints[i]) < 0) {
+         fprintf(stderr, "Text with negative-width codepoint U+%04x\n", codepoints[i]);
+         abort();
+       }
+ #endif
+-      width += this_width;
+     }
++    width = cluster_width(state, chars, glyph_ends - glyph_starts);
+ 
+-    while(i < npoints && vterm_unicode_is_combining(codepoints[i]))
++    /* What would not fit in the cell still belongs to it, and is dropped
++     * rather than starting cells of its own. */
++    while(i < npoints && joins_cluster(state, codepoints + glyph_starts, i - glyph_starts, codepoints[i]))
+       i++;
+ 
+     chars[glyph_ends - glyph_starts] = 0;
+@@ -966,6 +1051,10 @@
+     state->mode.bracketpaste = val;
+     break;
+ 
++  case 2027:
++    state->mode.grapheme_clusters = val;
++    break;
++
+   default:
+     DEBUG_LOG("libvterm: Unknown DEC mode %d\n", num);
+     return;
+@@ -1062,6 +1151,10 @@
+       reply = state->mode.bracketpaste;
+       break;
+ 
++    case 2027:
++      reply = state->mode.grapheme_clusters;
++      break;
++
+     default:
+       vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "?%d;%d$y", num, 0);
+       return;
+@@ -2371,6 +2464,7 @@
+   state->mode.leftrightmargin = 0;
+   state->mode.bracketpaste    = 0;
+   state->mode.report_focus    = 0;
++  state->mode.grapheme_clusters = 0;
+ 
+   /* Announced rather than assigned, so that a caller which mirrors these
+    * hears about them. Both were cleared silently: the screen layer was
+--- a/src/vterm_internal.h
++++ b/src/vterm_internal.h
+@@ -122,6 +122,7 @@
+     unsigned int leftrightmargin:1;
+     unsigned int bracketpaste:1;
+     unsigned int report_focus:1;
++    unsigned int grapheme_clusters:1;
+   } mode;
+ 
+   VTermEncodingInstance encoding[4], encoding_utf8;

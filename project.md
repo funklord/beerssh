@@ -7258,6 +7258,7 @@ a summary line that stops being true while the detail under it is updated.
 | **OSC 8 hyperlinks** | Marks a run of cells as a clickable URL | **Done** — per-cell link id, underlined, opened on Ctrl+click after a confirmation |
 | **OSC 52 clipboard** | Remote sets the local clipboard | **Done, write only.** See below |
 | **XTGETTCAP / DECRQM** | Lets a remote query what the terminal supports rather than guessing from `TERM` | **Done.** See below |
+| **Grapheme clusters** (DEC 2027) | Remote asks for text in grapheme clusters: an emoji sequence one cell, as wide as its picture | **Done** (2026-12-13), in libvterm (vterm-patch 0027); `grapheme-clusters` switches it off. See sec 9.3 |
 
 **DECRQM, and how little of it is ours.** libvterm answers DECRQM itself for
 every mode it models — the cursor, autowrap, each mouse mode, bracketed paste —
@@ -13103,10 +13104,25 @@ is found:
   `cat` in the local shell: the holder's four faces two cells each, U+2764
   as text and as a red picture after U+FE0F, the chipmunk in its one
   cell, a keycap, Sweden's flag over two cells and e U+0301 accented, a
-  bar after each where `wcwidth` puts it. **Not yet:** widths by grapheme cluster
-  (U+FE0F making two cells, a family as one picture), which only mode 2027
-  makes safe, since a program counting with `wcwidth` would otherwise be a
-  column out after every such emoji.
+  bar after each where `wcwidth` puts it. **Widths by grapheme cluster, in mode 2027 [BUILT
+  2026-12-13].** Only a program that asks gets them, since one counting with
+  `wcwidth` would otherwise be a column out after every such emoji: set by
+  `CSI ? 2027 h` and answered by DECRQM (Contour's proposal; kitty, WezTerm,
+  Ghostty and foot have it). libvterm does it (vterm-patch 0027): a ZWJ
+  keeps the pictograph after it, a skin tone stays with its person, two
+  regional indicators are one flag cell, and U+FE0F makes a one-column
+  base two. Pictographs are recognised by their blocks rather than by
+  Unicode's Extended_Pictographic table: a joiner before text is a
+  sequence no font draws whichever way it is counted. A cell holds 12
+  characters rather than 6, for a family of four (7) or with skin tones
+  (11); what is past that is dropped from the cell, not given cells of its
+  own. libvterm's export writes its cells raw, so its import now reads
+  the narrower cells of a build before this, or a running terminal could
+  not be handed to the new version (sec 8.4). The kept shell's server
+  copy (`screen_model`) keeps 6 characters a cell: its format is the
+  wire's, and a replayed family loses its last member until the next
+  redraw. `grapheme_clusters_are_one_cell_in_mode_2027`;
+  `tool/sabotage/grapheme.toml`.
 - **Box-drawing glyphs advance by exactly one cell, and that is now checked
   rather than looked at.** The cell is measured from `W` (§9.5), so a face
   whose `U+2500` advanced by even a fraction less would leave a hairline at

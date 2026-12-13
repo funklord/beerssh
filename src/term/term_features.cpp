@@ -25,6 +25,8 @@ const entry_t g_features[bssh_term_features_t::FEATURE_COUNT] = {
 		"CSI > 4 ; n m. xterm's keyboard disambiguation, level 2." },
 	{ "synchronised-output",
 		"DEC 2026. The remote brackets an update so it paints in one frame." },
+	{ "grapheme-clusters",
+		"DEC 2027. An emoji sequence is one cell, as wide as its picture." },
 	{ "hyperlinks",
 		"OSC 8. Marks a run of cells as a clickable URL." },
 	{ "clipboard-write",

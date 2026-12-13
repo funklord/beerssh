@@ -15,6 +15,9 @@
 #endif
 #include <QElapsedTimer>
 #include "term/term_features.h"
+
+#include <cstring>
+#include <vterm.h>
 #include "term/colour_scheme.h"
 
 /* First row of the screen, which is what most of these assert on. */
@@ -195,6 +198,146 @@ void emulator_test::a_characters_marks_stay_with_it() {
 	emulator.resize(20, 12);
 	QVERIFY2(emulator.screen().to_text().contains(accent + QStringLiteral("x") + keycap),
 	         qPrintable(emulator.screen().to_text()));
+}
+
+/*
+ * Mode 2027 (sec 9.3): set, an emoji sequence is one cell as wide as its
+ * picture; unset, wcwidth()'s columns as before, since a program counting
+ * with wcwidth() would otherwise be a column out after every one.
+ */
+void emulator_test::grapheme_clusters_are_one_cell_in_mode_2027() {
+	const QString coder = QStringLiteral("\U0001F469\U0001F3FD‍\U0001F4BB");  /* woman, tone, ZWJ, laptop */
+	const QString family = QStringLiteral("\U0001F468‍\U0001F469‍\U0001F467‍\U0001F466");
+	const QString flag = QStringLiteral("\U0001F1F8\U0001F1EA");
+	const QString heart = QStringLiteral("❤️");
+	const QString line = coder + QStringLiteral("|") + family + QStringLiteral("|") + flag
+	                     + QStringLiteral("|") + heart + QStringLiteral("|");
+
+	/* Unset: the laptop and every family member a cell pair of its own. */
+	{
+		bssh_emulator emulator(40, 4);
+		emulator.feed(QByteArrayLiteral("\x1b[?2027$p"));
+		QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?2027;2$y"));
+		emulator.feed(line.toUtf8());
+		QCOMPARE(emulator.screen().cell(0, 4).ch, char32_t(0x1F4BB));
+		QCOMPARE(emulator.screen().cell(0, 6).ch, char32_t(U'|'));
+	}
+
+	bssh_emulator emulator(40, 4);
+	emulator.feed(QByteArrayLiteral("\x1b[?2027h\x1b[?2027$p"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?2027;1$y"));
+	emulator.feed(line.toUtf8());
+	const bssh_screen &screen = emulator.screen();
+	QCOMPARE(bssh_grapheme_text(screen.cell(0, 0).ch), coder);
+	QCOMPARE(screen.cell(0, 0).width, quint8(2));
+	QCOMPARE(screen.cell(0, 2).ch, char32_t(U'|'));
+	QCOMPARE(bssh_grapheme_text(screen.cell(0, 3).ch), family);
+	QCOMPARE(screen.cell(0, 5).ch, char32_t(U'|'));
+	QCOMPARE(bssh_grapheme_text(screen.cell(0, 6).ch), flag);
+	QCOMPARE(screen.cell(0, 6).width, quint8(2));
+	QCOMPARE(screen.cell(0, 8).ch, char32_t(U'|'));
+	/* U+2764 is one column by wcwidth(); asked for as a picture, two. */
+	QCOMPARE(bssh_grapheme_text(screen.cell(0, 9).ch), heart);
+	QCOMPARE(screen.cell(0, 9).width, quint8(2));
+	QCOMPARE(screen.cell(0, 11).ch, char32_t(U'|'));
+	QCOMPARE(screen.cursor_col(), 12);
+
+	/* A sequence split between two reads still ends as one cell. */
+	const QByteArray bytes = heart.toUtf8();
+	emulator.feed(QByteArrayLiteral("\r\n") + bytes.left(3));
+	emulator.feed(bytes.mid(3) + QByteArrayLiteral("|"));
+	QCOMPARE(bssh_grapheme_text(screen.cell(1, 0).ch), heart);
+	QCOMPARE(screen.cell(1, 2).ch, char32_t(U'|'));
+
+	/* Whole into another emulator, and through a rewrap. */
+	bssh_emulator copy(40, 4);
+	QVERIFY(copy.import_state(emulator.export_state()));
+	QCOMPARE(bssh_grapheme_text(copy.screen().cell(0, 3).ch), family);
+	emulator.resize(5, 4);
+	emulator.resize(40, 4);
+	QVERIFY2(emulator.screen().to_text().contains(coder + QStringLiteral("|") + family),
+	         qPrintable(emulator.screen().to_text()));
+
+	/* Reset by a reset, like the other modes. */
+	emulator.feed(QByteArrayLiteral("\x1b" "c\x1b[?2027$p"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?2027;2$y"));
+
+	/* Switched off, the mode is refused and said to be unknown. */
+	QString error;
+	bssh_emulator plain(40, 4);
+	plain.set_features(bssh_term_features_t::from_spec(QStringLiteral("-grapheme-clusters"), error));
+	QVERIFY(error.isEmpty());
+	plain.feed(QByteArrayLiteral("\x1b[?2027h\x1b[?2027$p"));
+	QCOMPARE(plain.take_output(), QByteArrayLiteral("\x1b[?2027;0$y"));
+	plain.feed(heart.toUtf8() + QByteArrayLiteral("|"));
+	QCOMPARE(plain.screen().cell(0, 1).ch, char32_t(U'|'));
+}
+
+/*
+ * A terminal handed over by the version before mode 2027, whose libvterm
+ * cells held 6 characters, is taken over whole (sec 9.3): its export is
+ * this build's, cells narrowed to that size, and read back.
+ */
+void emulator_test::a_terminal_from_six_character_cells_is_taken_over() {
+	const int rows = 3, cols = 4;
+	VTerm *from = vterm_new(rows, cols);
+	vterm_set_utf8(from, 1);
+	VTermScreen *from_screen = vterm_obtain_screen(from);
+	vterm_screen_reset(from_screen, 1);
+	const QByteArray text = QStringLiteral("éab").toUtf8();
+	vterm_input_write(from, text.constData(), size_t(text.size()));
+	QByteArray state(int(vterm_export_state(from, nullptr, 0)), Qt::Uninitialized);
+	vterm_export_state(from, state.data(), size_t(state.size()));
+	vterm_free(from);
+
+	/* The screen comes last: the cell size, the primary cells, then four
+	 * bytes each of has_alt, on_alt and global_reverse, and the pen. */
+	const int cells = rows * cols;
+	const int char_bytes = VTERM_MAX_CHARS_PER_CELL * 4;
+	const int pen = [&] {
+		for (int size = 4; size < 64; size += 4) {
+			const int at = state.size() - 12 - size - cells * (char_bytes + size) - 4;
+			if (at < 0) break;
+			quint32 cell_size = 0;
+			memcpy(&cell_size, state.constData() + at, 4);
+			if (cell_size == quint32(char_bytes + size)) return size;
+		}
+		return 0;
+	}();
+	QVERIFY2(pen > 0, "no screen section where one should be");
+	const int cell_size = char_bytes + pen;
+	const int start = state.size() - 12 - pen - cells * cell_size - 4;
+	QByteArray narrow = state.left(start);
+	const quint32 old_size = quint32(6 * 4 + pen);
+	narrow.append(reinterpret_cast<const char *>(&old_size), 4);
+	for (int i = 0; i < cells; ++i) {
+		const char *cell = state.constData() + start + 4 + i * cell_size;
+		narrow.append(cell, 6 * 4);
+		narrow.append(cell + char_bytes, pen);
+	}
+	narrow.append(state.right(12 + pen));
+
+	VTerm *to = vterm_new(rows, cols);
+	vterm_set_utf8(to, 1);
+	VTermScreen *to_screen = vterm_obtain_screen(to);
+	vterm_screen_reset(to_screen, 1);
+	QVERIFY(vterm_import_state(to, narrow.constData(), size_t(narrow.size())));
+	VTermScreenCell cell;
+	VTermPos pos = { 0, 0 };
+	QVERIFY(vterm_screen_get_cell(to_screen, pos, &cell));
+	QCOMPARE(cell.chars[0], uint32_t(U'e'));
+	QCOMPARE(cell.chars[1], uint32_t(0x0301));
+	QCOMPARE(cell.chars[2], uint32_t(0));
+	pos.col = 2;
+	QVERIFY(vterm_screen_get_cell(to_screen, pos, &cell));
+	QCOMPARE(cell.chars[0], uint32_t(U'b'));
+
+	/* And a size that is neither is still refused. */
+	QByteArray odd = narrow;
+	const quint32 wrong = old_size + 2;
+	memcpy(odd.data() + start, &wrong, 4);
+	QVERIFY(!vterm_import_state(to, odd.constData(), size_t(odd.size())));
+	vterm_free(to);
 }
 
 /* A program that asks waits for the answer, so an unknown mode gets one too. */

@@ -42,6 +42,7 @@ struct bssh_term_features_t {
 
 		/* Tier 3. */
 		SYNCHRONISED_OUTPUT, /* DEC 2026 */
+		GRAPHEME_CLUSTERS,   /* DEC 2027 */
 		HYPERLINKS,          /* OSC 8 */
 		CLIPBOARD_WRITE,     /* OSC 52, write half only */
 		XTGETTCAP,           /* DCS + q */

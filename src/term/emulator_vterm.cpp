@@ -663,6 +663,9 @@ bssh_term_features_t::feature_t feature_for_dec_mode(int mode) {
 		return bssh_term_features_t::SGR_MOUSE;
 	case 1004:
 		return bssh_term_features_t::FOCUS_REPORTING;
+	case 2027:
+		/* Modelled in libvterm (vterm-patch 0027), so declined here. */
+		return bssh_term_features_t::GRAPHEME_CLUSTERS;
 	default:
 		break;
 	}

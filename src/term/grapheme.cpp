@@ -8,7 +8,7 @@ namespace {
 
 const char32_t BSSH_GRAPHEME_FIRST = 0x110000;
 const int BSSH_GRAPHEME_MAX = 65536;
-const int BSSH_GRAPHEME_LONGEST = 6;   /* libvterm's VTERM_MAX_CHARS_PER_CELL */
+const int BSSH_GRAPHEME_LONGEST = 12;  /* libvterm's VTERM_MAX_CHARS_PER_CELL */
 const quint32 BSSH_GRAPHEME_WIRE = 0x80000000u;
 
 struct table_t {
