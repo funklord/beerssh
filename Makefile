@@ -1553,6 +1553,9 @@ ANDROID_JAVA_SRC = $(wildcard android/src/se/vibes/beerssh/*.java \
                               android/src/org/qtproject/qt/android/*.java \
                               android-sshd/src/se/vibes/beersshd/*.java)
 
+# R, the class aapt makes from res/, is not made here: a stub per package,
+# naming the drawables the sources use, stands in, so code that sets a
+# notification's icon compiles: it did not since afaaa09 (2026-11-11), unnoticed.
 check-java:
 	@test -n "$(ANDROID_JAVA_SRC)" || { \
 		echo "check-java: no java under android/src -- nothing to compile," >&2; \
@@ -1577,10 +1580,21 @@ check-java:
 	}; \
 	out=$$(mktemp -d) || exit 1; \
 	trap 'rm -rf "$$out"' EXIT INT TERM; \
+	stubs=; \
+	for dir in $(sort $(dir $(ANDROID_JAVA_SRC))); do \
+		ids=$$(grep -ho 'R\.drawable\.[A-Za-z0-9_]*' $$dir*.java | sed 's/^R\.drawable\.//' | sort -u); \
+		[ -n "$$ids" ] || continue; \
+		pkg=$$(sed -n 's/^package \([a-z0-9.]*\);.*/\1/p' $$(ls $$dir*.java | head -1)); \
+		mkdir -p "$$out/stub/$$pkg" || exit 1; \
+		{ printf 'package %s;\npublic final class R {\n\tpublic static final class drawable {\n' "$$pkg"; \
+		  for id in $$ids; do printf '\t\tpublic static final int %s = 0;\n' "$$id"; done; \
+		  printf '\t}\n}\n'; } > "$$out/stub/$$pkg/R.java"; \
+		stubs="$$stubs $$out/stub/$$pkg/R.java"; \
+	done; \
 	javac -nowarn -implicit:none \
 	      -cp "$$plat/android.jar:$$qt/jar/Qt6Android.jar" \
 	      -sourcepath "$$qt/src/android/java/src" \
-	      -d "$$out" $(ANDROID_JAVA_SRC) || exit 1; \
+	      -d "$$out/classes" $(ANDROID_JAVA_SRC) $$stubs || exit 1; \
 	echo "check-java: $(words $(ANDROID_JAVA_SRC)) file(s) compile against $$(basename $$plat)"
 
 .PHONY: check-java
