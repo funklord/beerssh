@@ -68,6 +68,7 @@
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
 	<uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+	<!-- bssh-update: permission (the web-based updater's, sec 19.8: added by `make android-update` only) -->
 
 	<!--
 	  The biometric prompt that gates releasing a stored password
@@ -105,6 +106,7 @@
 	             android:enableOnBackInvokedCallback="false"
 	             android:allowBackup="false"
 	             android:fullBackupOnly="false">
+		<!-- bssh-update: application (its URL and provider, likewise) -->
 
 		<!--
 			configChanges is load-bearing, not boilerplate: handling these

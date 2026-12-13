@@ -22250,8 +22250,46 @@ recommended: it is the rewrite above for a build nobody may need.
 functionality and reading everything", the phone's debugging being off for
 BankID, and "if we have permission problems we can install beersshd in a
 special way though adb or edit permissions". Updates are to go both by this
-and by the browser route (an APK opened in the phone's browser, as
-fuzzypickles' `android-update` builds it), the latter not yet built.
+and by a web-based updater, as fuzzypickles' `android-update` builds
+one.
+
+**The web-based updater [BUILT 2026-12-13].** The holder's name for it,
+given when a session called it "the browser route". `make android-update` builds
+BeerSSH with the updater on and beersshd as it is, and writes what the
+holder's server offers to `ANDROID_UPDATE_OUT`
+(`build-android-update/beerssh` and `/beersshd`): each APK named by its
+versionCode, a `latest.txt` with the code, size and SHA-256, and an
+`index.html` to open on the phone the first time, from
+`tool/update_out.py`, which reads the package from the APK and refuses a
+versionCode not above what the directory already offers. Copying up is the
+holder's, `latest.txt` last.
+
+BeerSSH's updating build (`ANDROID_UPDATE_URL`, by default
+`http://vibes.se/beerssh/update/`, in `build-android-<abi>-update`) is
+`android/` with the install permission, the URL as meta-data and a
+provider added at two markers in a copy of it, and for an http URL leave
+to fetch from that one host in the clear. `BsshUpdater`, ported from
+fuzzypickles' `Updater.java`, then reads `latest.txt` a minute after the
+app starts and every six hours while it runs; a higher versionCode is
+downloaded on an unmetered network only, checked against its size and
+digest, and offered in a notification whose tap opens Android's
+installer. Every other build -- the plain one, the Play bundle, whose
+policy forbids an app updating itself -- has none of it, and the updater
+does nothing there. The signature is the guard, not the server: Android
+installs over the app only an APK signed with its key, so the build signs
+as `make android` does, this account's debug key unless `ANDROID_KEYSTORE`
+names another, the key the phones' copies came with by adb. A different
+key would mean an uninstall, which erases hosts, keys and kept
+scrollback: changing to a release key is the holder's call, made once.
+The first move from a plain build to an updating one goes by the page in
+the phone's browser, since only an updating build asks the server; beersshd
+updates by that page each time, for now. **Seen on the API 36 emulator,
+2026-12-13**: an x86_64 updating build pointed at a local server offering
+its own APK as versionCode 102099 read `latest.txt` a minute after it
+started, downloaded and checked it, put up "BeerSSH 1.02-test is ready",
+and a tap opened Android's installer, which asked once to allow installs
+from BeerSSH and then "Do you want to update this app?"; Update installed
+it, the first-install date unchanged, so the app's data stayed.
 
 **What adb is used for here, and what beersshd can take over:** files, by
 SFTP (already); the system log and the system's own state, by this step; an

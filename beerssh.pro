@@ -363,7 +363,10 @@ android {
     # the same honest path it took before libsixel existed at all.
     DEFINES += BSSH_NO_SIXEL
 
-    ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
+    # The web-based updater's build (sec 19.8) reads a copy of android/
+    # with its permission, URL and provider added; `make android-update`.
+    isEmpty(BSSH_PACKAGE_SOURCE): ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android
+    else: ANDROID_PACKAGE_SOURCE_DIR = $$BSSH_PACKAGE_SOURCE
     # Play rejects any upload whose versionCode is not strictly greater
     # than the last one it accepted, so a hardcoded number is fine for the
     # first upload and blocks every update after it -- which is most of

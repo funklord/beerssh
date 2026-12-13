@@ -76,6 +76,9 @@
 #                        starts (needs adb; sec 12.2)
 #   make android-aab  -- the Android App Bundle Play takes, named and with
 #                        its versionCode reported; needs ANDROID_KEYSTORE
+#   make android-update -- the web-based updater's: BeerSSH that updates
+#                        itself, beersshd, and what the server offers, in
+#                        ANDROID_UPDATE_OUT (sec 19.8)
 #   make android-check -- the Android preflight: kit, NDK, SDK, JDK
 #   make android-play-check -- read the bundle as Play would: signer,
 #                        targetSdk, versionCode, 16 KB alignment
@@ -204,7 +207,7 @@ ARTIFACT_DIR ?= .
 # emulator build and a device build clobbered each other in silence.
 # ANDROID_ABI acquires its value in tool/android.mk, included below `all`;
 # this expands late, so stating it here is safe.
-ANDROID_BUILD_DIR ?= build-android-$(ANDROID_ABI)
+ANDROID_BUILD_DIR ?= build-android-$(ANDROID_ABI)$(if $(ANDROID_UPDATE_URL),-update,)
 
 PREFIX  ?= /usr/local
 DESTDIR ?=
@@ -1828,6 +1831,7 @@ $(ANDROID_BUILD_DIR)/Makefile: android-check $(ANDROID_KIT_SOURCE) $(VTERM_ANDRO
                               $(ANDROID_CLIENT_DEPS) $(ANDROID_CONFIG_SOURCE) fuzznet.pri
 	mkdir -p $(ANDROID_BUILD_DIR)
 	cd $(ANDROID_BUILD_DIR) && $(QT_ANDROID_ROOT)/bin/qmake ../$(ANDROID_PRO) $(QMAKE_CONFIG) \
+	        $(if $(ANDROID_UPDATE_URL),BSSH_PACKAGE_SOURCE=$(abspath $(ANDROID_UPDATE_SOURCE))) \
 	        BSSH_VERSION=$(VERSION) BSSH_VERSION_CODE=$(ANDROID_VERSION_CODE) $(ANDROID_MEDIA_QMAKE) \
 	        $(ANDROID_CLIENT_QMAKE) \
 	        $(if $(ANDROID_SESSION_HELPER),BSSH_SESSION_HELPER=$(abspath $(ANDROID_SESSION_BIN)) \
@@ -2017,7 +2021,7 @@ android-aab: $(ANDROID_BUILD_DIR)/Makefile $(ANDROID_ASSETS)
 ANDROID_PROGRAM ?= $(TARGET)
 ANDROID_ARTIFACT = $(ANDROID_BUILD_DIR)/$(ANDROID_PROGRAM)-$(VERSION)-$(ANDROID_ABI).apk
 
-android: android-fresh $(ANDROID_BUILD_DIR)/Makefile $(ANDROID_ASSETS)
+android: android-fresh $(if $(ANDROID_UPDATE_URL),android-update-source) $(ANDROID_BUILD_DIR)/Makefile $(ANDROID_ASSETS)
 ifneq ($(ANDROID_KEYSTORE),)
 	@# The flags go to androiddeployqt itself, because Qt's generated
 	@# Makefile hardcodes its command line and accepts nothing from here.
@@ -2125,6 +2129,54 @@ android-sshd-aab android-sshd-screenshots android-sshd-store-screenshots:
 
 .PHONY: android-sshd android-sshd-install android-sshd-run android-sshd-log android-sshd-uninstall \
         android-sshd-aab android-sshd-screenshots android-sshd-store-screenshots
+
+# The web-based updater (project.md sec 19.8): BeerSSH built to update
+# itself from ANDROID_UPDATE_URL (BsshUpdater.java), beersshd as it is, and
+# what the holder's server offers written to ANDROID_UPDATE_OUT by
+# tool/update_out.py -- each APK, latest.txt and the page that installs it
+# from the phone's browser the first time. Signed as `make android` signs,
+# with the key the installed copies carry, or Android refuses the update.
+# Raise VERSION's build for each one put up; copy latest.txt up last.
+ANDROID_UPDATE_OUT ?= build-android-update
+ANDROID_UPDATE_DEFAULT = http://vibes.se/beerssh/update/
+android-update: android-sshd
+	$(MAKE) --no-print-directory android ANDROID_UPDATE_URL=$(or $(ANDROID_UPDATE_URL),$(ANDROID_UPDATE_DEFAULT))
+	python3 tool/update_out.py \
+		build-android-$(ANDROID_ABI)-update/$(TARGET)-$(VERSION)-$(ANDROID_ABI).apk \
+		$$(ls -d $(ANDROID_SDK_ROOT)/build-tools/* | tail -1)/aapt2 $(ANDROID_UPDATE_OUT)/beerssh
+	python3 tool/update_out.py build-sshd-android-$(ANDROID_ABI)/$(SSHD_TARGET)-$(VERSION)-$(ANDROID_ABI).apk \
+		$$(ls -d $(ANDROID_SDK_ROOT)/build-tools/* | tail -1)/aapt2 $(ANDROID_UPDATE_OUT)/beersshd
+
+.PHONY: android-update
+
+# The package source of an updating build: android/ with what the updater
+# needs filled in at its two markers -- the install permission, the URL as
+# meta-data and the provider that hands the download to the installer --
+# and, for an http URL, leave to fetch from that one host in the clear.
+# Made afresh each build, in the build's own directory; refused if a marker
+# is gone, since the build would then quietly be one that never updates.
+ANDROID_UPDATE_SOURCE = $(ANDROID_BUILD_DIR)/package-source
+ANDROID_UPDATE_HOST = $(firstword $(subst :, ,$(firstword $(subst /, ,$(patsubst https://%,%,$(patsubst http://%,%,$(ANDROID_UPDATE_URL)))))))
+.PHONY: android-update-source
+android-update-source:
+	@case "$(ANDROID_UPDATE_URL)" in https://?*/|http://?*/) ;; \
+	*) echo "android: ANDROID_UPDATE_URL must be an http(s) directory ending in a slash: $(ANDROID_UPDATE_URL)" >&2; exit 1 ;; esac
+	@case "$(ANDROID_BUILD_DIR)" in build-android-*-update) ;; \
+	*) echo "android: an updating build belongs in build-android-<abi>-update, not $(ANDROID_BUILD_DIR)" >&2; exit 1 ;; esac
+	rm -rf $(ANDROID_UPDATE_SOURCE)
+	mkdir -p $(ANDROID_BUILD_DIR)
+	cp -r android $(ANDROID_UPDATE_SOURCE)
+	sed -i \
+		-e 's|^\s*<!-- bssh-update: permission.*|\t<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>|' \
+		-e 's|^\s*<!-- bssh-update: application.*|\t\t<meta-data android:name="se.vibes.beerssh.update_url" android:value="$(ANDROID_UPDATE_URL)"/>\n\t\t<provider android:name=".BsshUpdater$$Provider" android:authorities="se.vibes.beerssh.update" android:exported="false" android:grantUriPermissions="true"/>|' \
+		$(if $(filter http://%,$(ANDROID_UPDATE_URL)),-e 's|android:allowBackup="false"|android:allowBackup="false" android:networkSecurityConfig="@xml/bssh_update_network"|') \
+		$(ANDROID_UPDATE_SOURCE)/AndroidManifest.xml
+	$(if $(filter http://%,$(ANDROID_UPDATE_URL)),mkdir -p $(ANDROID_UPDATE_SOURCE)/res/xml && \
+		printf '<?xml version="1.0" encoding="utf-8"?>\n<network-security-config>\n\t<domain-config cleartextTrafficPermitted="true">\n\t\t<domain includeSubdomains="false">%s</domain>\n\t</domain-config>\n</network-security-config>\n' \
+		       '$(ANDROID_UPDATE_HOST)' > $(ANDROID_UPDATE_SOURCE)/res/xml/bssh_update_network.xml)
+	@grep -q 'REQUEST_INSTALL_PACKAGES' $(ANDROID_UPDATE_SOURCE)/AndroidManifest.xml && \
+	 grep -q 'se.vibes.beerssh.update_url' $(ANDROID_UPDATE_SOURCE)/AndroidManifest.xml || { \
+		echo "android: the updater's markers are gone from android/AndroidManifest.xml" >&2; exit 1; }
 
 # sec 12.2's other half for Android: is it signed by who you think, and
 # does the artifact install and run?
