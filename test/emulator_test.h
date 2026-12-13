@@ -79,6 +79,7 @@ private slots:
 	void an_enormous_link_is_dropped_whole_and_shown_short();
 	void erase_saved_lines_actually_empties_the_scrollback();
 	void the_kitty_flags_stack_is_bounded();
+	void a_bare_kitty_push_and_pop_take_their_defaults();
 	void the_hyperlink_table_is_bounded_and_a_reset_empties_it();
 	void synchronised_output_holds_the_repaint();
 	void synchronised_output_releases_itself_if_abandoned();

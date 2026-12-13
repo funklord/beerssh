@@ -16075,6 +16075,13 @@ the zero it started from rather than on whatever eviction left behind.
 same reason `scrollback().count()` and `images().count()` do. A bound
 nothing can observe is a bound nothing can test, and the sabotage reports
 the depth it reached (5001) rather than merely that it was too big.
+**And a bare push or pop read the missing argument as a number**
+(2026-12-13). libvterm hands an argument left out over as
+`CSI_ARG_MISSING`, 2^31-1, so a bare `CSI > u` pushed 31 -- every flag, and
+Ctrl+C then went out as an escape rather than a SIGINT -- and a bare
+`CSI < u` emptied the stack where it pops one. Both take the
+specification's defaults now (0 and 1), as does a bare `CSI = u`;
+`a_bare_kitty_push_and_pop_take_their_defaults`.
 
 **And the hyperlink cap was only half a cap, which its own commit message
 had already said.** `e7c7fc3` bounded ONE uri at 4096 characters and

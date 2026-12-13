@@ -783,8 +783,14 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 		 */
 		if (!self->features.enabled(bssh_term_features_t::KITTY_KEYBOARD)) return 0;
 
+		/*
+		 * An argument left out reaches here as CSI_ARG_MISSING, which
+		 * read as a number pushed 31, every flag, for a bare CSI > u,
+		 * and popped the whole stack for a bare CSI < u. The defaults
+		 * are 0 and 1.
+		 */
 		if (lead == ">") {
-			const int flags = (argcount > 0 ? int(args[0]) : 0) & BSSH_KITTY_SUPPORTED_FLAGS;
+			const int flags = (argcount > 0 ? int(CSI_ARG_OR(args[0], 0)) : 0) & BSSH_KITTY_SUPPORTED_FLAGS;
 
 			/*
 			 * At the cap the entry ABOVE the base goes, not the base
@@ -803,7 +809,8 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 			return 1;
 		}
 		if (lead == "<") {
-			const int count = argcount > 0 && args[0] > 0 ? int(args[0]) : 1;
+			const long asked = argcount > 0 ? CSI_ARG_OR(args[0], 1) : 1;
+			const int count = asked > 0 ? int(asked > BSSH_MAX_KITTY_STACK ? BSSH_MAX_KITTY_STACK : asked) : 1;
 			/*
 			 * A pop that would empty the stack resets the flags, which
 			 * is the specification's rule and not the same thing as
@@ -822,8 +829,8 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 			return 1;
 		}
 		if (lead == "=") {
-			const int flags = (argcount > 0 ? int(args[0]) : 0) & BSSH_KITTY_SUPPORTED_FLAGS;
-			const int mode = argcount > 1 ? int(args[1]) : 1;
+			const int flags = (argcount > 0 ? int(CSI_ARG_OR(args[0], 0)) : 0) & BSSH_KITTY_SUPPORTED_FLAGS;
+			const int mode = argcount > 1 ? int(CSI_ARG_OR(args[1], 1)) : 1;
 			int current = self->kitty_stack_ref().last();
 			if (mode == 2) {
 				current |= flags;

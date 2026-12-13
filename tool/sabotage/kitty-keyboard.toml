@@ -130,3 +130,17 @@ file = "src/input/input_router.cpp"
 find = "\t\t\tif (!(press.modifiers & bssh_emulator::MOD_CTRL)) press.text.append(codepoint);"
 replace = "\t\t\tpress.text.append(codepoint);"
 expect = "kitty_reaches_the_on_screen_keyboard_too"
+
+[[sabotage]]
+name = "a bare kitty push pushes every flag"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\tconst int flags = (argcount > 0 ? int(CSI_ARG_OR(args[0], 0)) : 0) & BSSH_KITTY_SUPPORTED_FLAGS;\n\n"
+replace = "\t\t\tconst int flags = (argcount > 0 ? int(args[0]) : 0) & BSSH_KITTY_SUPPORTED_FLAGS;\n\n"
+expect = "a_bare_kitty_push_and_pop_take_their_defaults"
+
+[[sabotage]]
+name = "a bare kitty pop empties the stack"
+file = "src/term/emulator_vterm.cpp"
+find = "CSI_ARG_OR(args[0], 1) : 1;"
+replace = "args[0] : 1;"
+expect = "a_bare_kitty_push_and_pop_take_their_defaults"

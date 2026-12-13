@@ -1662,6 +1662,26 @@ void emulator_test::the_hyperlink_table_is_bounded_and_a_reset_empties_it() {
 	QCOMPARE(emulator.link_count(), 0);
 }
 
+void emulator_test::a_bare_kitty_push_and_pop_take_their_defaults() {
+	/*
+	 * CSI > u with no flags pushes 0 and CSI < u with no count pops one:
+	 * the specification's defaults. libvterm hands a missing argument
+	 * over as a large number, which read as one pushed every flag -- Ctrl+C
+	 * then sent as an escape, never a SIGINT -- and popped the stack bare.
+	 */
+	bssh_emulator emulator(80, 24);
+	emulator.feed(QByteArrayLiteral("\x1b[>u"));
+	QCOMPARE(emulator.kitty_stack_depth(), 2);
+	QCOMPARE(emulator.kitty_keyboard_flags(), 0);
+	emulator.feed(QByteArrayLiteral("\x1b[>1u\x1b[>3u\x1b[<u"));
+	QCOMPARE(emulator.kitty_stack_depth(), 3);
+	QCOMPARE(emulator.kitty_keyboard_flags(), 1);
+	emulator.feed(QByteArrayLiteral("\x1b[=u"));
+	QCOMPARE(emulator.kitty_keyboard_flags(), 0);
+	emulator.feed(QByteArrayLiteral("\x1b[=5;u"));
+	QCOMPARE(emulator.kitty_keyboard_flags(), 5);
+}
+
 void emulator_test::the_kitty_flags_stack_is_bounded() {
 	/*
 	 * CSI > flags u pushes a kitty keyboard mode. The pop beside it is
