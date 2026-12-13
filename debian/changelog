@@ -1,3 +1,18 @@
+beerssh (1.02-005) unstable; urgency=medium
+
+  * A program that asks for mode 2027 gets emoji sequences as one cell:
+    a family, a skin tone, a flag, and U+FE0F making a picture two
+    columns wide; a kept shell's repaint carries the mode.
+  * Workspaces, whole-window tabs each with its own panes, switched with
+    Ctrl+Alt+PgDown and PgUp; those chords and maximise no longer crash
+    when typed into a terminal with no menu bar.
+  * Android: BeerSSH can update itself from a web server; the full
+    keyboard keeps its space bar on both pages, with labels sized to keys.
+  * beersshd: `install PATH` installs an APK from its folder, asking on
+    the phone the first time and updating quietly after.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 13 Dec 2026 13:39:25 +0100
+
 beerssh (1.02-004) unstable; urgency=medium
 
   * Shells are kept on the server by default, where it runs
