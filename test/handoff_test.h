@@ -11,6 +11,7 @@ class handoff_test : public QObject {
 	Q_OBJECT
 
 private slots:
+	void init();
 	void a_live_session_moves_to_another_process();
 	void a_hover_says_where_and_then_that_it_left();
 	void only_sockets_nobody_listens_on_are_swept();

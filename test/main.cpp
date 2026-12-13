@@ -8,6 +8,7 @@
 #include <QtTest>
 
 #ifndef _WIN32
+#include "model/size_hold.h"
 #include "pty_host.h"
 #endif
 
@@ -301,6 +302,13 @@ static int run_test(int argc, char *argv[]) {
 	 */
 	const QByteArray only = qgetenv("BSSH_TEST_CLASSES");
 	if (!only.isEmpty() && !only.split(',').contains(test_t::staticMetaObject.className())) return 0;
+
+	/*
+	 * From a settled size hold: one an earlier class's window left
+	 * settling holds the sessions this class makes, and a resize then
+	 * waits (bssh_size_hold; pty_session_test on macOS, 2026-12-13).
+	 */
+	QTest::qWaitFor([] { return !bssh_size_hold::instance()->held(); }, 5000);
 
 	test_t instance;
 	/*

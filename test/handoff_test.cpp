@@ -39,6 +39,7 @@
 #include "model/profile_store.h"
 #include "model/session.h"
 #include "model/session_registry.h"
+#include "model/size_hold.h"
 #include "ui/layout_manager.h"
 #include "ui/main_window.h"
 #include "model/program_watch.h"
@@ -1654,6 +1655,11 @@ int bssh_handoff_swap_mode() {
  * swap between two programs*). Reported by the holder, 2026-12-11: the one
  * dropped on became a tab, and the other program closed up the space.
  */
+/* Each test from a settled size hold, as layout_test's (bssh_size_hold). */
+void handoff_test::init() {
+	QTRY_VERIFY_WITH_TIMEOUT(!bssh_size_hold::instance()->held(), 5000);
+}
+
 void handoff_test::an_arrival_lands_where_its_zone_showed() {
 	/*
 	 * The holder, 2026-12-14: a terminal dragged from another window was
