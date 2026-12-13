@@ -194,21 +194,23 @@ struct served_channel_t {
 	ssh_channel channel = nullptr;
 	struct ssh_channel_callbacks_struct callbacks;
 
-	enum kind_t { OPEN, SFTP, HELPER, PAIRING } kind = OPEN;
+	enum kind_t { OPEN, SFTP, HELPER, ANSWER } kind = OPEN;
 	bool finished = false;
 
 	sftp_session sftp = nullptr;
 	std::unique_ptr<bssh_sftp_handler> handler;
 
-	/* A pairing asked for (config's pair_device): answered by whichever
-	 * thread the host is kept on, read by this connection's loop. */
-	struct pairing_t {
+	/* A pairing or an install asked for (config's pair_device and
+	 * install_package): answered by whichever thread does it, read by
+	 * this connection's loop -- what to print, or why it failed. */
+	struct answer_t {
 		std::mutex lock;
 		bool done = false;
 		QByteArray image;
 		QString why;
+		QString failed;   /* why, where none was given */
 	};
-	std::shared_ptr<pairing_t> pairing;
+	std::shared_ptr<answer_t> answer;
 
 	bssh_helper_process_t helper;
 	QList<QByteArray> arguments;
@@ -856,11 +858,11 @@ bool pump_helper(served_channel_t *served) {
 }
 
 /*
- * A pairing's answer, once the keeper has it: the image on stdout and exit
- * 0, as `beersshd --fuzznet-pair` prints it, or why on stderr and exit 1.
- * True when it sent something.
+ * A pairing's or an install's answer, once it is there: the image, or the
+ * installer's line, on stdout and exit 0, as `beersshd --fuzznet-pair`
+ * prints one, or why on stderr and exit 1. True when it sent something.
  */
-bool pump_pairing(served_channel_t *served) {
+bool pump_answer(served_channel_t *served) {
 	if (!ssh_channel_is_open(served->channel)) {
 		served->finished = true;
 		return false;
@@ -868,16 +870,16 @@ bool pump_pairing(served_channel_t *served) {
 	QByteArray image;
 	QString why;
 	{
-		std::lock_guard<std::mutex> held(served->pairing->lock);
-		if (!served->pairing->done) return false;
-		image = served->pairing->image;
-		why = served->pairing->why;
+		std::lock_guard<std::mutex> held(served->answer->lock);
+		if (!served->answer->done) return false;
+		image = served->answer->image;
+		why = served->answer->why.isEmpty() ? served->answer->failed : served->answer->why;
 	}
 	if (!image.isEmpty()) {
 		const QByteArray line = image + '\n';
 		ssh_channel_write(served->channel, line.constData(), uint32_t(line.size()));
 	} else {
-		const QByteArray line = (why.isEmpty() ? QStringLiteral("pairing failed") : why).toUtf8() + '\n';
+		const QByteArray line = why.toUtf8() + '\n';
 		ssh_channel_write_stderr(served->channel, line.constData(), uint32_t(line.size()));
 	}
 	ssh_channel_request_send_exit_status(served->channel, image.isEmpty() ? 1 : 0);
@@ -950,8 +952,8 @@ void bssh_sshd::serve_channels(connection_t *connection) {
 				watch(served.get(), loop, served->finished);
 			} else if (served->kind == served_channel_t::SFTP) {
 				pump_sftp(served.get(), session, root, changed);
-			} else if (served->kind == served_channel_t::PAIRING) {
-				busy |= pump_pairing(served.get());
+			} else if (served->kind == served_channel_t::ANSWER) {
+				busy |= pump_answer(served.get());
 			} else if (!ssh_channel_is_open(served->channel)) {
 				served->finished = true;   /* opened, asked for nothing, closed */
 			}
@@ -1117,6 +1119,34 @@ int on_served_exec(ssh_session, ssh_channel, const char *command, void *userdata
 	 * command lines device_tools.h takes, run like the helper -- execv,
 	 * every other descriptor closed, its output this channel's.
 	 */
+	/*
+	 * And an APK in the folder installed, adb's `install` (sec 19.8):
+	 * handed to the app, which asks the phone's installer and answers
+	 * when that has.
+	 */
+	QString apk;
+	const auto &install_package = connection->owner->config().install_package;
+	if (connection->owner->config().device_tools && install_package
+	    && bssh_install_request(QByteArray(command), QFile::decodeName(connection->owner->config().root),
+	                            &apk)) {
+		auto installing = std::make_shared<served_channel_t::answer_t>();
+		installing->failed = QStringLiteral("install failed");
+		served->answer = installing;
+		served->kind = served_channel_t::ANSWER;
+		connection->requested = true;
+		emit connection->owner->logged(QStringLiteral("%1: %2 asked to install %3")
+		                               .arg(connection->peer, connection->user, apk));
+		install_package(apk, [installing](bool installed, const QString &message) {
+			std::lock_guard<std::mutex> held(installing->lock);
+			if (installing->done) return;
+			installing->image = installed ? message.toUtf8() : QByteArray();
+			if (installed && installing->image.isEmpty()) installing->image = "installed";
+			installing->why = installed ? QString() : message;
+			installing->done = true;
+		});
+		return SSH_OK;
+	}
+
 	QByteArray tool;
 	QList<QByteArray> tool_arguments;
 	if (connection->owner->config().device_tools
@@ -1147,9 +1177,10 @@ int on_served_exec(ssh_session, ssh_channel, const char *command, void *userdata
 	 */
 	const auto &pair_device = connection->owner->config().pair_device;
 	if (pair_device && QByteArray(command) == "beersshd --fuzznet-pair") {
-		auto pairing = std::make_shared<served_channel_t::pairing_t>();
-		served->pairing = pairing;
-		served->kind = served_channel_t::PAIRING;
+		auto pairing = std::make_shared<served_channel_t::answer_t>();
+		pairing->failed = QStringLiteral("pairing failed");
+		served->answer = pairing;
+		served->kind = served_channel_t::ANSWER;
 		connection->requested = true;
 		emit connection->owner->logged(QStringLiteral("%1: %2 asked to pair a device over fuzznet")
 		                               .arg(connection->peer, connection->user));

@@ -78,6 +78,17 @@
 	<uses-permission android:name="android.permission.DUMP"/>
 	<!-- dumpsys activity wants it too (appops set ... GET_USAGE_STATS allow). -->
 	<uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+	<!--
+		And adb's install, for a login's `install PATH` (sec 19.8,
+		SshdInstall): Android asks the person holding the phone the first
+		time for each app, and once beersshd installed an app, updates it
+		without asking from Android 12. Only where "Answer logcat, dumpsys,
+		getprop and install" is on. Whether Play would take it in a listed
+		app is the holder's question, with READ_LOGS and DUMP.
+	-->
+	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+	<!-- Without it Android asks every time, its installer of record or not. -->
+	<uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
 
 	<supports-screens
 	        android:anyDensity="true"

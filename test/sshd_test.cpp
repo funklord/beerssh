@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cerrno>
 #include <ctime>
+#include <mutex>
 #include <thread>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -139,6 +140,8 @@ void sshd_test::cleanup() {
 	if (m_server) m_server->stop();
 	m_server.reset();
 	m_pair_device = nullptr;
+	m_device_tools = false;
+	m_install_package = nullptr;
 	m_dir.reset();
 }
 
@@ -419,6 +422,8 @@ bool sshd_test::start_server(long exchange_seconds, const QByteArray &session_he
 	config.exchange_seconds = exchange_seconds;
 	config.session_helper = session_helper;
 	config.pair_device = m_pair_device;
+	config.device_tools = m_device_tools;
+	config.install_package = m_install_package;
 
 	m_server = std::make_unique<bssh_sshd>();
 	QString error;
@@ -1110,6 +1115,91 @@ void sshd_test::a_login_pairs_a_device_where_the_host_can() {
 	               QByteArray(), &output) != 0);
 	QVERIFY2(output.contains("request failed"), output.constData());
 	QCOMPARE(asked.load(), 2);
+}
+
+/*
+ * adb's install, asked of a phone's beersshd (sec 19.8): an APK in the
+ * folder, handed to whatever installs -- here a thread of the test's, as
+ * Android's installer answers from its own -- and the answer printed, or
+ * why with a failing status. Nothing outside the folder, and nothing
+ * with the reading tools switched off.
+ */
+void sshd_test::a_login_installs_an_apk_from_the_folder() {
+	if (QStandardPaths::findExecutable(QStringLiteral("ssh")).isEmpty()) QSKIP("no ssh client");
+	QVERIFY(QDir().mkpath(m_root + QStringLiteral("/Download")));
+	QVERIFY(write_file(m_root + QStringLiteral("/Download/app.apk"), "PK\x03\x04"));
+	QVERIFY(write_file(m_root + QStringLiteral("/Download/app.txt"), "PK\x03\x04"));
+	QVERIFY(write_file(m_outside + QStringLiteral("/other.apk"), "PK\x03\x04"));
+	QVERIFY(QFile::link(m_outside + QStringLiteral("/other.apk"), m_root + QStringLiteral("/Download/link.apk")));
+
+	QString apk;
+	QVERIFY(bssh_install_request("install Download/app.apk", m_root, &apk));
+	QCOMPARE(apk, QFileInfo(m_root + QStringLiteral("/Download/app.apk")).canonicalFilePath());
+	QVERIFY(bssh_install_request("install /Download/app.apk", m_root, &apk));
+	for (const char *refused : { "install Download/missing.apk", "install ../outside/other.apk",
+	                             "install escape/other.apk", "install Download/link.apk",
+	                             "install Download/app.txt", "install Download", "install /.apk",
+	                             "install Download/app.apk x", "install  Download/app.apk",
+	                             "install Download/a;b.apk", "pm install Download/app.apk", "install" }) {
+		apk.clear();
+		QVERIFY2(!bssh_install_request(QByteArray(refused), m_root, &apk), refused);
+		QVERIFY(apk.isEmpty());
+	}
+
+	QStringList asked;
+	std::mutex asked_lock;
+	m_device_tools = true;
+	m_install_package = [&asked, &asked_lock](const QString &path, bssh_sshd_config_t::install_done_t done) {
+		int which = 0;
+		{
+			std::lock_guard<std::mutex> held(asked_lock);
+			asked.append(path);
+			which = int(asked.size());
+		}
+		std::thread([which, done] {
+			std::this_thread::sleep_for(std::chrono::milliseconds(300));
+			if (which == 1) done(true, QStringLiteral("installed se.example.app"));
+			else done(false, QStringLiteral("INSTALL_FAILED_UPDATE_INCOMPATIBLE"));
+		}).detach();
+	};
+	if (!start_server()) QSKIP("the OpenSSH client is not installed");
+
+	QStringList args = client_options(m_config + QStringLiteral("/client"));
+	args << QStringLiteral("-p") << QString::number(m_server->port()) << QStringLiteral("127.0.0.1");
+	QByteArray output;
+	QCOMPARE(client(QStringLiteral("ssh"), QStringList(args) << QStringLiteral("install Download/app.apk"),
+	                QByteArray(), &output), 0);
+	QCOMPARE(output, QByteArray("installed se.example.app\n"));
+	QCOMPARE(client(QStringLiteral("ssh"), QStringList(args) << QStringLiteral("install /Download/app.apk"),
+	                QByteArray(), &output), 1);
+	QVERIFY2(output.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE"), output.constData());
+	QVERIFY(client(QStringLiteral("ssh"), QStringList(args) << QStringLiteral("install Download/link.apk"),
+	               QByteArray(), &output) != 0);
+	{
+		std::lock_guard<std::mutex> held(asked_lock);
+		const QString app = QFileInfo(m_root + QStringLiteral("/Download/app.apk")).canonicalFilePath();
+		QCOMPARE(asked, QStringList({ app, app }));
+	}
+
+	/*
+	 * Switched off, as the reading tools are -- with kept sessions on, so
+	 * that commands are answered at all and the switch is what refuses.
+	 */
+	m_server->stop();
+	m_device_tools = false;
+	for (const char *name : { "/client", "/client.pub", "/authorized_keys" })
+		QVERIFY(QFile::remove(m_config + QLatin1String(name)));
+	const QString helper = m_config + QStringLiteral("/beerssh-session");
+	QVERIFY(write_file(helper, "#!/bin/sh\nexit 99\n"));
+	QVERIFY(QFile::setPermissions(helper, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+	                                      | QFileDevice::ExeOwner));
+	QVERIFY(start_server(30, QFile::encodeName(helper)));
+	args = client_options(m_config + QStringLiteral("/client"));
+	args << QStringLiteral("-p") << QString::number(m_server->port()) << QStringLiteral("127.0.0.1");
+	QVERIFY(client(QStringLiteral("ssh"), QStringList(args) << QStringLiteral("install Download/app.apk"),
+	               QByteArray(), &output) != 0);
+	std::lock_guard<std::mutex> held(asked_lock);
+	QCOMPARE(asked.size(), 2);
 }
 
 void sshd_test::a_kept_session_comes_back_through_beersshd() {

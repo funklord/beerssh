@@ -13122,7 +13122,12 @@ is found:
   copy (`screen_model`) keeps 6 characters a cell: its format is the
   wire's, and a replayed family loses its last member until the next
   redraw. `grapheme_clusters_are_one_cell_in_mode_2027`;
-  `tool/sabotage/grapheme.toml`.
+  `tool/sabotage/grapheme.toml`. **Seen on the API 36 emulator,
+  2026-12-13**: one line `cat` twice, mode 2027 off and then on -- off,
+  the technologist's tone, laptop and each of the family in cells of their
+  own; on, the technologist with her tone, the family, Sweden's flag, the
+  red heart and a dark-toned thumbs-up one picture of two cells each,
+  every bar after them in its column.
 - **Box-drawing glyphs advance by exactly one cell, and that is now checked
   rather than looked at.** The cell is measured from `W` (§9.5), so a face
   whose `U+2500` advanced by even a fraction less would leave a hairline at
@@ -22328,8 +22333,7 @@ SFTP (already); the system log and the system's own state, by this step; an
 app's private files, not at all (Android keeps each app's directory from
 every other, beersshd included); taps and screenshots, not at all (only adb
 or an accessibility service, which Play polices and which would share the
-phone with TalkBack); installing, a later step (an install permission, a
-build not for Play).
+phone with TalkBack); installing, by the second step below.
 
 **The first step: logcat, dumpsys and getprop.** With "Answer logcat,
 dumpsys and getprop" on in beersshd's window (off by default; Android only,
@@ -22360,6 +22364,39 @@ dismissed unanswered. **Play**: both are system
 permissions that Play's review may question in a listed app; whether to
 keep them in the Play build is the holder's, with the rest of the listing.
 `sshd_test::only_androids_reading_tools_are_run`.
+
+**The second step: `install PATH` [BUILT 2026-12-13].** adb's own word, for
+the holder's "updates ... both by this and by a web-based updater": an APK
+in the served folder, named as an SFTP client names it (`install
+Download/beerssh.apk`), is handed to Android's installer, and the login is
+answered with what the installer said -- `installed se.vibes.beerssh` and
+status 0, or its reason and 1. Under the same switch as the reading tools,
+renamed "Answer logcat, dumpsys, getprop and install". Not `pm install`
+run as a program, which needs a permission only the system holds: the
+app opens a PackageInstaller session (`SshdInstall`), which needs
+`REQUEST_INSTALL_PACKAGES`, declared for every beersshd build as READ_LOGS
+and DUMP are, and with them the holder's question for a Play listing.
+Android asks the person holding the phone the first time for each app;
+since beersshd may not open a screen from the background, a notification
+carries the question, and the login waits ten minutes at most for it. Once
+beersshd has installed an app, updates of it from Android 12 go through
+without asking (`USER_ACTION_NOT_REQUIRED`, which also needs
+`UPDATE_PACKAGES_WITHOUT_USER_ACTION` declared -- without it Android asked
+every time), so a computer can then put a new BeerSSH on the phone by
+`scp` and `ssh ... install`. **Seen on the API 36 emulator, 2026-12-13**,
+over the in-device relay: the first `install Download/beerssh.apk` put up
+"Install se.vibes.beerssh?", whose tap led to Android's "allow from this
+source" (going there aborted that install, answered over SSH as
+`INSTALL_FAILED_ABORTED: User rejected permissions`, status 1); asked again,
+"Do you want to update this app?", Update, and the login printed
+`installed se.vibes.beerssh` with status 0 -- 1.0 to 1.02-004, the first
+install date kept, beersshd now its installer of record. The third went
+through in five seconds with beersshd in the background and nothing
+asked. A tap first brought back the Settings page the installer's task
+still held; the question now opens in a task of its own. The path must be a
+file inside the folder once links are followed, plain characters, ending
+in `.apk`; the answer comes back the way Pair Over Fuzznet's does.
+`sshd_test::a_login_installs_an_apk_from_the_folder`.
 
 ## From fmake: `--eject` needs one define the README's fmake line does not
 

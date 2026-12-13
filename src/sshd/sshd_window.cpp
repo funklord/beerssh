@@ -131,7 +131,7 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	 * what any app wrote to it.
 	 */
 	if (m_platform->has_device_tools()) {
-		auto *tools = new QCheckBox(tr("Answer logcat, dumpsys and getprop"));
+		auto *tools = new QCheckBox(tr("Answer logcat, dumpsys, getprop and install"));
 		tools->setObjectName(QStringLiteral("sshd-device-tools"));
 		tools->setChecked(QSettings().value(QStringLiteral("device_tools"), false).toBool());
 		connect(tools, &QCheckBox::toggled, this,
@@ -143,8 +143,9 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 		                                   "android.permission.DUMP and then "
 		                                   "android.permission.PACKAGE_USAGE_STATS. Other apps' log "
 		                                   "lines need READ_LOGS the same way, and Android asks on "
-		                                   "this phone each time. Takes effect the next time serving "
-		                                   "starts.")));
+		                                   "this phone each time. install PATH installs an APK from "
+		                                   "this folder, asking on this phone the first time. Takes "
+		                                   "effect the next time serving starts.")));
 	}
 
 	/*

@@ -70,6 +70,18 @@ struct bssh_sshd_config_t {
 	 */
 	using pair_done_t = std::function<void(const QByteArray &image, const QString &why)>;
 	std::function<void(pair_done_t done)> pair_device;
+
+	/*
+	 * Where device_tools is on and this platform can install (sec 19.8):
+	 * a login may run "install PATH" for an APK in the folder, adb's own
+	 * word (device_tools.h), and is answered with what the installer
+	 * said. Called on the connection's thread with the APK's full path,
+	 * it must not block: it calls `done` once, from any thread, with
+	 * whether the package was installed and a line saying so or why. It
+	 * may be called after the client has gone.
+	 */
+	using install_done_t = std::function<void(bool installed, const QString &message)>;
+	std::function<void(const QString &apk, install_done_t done)> install_package;
 };
 
 /*

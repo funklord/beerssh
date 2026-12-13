@@ -192,6 +192,12 @@ void bssh_sshd_keeper::start() {
 	 */
 	config.device_tools = m_platform->has_device_tools()
 	                      && QSettings().value(QStringLiteral("device_tools"), false).toBool();
+	if (config.device_tools && m_platform->can_install()) {
+		bssh_sshd_platform *platform = m_platform;
+		config.install_package = [platform](const QString &apk, bssh_sshd_config_t::install_done_t done) {
+			platform->install_package(apk, done);
+		};
+	}
 
 	QString error;
 	if (!m_server.start(config, &error)) {

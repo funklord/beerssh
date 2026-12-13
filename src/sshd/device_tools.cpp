@@ -1,5 +1,7 @@
 #include "sshd/device_tools.h"
 
+#include <QFileInfo>
+
 namespace {
 
 const int MAX_WORDS = 32;
@@ -79,5 +81,24 @@ bool bssh_device_tool(const QByteArray &command, QByteArray *program, QList<QByt
 
 	*program = QByteArrayLiteral("/system/bin/") + tool;
 	*arguments = words;
+	return true;
+}
+
+bool bssh_install_request(const QByteArray &command, const QString &root, QString *apk) {
+	const QList<QByteArray> words = command.split(' ');
+	if (words.size() != 2 || words.first() != "install") return false;
+	QByteArray name = words.at(1);
+	if (name.size() > 1024 || !name.endsWith(".apk")) return false;
+	for (const QByteArray &part : name.split('/'))
+		if (!part.isEmpty() && !plain(part, "+")) return false;
+	while (name.startsWith('/')) name.remove(0, 1);
+	if (name.isEmpty()) return false;
+
+	const QString top = QFileInfo(root).canonicalFilePath();
+	if (top.isEmpty()) return false;
+	const QString inside = top.endsWith(QLatin1Char('/')) ? top : top + QLatin1Char('/');
+	const QString found = QFileInfo(inside + QString::fromUtf8(name)).canonicalFilePath();
+	if (found.isEmpty() || !QFileInfo(found).isFile() || !found.startsWith(inside)) return false;
+	*apk = found;
 	return true;
 }

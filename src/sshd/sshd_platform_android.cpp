@@ -6,11 +6,37 @@
 #include <QJniObject>
 #include <QNetworkInterface>
 
+#include <map>
+#include <mutex>
+
 namespace {
 
 const char *const SERVICE_CLASS = "se/vibes/beersshd/SshdService";
 const char *const STORAGE_CLASS = "se/vibes/beersshd/SshdStorage";
 const char *const BOOT_CLASS = "se/vibes/beersshd/SshdBoot";
+const char *const INSTALL_CLASS = "se/vibes/beersshd/SshdInstall";
+
+/*
+ * Installs under way (sec 19.8), by the token SshdInstall answers with:
+ * each `done` called once, by whichever answer comes first -- the
+ * installer's, or SshdInstall giving up on a confirmation nobody gave.
+ */
+std::mutex g_installs_lock;
+std::map<jlong, bssh_sshd_platform::install_done_t> g_installs;
+jlong g_next_install = 1;
+
+void installed(JNIEnv *, jclass, jlong token, jboolean done, jstring message) {
+	const QString text = QJniObject(message).toString();
+	bssh_sshd_platform::install_done_t answer;
+	{
+		std::lock_guard<std::mutex> held(g_installs_lock);
+		const auto found = g_installs.find(token);
+		if (found == g_installs.end()) return;
+		answer = found->second;
+		g_installs.erase(found);
+	}
+	answer(done == JNI_TRUE, text);
+}
 
 QJniObject android_context() {
 	return QNativeInterface::QAndroidApplication::context();
@@ -35,6 +61,10 @@ public:
 		};
 		QJniEnvironment env;
 		env.registerNativeMethods(SERVICE_CLASS, &method, 1);
+		const JNINativeMethod answer = {
+			"nativeInstalled", "(JZLjava/lang/String;)V", reinterpret_cast<void *>(installed)
+		};
+		env.registerNativeMethods(INSTALL_CLASS, &answer, 1);
 	}
 
 	QString storage_root() const override {
@@ -172,6 +202,29 @@ public:
 	 * write, so it cannot be copied out and run instead.
 	 */
 	bool has_device_tools() const override { return true; }
+
+	/* SshdInstall: Android's PackageInstaller, from a thread of its own. */
+	bool can_install() const override { return true; }
+	void install_package(const QString &apk, install_done_t done) override {
+		const QJniObject context = android_context();
+		if (!context.isValid()) {
+			done(false, QStringLiteral("no Android context to install from"));
+			return;
+		}
+		jlong token = 0;
+		{
+			std::lock_guard<std::mutex> held(g_installs_lock);
+			token = g_next_install++;
+			g_installs[token] = done;
+		}
+		QJniObject::callStaticMethod<void>(INSTALL_CLASS, "install",
+		                                   "(Landroid/content/Context;Ljava/lang/String;J)V",
+		                                   context.object(), QJniObject::fromString(apk).object<jstring>(),
+		                                   token);
+		if (QJniEnvironment().checkAndClearExceptions())
+			installed(nullptr, nullptr, token, JNI_FALSE,
+			          QJniObject::fromString(QStringLiteral("the installer could not be asked")).object<jstring>());
+	}
 
 	QString session_helper() const override {
 		return native_program(QStringLiteral("libbeerssh_session.so"));

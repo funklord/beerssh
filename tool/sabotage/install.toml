@@ -1,0 +1,42 @@
+# beersshd's `install PATH`, adb's install for a phone whose debugging is
+# off (sec 19.8, SshdInstall). make test.
+
+# Answered with the reading tools switched off.
+[[sabotage]]
+name = "install outside the switch"
+file = "src/sshd/sshd.cpp"
+find = "\tif (connection->owner->config().device_tools && install_package\n"
+replace = "\tif (install_package\n"
+expect = "a_login_installs_an_apk_from_the_folder"
+
+# A link inside the folder to an APK outside it.
+[[sabotage]]
+name = "install follows a link out"
+file = "src/sshd/device_tools.cpp"
+find = "!QFileInfo(found).isFile() || !found.startsWith(inside)) return false;"
+replace = "!QFileInfo(found).isFile()) return false;"
+expect = "a_login_installs_an_apk_from_the_folder"
+
+# Any file, APK or not.
+[[sabotage]]
+name = "install takes any file"
+file = "src/sshd/device_tools.cpp"
+find = "if (name.size() > 1024 || !name.endsWith(\".apk\")) return false;"
+replace = "if (name.size() > 1024) return false;"
+expect = "a_login_installs_an_apk_from_the_folder"
+
+# The installer's reason lost: a bare "install failed".
+[[sabotage]]
+name = "install hides why"
+file = "src/sshd/sshd.cpp"
+find = "\t\t\tinstalling->why = installed ? QString() : message;\n"
+replace = "\t\t\tinstalling->why = QString();\n"
+expect = "a_login_installs_an_apk_from_the_folder"
+
+# Success reported as failure.
+[[sabotage]]
+name = "install never succeeds"
+file = "src/sshd/sshd.cpp"
+find = "\t\t\tinstalling->image = installed ? message.toUtf8() : QByteArray();\n\t\t\tif (installed && installing->image.isEmpty()) installing->image = \"installed\";\n"
+replace = "\t\t\tinstalling->image = QByteArray();\n"
+expect = "a_login_installs_an_apk_from_the_folder"

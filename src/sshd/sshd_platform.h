@@ -107,6 +107,19 @@ public:
 	virtual bool has_device_tools() const { return false; }
 
 	/*
+	 * An APK installed for a login's `install` (sec 19.8), where this
+	 * platform can: handed to the installer, and `done` called once, from
+	 * any thread, with whether it was installed and a line saying so or
+	 * why. Must not block. Android only; the desktop says so.
+	 */
+	using install_done_t = std::function<void(bool installed, const QString &message)>;
+	virtual bool can_install() const { return false; }
+	virtual void install_package(const QString &apk, install_done_t done) {
+		Q_UNUSED(apk);
+		done(false, QStringLiteral("installing is for Android"));
+	}
+
+	/*
 	 * The fuzznet host this build carries for kept sessions over fuzznet
 	 * (project.md sec 5.6, src/sshd/fuzznet_main.c), as an executable path,
 	 * or empty where it carries none. Run as `PATH --fuzznet OPTIONS...`,
