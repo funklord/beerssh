@@ -18817,22 +18817,58 @@ void layout_test::a_window_switches_its_workspaces() {
 	QCOMPARE(layout->visible_panes(), QList<bssh_session *>({ a }));
 	QCOMPARE(window.panes()->focused_session(), a);
 
-	/* The chords, typed into the terminal: Ctrl+Alt+PgDown on, PgUp back.
-	 * With no menu bar, as on a phone, so the View menu's own shortcut
-	 * cannot be what answers. */
-	QMenuBar *menus = window.findChild<QMenuBar *>();
-	QVERIFY(menus);
-	menus->hide();
+	/*
+	 * The chords, typed into the terminal: Ctrl+Alt+PgDown on, PgUp back.
+	 * With the window's own shortcuts taken off, so it is the terminal's
+	 * router that answers, as on a phone. Hiding the menu bar was not
+	 * enough: Qt still let the hidden View menu take Ctrl+Alt+PgUp.
+	 */
+	for (QAction *action : window.findChildren<QAction *>()) action->setShortcut(QKeySequence());
 	bssh_terminal_view *view = window.panes()->view_for(a);
 	QVERIFY(view);
 	view->setFocus();
-	QTest::keyClick(view, Qt::Key_PageDown, Qt::ControlModifier | Qt::AltModifier);
+	/*
+	 * And the view typed into outlives its own key press: the switch
+	 * deletes it, and done inside the press it was read after it was
+	 * freed (a SIGSEGV on the macOS runner).
+	 */
+	QPointer<bssh_terminal_view> typed(view);
+	/*
+	 * Sent to the view itself, not spontaneous, so it is the view's
+	 * keyPressEvent and the router that answer -- QTest's key goes to
+	 * the window's shortcuts first, and the hidden View menu's took
+	 * PgUp there, with no view on the stack.
+	 */
+	const auto press = [](QWidget *to, int key, Qt::KeyboardModifiers modifiers) {
+		QKeyEvent event(QEvent::KeyPress, key, modifiers);
+		QCoreApplication::sendEvent(to, &event);
+	};
+	press(view, Qt::Key_PageDown, Qt::ControlModifier | Qt::AltModifier);
+	QVERIFY(typed);
 	QTRY_COMPARE(layout->current_workspace(), 1);
 	view = window.panes()->view_for(b);
 	QVERIFY(view);
 	view->setFocus();
-	QTest::keyClick(view, Qt::Key_PageUp, Qt::ControlModifier | Qt::AltModifier);
+	typed = view;
+	press(view, Qt::Key_PageUp, Qt::ControlModifier | Qt::AltModifier);
+	QVERIFY(typed);
 	QTRY_COMPARE(layout->current_workspace(), 0);
+
+	/* Maximise, the other chord that rebuilds the panes, the same. */
+	bssh_session *c = window.registry()->create(named(QStringLiteral("gamma")));
+	window.adopt_session(c);
+	window.split_with(a);
+	QCoreApplication::processEvents();
+	QCOMPARE(layout->visible_panes().size(), 2);
+	view = window.panes()->view_for(a);
+	QVERIFY(view);
+	view->setFocus();
+	QTRY_COMPARE(window.panes()->focused_session(), a);
+	typed = view;
+	press(view, Qt::Key_X, Qt::ControlModifier | Qt::ShiftModifier);
+	QVERIFY(typed);
+	QTRY_COMPARE(layout->visible_panes(), QList<bssh_session *>({ a }));
+	window.registry()->close(c);
 
 	/* Its last terminal closed, the workspace goes and the bar with it. */
 	window.registry()->close(a);

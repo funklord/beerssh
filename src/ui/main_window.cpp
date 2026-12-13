@@ -3858,7 +3858,28 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	connect(session->input_router(), &bssh_input_router::shortcut_pressed,
 	         this, [this, session](bssh_input_router::shortcut_t shortcut) {
 		if (m_current != session) return;
-		handle_shortcut(shortcut);
+
+		/*
+		 * A chord that rebuilds the panes waits for the key to finish.
+		 * It arrives from inside the view's keyPressEvent, and the
+		 * rebuild deletes that view: the view and Qt then went on
+		 * reading the freed widget (valgrind, and a SIGSEGV on the
+		 * macOS runner, 2026-12-13). Reached whenever no window
+		 * shortcut took the key first, as with the menus' shortcuts
+		 * gone. The same shape as the drag the pane container queues.
+		 */
+		switch (shortcut) {
+		case bssh_input_router::SHORTCUT_NEW_TAB:
+		case bssh_input_router::SHORTCUT_NEW_WINDOW:
+		case bssh_input_router::SHORTCUT_MAXIMISE_PANE:
+		case bssh_input_router::SHORTCUT_NEXT_WORKSPACE:
+		case bssh_input_router::SHORTCUT_PREVIOUS_WORKSPACE:
+			QMetaObject::invokeMethod(this, [this, shortcut] { handle_shortcut(shortcut); },
+			                          Qt::QueuedConnection);
+			return;
+		default:
+			handle_shortcut(shortcut);
+		}
 	});
 
 	/*

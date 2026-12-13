@@ -64,3 +64,20 @@ file = "src/ui/main_window.cpp"
 find = "\t\tif (shortcut == bssh_input_router::SHORTCUT_NEXT_WORKSPACE)\n\t\t\tshow_workspace("
 replace = "\t\tif (false)\n\t\t\tshow_workspace("
 expect = "a_window_switches_its_workspaces"
+
+# A workspace chord switched inside the key press: the switch deletes the
+# view still handling it (a SIGSEGV on the macOS runner, 2026-12-13).
+[[sabotage]]
+name = "workspace chord not queued"
+file = "src/ui/main_window.cpp"
+find = "\t\tcase bssh_input_router::SHORTCUT_NEXT_WORKSPACE:\n\t\tcase bssh_input_router::SHORTCUT_PREVIOUS_WORKSPACE:\n"
+replace = ""
+expect = "a_window_switches_its_workspaces"
+
+# Maximise the same.
+[[sabotage]]
+name = "maximise chord not queued"
+file = "src/ui/main_window.cpp"
+find = "\t\tcase bssh_input_router::SHORTCUT_MAXIMISE_PANE:\n"
+replace = ""
+expect = "a_window_switches_its_workspaces"
