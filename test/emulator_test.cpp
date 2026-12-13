@@ -16,6 +16,7 @@
 #include <QElapsedTimer>
 #include "term/term_features.h"
 
+#include <QStringDecoder>
 #include <cstring>
 #include <vterm.h>
 #include "term/colour_scheme.h"
@@ -1120,6 +1121,59 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 			came_back.feed(repaint);
 			QCOMPARE(behaviour(came_back, came_told), expected);
 		}
+	}
+}
+
+void emulator_test::a_repaint_says_the_title_and_the_directory() {
+	/*
+	 * A client coming back to a kept shell may be a new one, Android
+	 * having ended the last: the tab has no title then until the shell
+	 * next sets one, and an editor's never. So the repaint says the last
+	 * title and the last OSC 7 a program sent -- the title cut at a
+	 * character when it is long, as the client cuts it, and a directory
+	 * too long to keep not said at all, since half a path is another one.
+	 */
+	struct case_t {
+		QByteArray stream;
+		QString title;
+		QString directory;
+	};
+	const QByteArray long_title = QByteArray(4095, 'a') + QByteArrayLiteral("\xc3\xa5\xc3\xa5");
+	const QList<case_t> cases = {
+		{ QByteArrayLiteral("\x1b]2;old\x07\x1b]0;vim: notes\x1b\\\x1b]7;file://h/old\x07\x1b]7;file://h/tmp\x1b\\"),
+		  QStringLiteral("vim: notes"), QStringLiteral("file://h/tmp") },
+		{ QByteArrayLiteral("plain"), QString(), QString() },
+		{ QByteArrayLiteral("\x1b]2;") + long_title + QByteArrayLiteral("\x07"),
+		  QString::fromUtf8(QByteArray(4095, 'a')), QString() },
+		{ QByteArrayLiteral("\x1b]7;file://h/kept\x07\x1b]7;file://h/") + QByteArray(5000, 'd')
+		          + QByteArrayLiteral("\x07"),
+		  QString(), QStringLiteral("file://h/kept") },
+	};
+	for (const case_t &c : cases) {
+		bssh_screen_model_t *server = bssh_screen_model_new(10, 40);
+		QVERIFY(server);
+		/* In pieces, as reads come: a string split across two feeds. */
+		for (int at = 0; at < c.stream.size(); at += 7) {
+			const QByteArray piece = c.stream.mid(at, 7);
+			bssh_screen_model_feed(server, reinterpret_cast<const uint8_t *>(piece.constData()), size_t(piece.size()));
+		}
+		const size_t length = bssh_screen_model_repaint(server, nullptr, 0);
+		QByteArray repaint(int(length), Qt::Uninitialized);
+		bssh_screen_model_repaint(server, reinterpret_cast<uint8_t *>(repaint.data()), length);
+		bssh_screen_model_free(server);
+		/* Cut at a character, never inside one. */
+		QStringDecoder utf8(QStringDecoder::Utf8);
+		const QString decoded = utf8.decode(repaint);
+		QVERIFY2(!utf8.hasError(), "the repaint is not UTF-8");
+
+		bssh_emulator client(40, 10);
+		QString title, directory;
+		connect(&client, &bssh_emulator::title_changed, [&title](const QString &t) { title = t; });
+		connect(&client, &bssh_emulator::working_directory_reported,
+		        [&directory](const QString &url) { directory = url; });
+		client.feed(repaint);
+		QCOMPARE(title, c.title.left(1024));
+		QCOMPARE(directory, c.directory);
 	}
 }
 

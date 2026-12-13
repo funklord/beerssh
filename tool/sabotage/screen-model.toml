@@ -239,3 +239,47 @@ file = "src/session/screen_model.c"
 find = "\tif (saved_style) put_cursor_style(&sink, state->saved.mode.cursor_shape, state->saved.mode.cursor_blink);\n"
 replace = ""
 expect = "a_repaint_carries_the_modes_a_program_set"
+
+# The title and the directory a program last said (OSC 0/2, OSC 7),
+# said again in the repaint.
+[[sabotage]]
+name = "the title is not kept"
+file = "src/session/screen_model.c"
+find = "\telse if (prop == VTERM_PROP_TITLE) take_fragment(&model->title, value->string, 1);\n"
+replace = ""
+expect = "a_repaint_says_the_title_and_the_directory"
+
+[[sabotage]]
+name = "the directory is not kept"
+file = "src/session/screen_model.c"
+find = "\ttake_fragment(&model->directory, fragment, 0);\n"
+replace = ""
+expect = "a_repaint_says_the_title_and_the_directory"
+
+[[sabotage]]
+name = "a long title is dropped rather than cut"
+file = "src/session/screen_model.c"
+find = "\t\tif (!cut) return;\n"
+replace = "\t\treturn;\n"
+expect = "a_repaint_says_the_title_and_the_directory"
+
+[[sabotage]]
+name = "a long directory is cut rather than dropped"
+file = "src/session/screen_model.c"
+find = "\ttake_fragment(&model->directory, fragment, 0);\n"
+replace = "\ttake_fragment(&model->directory, fragment, 1);\n"
+expect = "a_repaint_says_the_title_and_the_directory"
+
+[[sabotage]]
+name = "a cut title keeps half a character"
+file = "src/session/screen_model.c"
+find = "\t\tif (whole > 0 && (said->building[whole - 1] & 0x80)) --whole;\n"
+replace = ""
+expect = "a_repaint_says_the_title_and_the_directory"
+
+[[sabotage]]
+name = "the title is not repainted"
+file = "src/session/screen_model.c"
+find = "\tif (model->title.set) {\n"
+replace = "\tif (0) {\n"
+expect = "a_repaint_says_the_title_and_the_directory"

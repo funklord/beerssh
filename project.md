@@ -1715,6 +1715,17 @@ chose: a client that had another style from an earlier program keeps it,
 which is the price of not overriding the preset on every return. The same
 test checks all of it, and `screen-model.toml` breaks seven parts more.
 
+**And the title and the directory** (2026-12-13). A client coming back may
+be a new one, Android having ended the last, and then its tab had no
+title until the shell next set one, and an editor's never. The model keeps
+the last title (OSC 0 and 2) and the last OSC 7 a program sent, and the
+repaint says them. A title past 4096 bytes is cut at a character, as the
+client cuts one, since half a title is still a label; a directory past it
+is dropped, since half a path is another place.
+`a_repaint_says_the_title_and_the_directory` feeds both in seven-byte
+pieces and checks what a fresh client is told. Colours a program sets
+(OSC 4, 10, 11) are not kept: the client does not honour a set at all.
+
 **And which rows continue the row above** (the same day). A row a long line
 ran on to was drawn with a cursor move like any other, so at the client it
 was a line of its own: a copy split it, and a narrower window would not

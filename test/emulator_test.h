@@ -63,6 +63,7 @@ private slots:
 	void the_servers_screen_agrees_with_the_clients();
 	void a_repaint_draws_the_servers_screen_on_a_fresh_client();
 	void a_repaint_carries_the_modes_a_program_set();
+	void a_repaint_says_the_title_and_the_directory();
 	void a_repaint_keeps_the_screen_under_a_full_screen_program();
 	void a_history_line_wider_than_the_terminal_is_wrapped_to_it();
 	void the_servers_history_agrees_with_the_clients_scrollback();

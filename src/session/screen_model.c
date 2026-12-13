@@ -21,6 +21,22 @@ typedef struct history_line {
 	uint64_t at;
 } history_line_t;
 
+/*
+ * A string a program set, said again in the repaint: a client that was
+ * elsewhere has the title of whatever it showed before, and none at all
+ * after Android ended it. Built from fragments, as libvterm hands a long
+ * one over; `kept` changes only when one is whole.
+ */
+#define SAID_BYTES 4096
+typedef struct {
+	char building[SAID_BYTES];
+	size_t building_length;
+	int too_long;
+	char kept[SAID_BYTES];
+	size_t kept_length;
+	int set;
+} said_t;
+
 struct bssh_screen_model {
 	VTerm *vt;
 	VTermScreen *screen;
@@ -35,6 +51,9 @@ struct bssh_screen_model {
 	uint64_t pushing_at;   /* `at` for a line pushed now */
 	int cursor_visible;
 	int alternate;
+	/* What a program named the window, and where it said its shell is. */
+	said_t title;
+	said_t directory;
 	/* The end of the last read, held until the next completes it. */
 	uint8_t held[4];
 	size_t held_length;
@@ -72,12 +91,56 @@ static size_t tail_to_hold(const uint8_t *bytes, size_t length) {
 	return length > 0 && bytes[length - 1] == 0x1b ? 1 : 0;
 }
 
+/*
+ * One fragment more. A title past the room is cut, at a character, as
+ * the client cuts it (BSSH_MAX_TITLE_CHARS): half a title is still a
+ * label. A directory past it is dropped, since half a path is another
+ * place.
+ */
+static void take_fragment(said_t *said, VTermStringFragment fragment, int cut) {
+	if (fragment.initial) {
+		said->building_length = 0;
+		said->too_long = 0;
+	}
+	size_t length = fragment.len;
+	if (length > SAID_BYTES - said->building_length) {
+		said->too_long = 1;
+		length = SAID_BYTES - said->building_length;
+	}
+	memcpy(said->building + said->building_length, fragment.str, length);
+	said->building_length += length;
+	if (!fragment.final) return;
+	size_t whole = said->building_length;
+	if (said->too_long) {
+		if (!cut) return;
+		/* Back to the start of the character the room ended in. */
+		while (whole > 0 && (said->building[whole - 1] & 0xC0) == 0x80) --whole;
+		if (whole > 0 && (said->building[whole - 1] & 0x80)) --whole;
+	}
+	memcpy(said->kept, said->building, whole);
+	said->kept_length = whole;
+	said->set = 1;
+}
+
 static int on_settermprop(VTermProp prop, VTermValue *value, void *user) {
 	bssh_screen_model_t *model = user;
 	if (prop == VTERM_PROP_CURSORVISIBLE) model->cursor_visible = value->boolean;
 	else if (prop == VTERM_PROP_ALTSCREEN) model->alternate = value->boolean;
+	else if (prop == VTERM_PROP_TITLE) take_fragment(&model->title, value->string, 1);
 	return 1;
 }
+
+/* OSC 7, where the shell says it is (sec 6.4); every other OSC is the client's. */
+static int on_osc(int command, VTermStringFragment fragment, void *user) {
+	bssh_screen_model_t *model = user;
+	if (command != 7) return 0;
+	take_fragment(&model->directory, fragment, 0);
+	return 1;
+}
+
+static const VTermStateFallbacks fallbacks = {
+	.osc = on_osc,
+};
 
 static void drop_oldest(bssh_screen_model_t *model);
 static int on_pushline4(int cols, const VTermScreenCell *cells, bool continuation, void *user);
@@ -132,6 +195,7 @@ bssh_screen_model_t *bssh_screen_model_new(int rows, int columns) {
 	vterm_screen_enable_reflow(model->screen, true);
 	vterm_screen_set_damage_merge(model->screen, VTERM_DAMAGE_ROW);
 	vterm_screen_enable_altscreen(model->screen, 1);
+	vterm_screen_set_unrecognised_fallbacks(model->screen, &fallbacks, model);
 	vterm_screen_reset(model->screen, 1);
 	vterm_output_set_callback(model->vt, on_output, model);
 	return model;
@@ -704,6 +768,17 @@ size_t bssh_screen_model_repaint(const bssh_screen_model_t *model, uint8_t *out,
 	 * mode push cells along, and a wrap needs autowrap.
 	 */
 	put_text(&sink, "\x1b[?1049l\x1b[?6l\x1b[4l\x1b[r\x1b[?7h\x1b[0m\x1b[H\x1b[2J");
+	/* The title and the directory, as a program last said them. */
+	if (model->title.set) {
+		put_text(&sink, "\x1b]2;");
+		put(&sink, model->title.kept, model->title.kept_length);
+		put_text(&sink, "\x1b\\");
+	}
+	if (model->directory.set) {
+		put_text(&sink, "\x1b]7;");
+		put(&sink, model->directory.kept, model->directory.kept_length);
+		put_text(&sink, "\x1b\\");
+	}
 	/* Mode 2027 before any cell, so a sequence drawn is one cell there too. */
 	put_text(&sink, state_now->mode.grapheme_clusters ? "\x1b[?2027h" : "\x1b[?2027l");
 	if (model->alternate) {
