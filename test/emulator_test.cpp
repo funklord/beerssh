@@ -1648,10 +1648,11 @@ void emulator_test::synchronised_output_releases_itself_if_abandoned() {
 	 * connection dropped mid-frame. Without a timeout the display would
 	 * be frozen for the rest of the session, which is a worse failure
 	 * than the tearing this mode prevents.
+	 *
+	 * Waited for rather than slept: a fixed 250 ms gave the 150 ms timer
+	 * 100 ms of slack, and a busy macOS runner took more (d35c29a).
 	 */
-	QTest::qWait(250);
-
-	QVERIFY(!emulator.synchronised_output());
+	QTRY_VERIFY_WITH_TIMEOUT(!emulator.synchronised_output(), 5000);
 	QCOMPARE(damaged.count(), 1);
 	QVERIFY(emulator.screen().to_text().contains(QStringLiteral("stuck?")));
 }

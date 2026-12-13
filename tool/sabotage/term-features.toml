@@ -76,3 +76,12 @@ file = "src/term/term_features.cpp"
 find = "\t\t\terror = QStringLiteral(\"unknown terminal feature \\\"%1\\\"; known ones are %2\")\n\t\t\t                .arg(bare, every_name().join(QStringLiteral(\", \")));\n\t\t\treturn bssh_term_features_t();"
 replace = "\t\t\tcontinue;"
 expect = "an_unknown_feature_name_is_refused"
+
+# A remote that opens synchronised output and never closes it -- crashed,
+# dropped mid-frame -- is let go of after a moment, or the screen freezes.
+[[sabotage]]
+name = "an abandoned synchronised update is never released"
+file = "src/term/emulator_vterm.cpp"
+find = "\tsync_timeout->start();\n}"
+replace = "}"
+expect = "synchronised_output_releases_itself_if_abandoned"
