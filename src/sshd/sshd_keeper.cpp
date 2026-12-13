@@ -192,6 +192,19 @@ void bssh_sshd_keeper::start() {
 	 */
 	config.device_tools = m_platform->has_device_tools()
 	                      && QSettings().value(QStringLiteral("device_tools"), false).toBool();
+	/*
+	 * And the tunnel to adb: wireless debugging's port, found by mDNS, or
+	 * adb tcpip's 5555 where none is found -- adbd answers there only if
+	 * a computer said `adb tcpip 5555` while it could.
+	 */
+	if (config.device_tools) {
+		bssh_sshd_platform *platform = m_platform;
+		platform->adb_port(false);   /* begins the looking, which takes a moment */
+		config.adb_port = [platform](bool pairing) {
+			const int port = platform->adb_port(pairing);
+			return port > 0 || pairing ? port : 5555;
+		};
+	}
 	if (config.device_tools && m_platform->can_install()) {
 		bssh_sshd_platform *platform = m_platform;
 		config.install_package = [platform](const QString &apk, bssh_sshd_config_t::install_done_t done) {

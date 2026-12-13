@@ -62,6 +62,12 @@ const int HELPER_BUFFER = 256 * 1024;
  * and its attach, is held this long and no longer: it holds a slot.
  */
 const auto IDLE_LIMIT = std::chrono::seconds(60);
+/*
+ * And where a tunnel to adb may be asked for: `ssh -N -L` logs in and opens
+ * a channel only when adb on the computer connects, which may be minutes
+ * later.
+ */
+const auto TUNNEL_IDLE_LIMIT = std::chrono::minutes(10);
 
 /*
  * Passwords, unlike keys, can be guessed: three tries a connection, a
@@ -194,7 +200,7 @@ struct served_channel_t {
 	ssh_channel channel = nullptr;
 	struct ssh_channel_callbacks_struct callbacks;
 
-	enum kind_t { OPEN, SFTP, HELPER, ANSWER } kind = OPEN;
+	enum kind_t { OPEN, SFTP, HELPER, ANSWER, TUNNEL } kind = OPEN;
 	bool finished = false;
 
 	sftp_session sftp = nullptr;
@@ -269,6 +275,7 @@ int on_auth_pubkey(ssh_session, const char *user, struct ssh_key_struct *key,
                    char signature_state, void *userdata);
 int on_auth_password(ssh_session, const char *user, const char *password, void *userdata);
 ssh_channel on_channel_open(ssh_session session, void *userdata);
+int on_message(ssh_session session, ssh_message message, void *userdata);
 int on_subsystem(ssh_session, ssh_channel channel, const char *subsystem, void *userdata);
 int on_served_subsystem(ssh_session, ssh_channel, const char *subsystem, void *userdata);
 int on_served_exec(ssh_session, ssh_channel, const char *command, void *userdata);
@@ -617,6 +624,8 @@ void bssh_sshd::serve(connection_t *connection) {
 	server_callbacks.channel_open_request_session_function = on_channel_open;
 	ssh_callbacks_init(&server_callbacks);
 	ssh_set_server_callbacks(session, &server_callbacks);
+	/* What the callbacks above do not take: a direct-tcpip channel, for the tunnel to adb. */
+	ssh_set_message_callback(session, on_message, connection);
 
 	std::memset(&connection->channel_callbacks, 0, sizeof connection->channel_callbacks);
 	connection->channel_callbacks.userdata = connection;
@@ -645,7 +654,10 @@ void bssh_sshd::serve(connection_t *connection) {
 		ssh_event_add_session(loop, session);
 		const auto deadline = std::chrono::steady_clock::now() + LOGIN_DEADLINE;
 
-		while (!connection->sftp_requested && !connection->requested && !m_stopping) {
+		/* A login that may tunnel to adb is served at once: `ssh -N -L` asks for nothing yet. */
+		const bool tunnels = m_config.device_tools && m_config.adb_port;
+		while (!connection->sftp_requested && !connection->requested && !m_stopping
+		       && !(tunnels && connection->authenticated)) {
 			if (ssh_event_dopoll(loop, 100) == SSH_ERROR) break;
 			if (std::chrono::steady_clock::now() > deadline) break;
 			if (connection->attempts > AUTH_ATTEMPT_LIMIT) break;
@@ -657,7 +669,7 @@ void bssh_sshd::serve(connection_t *connection) {
 		ssh_event_remove_session(loop, session);
 		ssh_event_free(loop);
 
-		if (connection->requested && connection->authenticated && !m_stopping) {
+		if ((connection->requested || tunnels) && connection->authenticated && !m_stopping) {
 			serve_channels(connection);
 		} else if (connection->sftp_requested && connection->authenticated && !m_stopping) {
 			emit logged(QStringLiteral("%1: %2 started SFTP").arg(connection->peer, connection->user));
@@ -841,6 +853,15 @@ bool pump_helper(served_channel_t *served) {
 
 	if (served->output_ended && served->errors_ended && served->from_helper.isEmpty()
 	    && served->errors_out.isEmpty()) {
+		/* A tunnel ends as a forwarded connection does: EOF and close, no status. */
+		if (served->kind == served_channel_t::TUNNEL) {
+			if (ssh_channel_is_open(channel)) {
+				ssh_channel_send_eof(channel);
+				ssh_channel_close(channel);
+			}
+			served->finished = true;
+			return false;
+		}
 		if (served->status < 0) served->status = bssh_helper_reap(&served->helper, false);
 		if (served->status >= 0) {
 			/* Ended as sshd ends a command: its status, EOF, close. */
@@ -947,7 +968,7 @@ void bssh_sshd::serve_channels(connection_t *connection) {
 	while (!m_stopping) {
 		bool busy = false;
 		for (const std::unique_ptr<served_channel_t> &served : connection->channels) {
-			if (served->kind == served_channel_t::HELPER) {
+			if (served->kind == served_channel_t::HELPER || served->kind == served_channel_t::TUNNEL) {
 				busy |= pump_helper(served.get());
 				watch(served.get(), loop, served->finished);
 			} else if (served->kind == served_channel_t::SFTP) {
@@ -962,8 +983,9 @@ void bssh_sshd::serve_channels(connection_t *connection) {
 		        [](const std::unique_ptr<served_channel_t> &served) { return served->finished; });
 
 		const auto now = std::chrono::steady_clock::now();
+		const bool tunnels = m_config.device_tools && m_config.adb_port;
 		if (!connection->channels.empty()) idle_since = now;
-		else if (now - idle_since > IDLE_LIMIT) break;
+		else if (now - idle_since > (tunnels ? TUNNEL_IDLE_LIMIT : IDLE_LIMIT)) break;
 
 		if (ssh_get_status(session) & (SSH_CLOSED | SSH_CLOSED_ERROR)) break;
 		if (ssh_event_dopoll(loop, busy ? 20 : 200) == SSH_ERROR) break;
@@ -975,7 +997,7 @@ void bssh_sshd::serve_channels(connection_t *connection) {
 	 * goes on, that being the point -- and is waited for, briefly.
 	 */
 	for (const std::unique_ptr<served_channel_t> &served : connection->channels) {
-		if (served->kind != served_channel_t::HELPER) continue;
+		if (served->kind != served_channel_t::HELPER && served->kind != served_channel_t::TUNNEL) continue;
 		watch(served.get(), loop, true);
 		if (served->helper.io >= 0) ::shutdown(served->helper.io, SHUT_RDWR);
 	}
@@ -1053,6 +1075,84 @@ int on_auth_password(ssh_session, const char *user, const char *password, void *
 	emit connection->owner->logged(QStringLiteral("%1: wrong password").arg(connection->peer));
 	std::this_thread::sleep_for(PASSWORD_FAILURE_PAUSE);
 	return SSH_AUTH_DENIED;
+}
+
+/*
+ * The tunnel to adb's two names, and the loopback at their ports: the port
+ * to connect to, or -1 to refuse (bssh_sshd_config_t::adb_port).
+ */
+int tunnel_port(const bssh_sshd_config_t &config, const char *host, int port) {
+	if (!config.device_tools || !config.adb_port || !host) return -1;
+	if (std::strcmp(host, "adb") == 0) return config.adb_port(false);
+	if (std::strcmp(host, "adb-pair") == 0) return config.adb_port(true);
+	const bool loopback = std::strcmp(host, "127.0.0.1") == 0 || std::strcmp(host, "::1") == 0
+	                      || std::strcmp(host, "localhost") == 0;
+	if (!loopback || port <= 0) return -1;
+	if (port == config.adb_port(false) || port == config.adb_port(true)) return port;
+	return -1;
+}
+
+/* A connected socket to the loopback at `port`, or -1. Loopback answers at once. */
+int connect_loopback(int port) {
+	const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	if (fd < 0) return -1;
+	struct sockaddr_in to;
+	std::memset(&to, 0, sizeof to);
+	to.sin_family = AF_INET;
+	to.sin_port = htons(uint16_t(port));
+	to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	if (::connect(fd, reinterpret_cast<struct sockaddr *>(&to), sizeof to) != 0) {
+		::close(fd);
+		return -1;
+	}
+	::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
+	return fd;
+}
+
+/*
+ * A channel the server callbacks do not take. A direct-tcpip one to adb is
+ * opened to a loopback socket and served as a helper's is; anything else
+ * gets libssh's refusal (returning 1).
+ */
+int on_message(ssh_session session, ssh_message message, void *userdata) {
+	auto *connection = static_cast<bssh_sshd::connection_t *>(userdata);
+	if (ssh_message_type(message) != SSH_REQUEST_CHANNEL_OPEN
+	    || ssh_message_subtype(message) != SSH_CHANNEL_DIRECT_TCPIP)
+		return 1;
+	if (!connection->authenticated || connection->channels.size() >= MAX_CHANNELS) return 1;
+
+	const char *host = ssh_message_channel_request_open_destination(message);
+	const int asked = ssh_message_channel_request_open_destination_port(message);
+	const int port = tunnel_port(connection->owner->config(), host, asked);
+	if (port <= 0 || port > 65535) {
+		emit connection->owner->logged(QStringLiteral("%1: a tunnel to %2:%3 refused")
+		                                       .arg(connection->peer, QString::fromUtf8(host ? host : ""))
+		                                       .arg(asked));
+		return 1;
+	}
+	const int fd = connect_loopback(port);
+	if (fd < 0) {
+		emit connection->owner->logged(QStringLiteral("%1: nothing listens for %2 at %3")
+		                                       .arg(connection->peer, QString::fromUtf8(host)).arg(port));
+		return 1;
+	}
+	ssh_channel channel = ssh_message_channel_request_open_reply_accept(message);
+	if (!channel) {
+		::close(fd);
+		return 0;
+	}
+	auto served = std::make_unique<served_channel_t>();
+	served->connection = connection;
+	served->channel = channel;
+	served->kind = served_channel_t::TUNNEL;
+	served->helper.io = fd;
+	served->errors_ended = true;   /* a socket has no stderr */
+	connection->channels.push_back(std::move(served));
+	connection->requested = true;
+	emit connection->owner->logged(QStringLiteral("%1: a tunnel to %2 opened")
+	                                       .arg(connection->peer, QString::fromUtf8(host)));
+	Q_UNUSED(session);
+	return 0;
 }
 
 ssh_channel on_channel_open(ssh_session session, void *userdata) {

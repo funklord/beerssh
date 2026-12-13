@@ -131,7 +131,7 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	 * what any app wrote to it.
 	 */
 	if (m_platform->has_device_tools()) {
-		auto *tools = new QCheckBox(tr("Answer logcat, dumpsys, getprop and install"));
+		auto *tools = new QCheckBox(tr("Answer logcat, dumpsys, getprop and install, and tunnel to adb"));
 		tools->setObjectName(QStringLiteral("sshd-device-tools"));
 		tools->setChecked(QSettings().value(QStringLiteral("device_tools"), false).toBool());
 		connect(tools, &QCheckBox::toggled, this,
@@ -144,8 +144,11 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 		                                   "android.permission.PACKAGE_USAGE_STATS. Other apps' log "
 		                                   "lines need READ_LOGS the same way, and Android asks on "
 		                                   "this phone each time. install PATH installs an APK from "
-		                                   "this folder, asking on this phone the first time. Takes "
-		                                   "effect the next time serving starts.")));
+		                                   "this folder, asking on this phone the first time. With "
+		                                   "wireless debugging on, ssh -L 5555:adb:5555 lets a "
+		                                   "computer's adb connect to localhost:5555 through this "
+		                                   "login (adb-pair for pairing). Takes effect the next time "
+		                                   "serving starts.")));
 	}
 
 	/*

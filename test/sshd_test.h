@@ -56,6 +56,7 @@ private slots:
 	void with_sessions_on_it_runs_the_helper_and_nothing_else();
 	void a_login_pairs_a_device_where_the_host_can();
 	void a_login_installs_an_apk_from_the_folder();
+	void a_login_tunnels_to_adb_and_nowhere_else();
 	void a_kept_session_comes_back_through_beersshd();
 
 private:
@@ -71,6 +72,7 @@ private:
 	/* config.device_tools and install_package, likewise. */
 	bool m_device_tools = false;
 	std::function<void(const QString &, bssh_sshd_config_t::install_done_t)> m_install_package;
+	std::function<int(bool)> m_adb_port;
 	QString m_root;
 	QString m_outside;
 	QString m_config;

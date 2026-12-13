@@ -82,6 +82,18 @@ struct bssh_sshd_config_t {
 	 */
 	using install_done_t = std::function<void(bool installed, const QString &message)>;
 	std::function<void(const QString &apk, install_done_t done)> install_package;
+
+	/*
+	 * Where device_tools is on, the tunnel to adb (sec 19.8): a login's
+	 * direct-tcpip channel -- `ssh -L 5555:adb:5555`, `ssh -W adb:5555` -- to
+	 * "adb" or "adb-pair" reaches this machine's adbd on the loopback, at
+	 * the port this answers for wireless debugging's connecting (false) or
+	 * pairing (true) service, -1 for none. A channel to 127.0.0.1, ::1 or
+	 * localhost is taken only at one of those ports, and every other is
+	 * refused: nothing else on the loopback is the login's to reach. Called
+	 * on the connection's thread.
+	 */
+	std::function<int(bool pairing)> adb_port;
 };
 
 /*
@@ -89,7 +101,8 @@ struct bssh_sshd_config_t {
  * listed in one file (project.md sec 19).
  *
  * No shell, no exec, no forwarding -- except, where session_helper is set,
- * the helper's two commands. Keys, and a password where one is set
+ * the helper's two commands, and where device_tools is, adb's tools and a
+ * tunnel to adb. Keys, and a password where one is set
  * (the holder, 2026-10-09: a key has to be carried to the phone first, and
  * a password does not). Modern scp runs over
  * SFTP and so works; `scp -O`, the legacy protocol, is an exec request

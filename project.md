@@ -22378,7 +22378,7 @@ F-Droid -- which is what Syncthing's fork and primitive ftpd ended up with.
 Which, if any, is the holder's. Building C ahead of a refusal is not
 recommended: it is the rewrite above for a build nobody may need.
 
-### 19.8 What adb's shell did, done by beersshd — **[FIRST STEP BUILT 2026-12-12]**
+### 19.8 What adb's shell did, done by beersshd — **[THREE STEPS BUILT 2026-12-12/13]**
 
 **The holder, 2026-12-12:** beersshd is to be used "for adb-style
 functionality and reading everything", the phone's debugging being off for
@@ -22494,6 +22494,44 @@ still held; the question now opens in a task of its own. The path must be a
 file inside the folder once links are followed, plain characters, ending
 in `.apk`; the answer comes back the way Pair Over Fuzznet's does.
 `sshd_test::a_login_installs_an_apk_from_the_folder`.
+
+**The third step: a tunnel to adb [BUILT 2026-12-13].** The holder asked
+whether a computer's adb could reach the phone through beersshd, and had
+the ways tested first (yes to building the one that works, 2026-12-13).
+Tested on the API 36 emulator: an ordinary app -- BeerSSH's local shell,
+`untrusted_app` -- reached adbd on 127.0.0.1 and on its Wi-Fi address and
+was answered (the emulator answers without asking; a phone first asks to
+approve the computer's key, which the adb on the computer then does
+through the tunnel). A helper started through adb with adb's rights does
+not outlive debugging: switched off, Android stops adbd and kills its
+whole control group, the helper with it (a heartbeat to the computer
+stopped at that second). So adb's rights are had only while debugging is
+on, and the tunnel is the simple way to have all of them: shell, `input`,
+`screencap`, `pm grant`.
+
+With the device tools' switch on, a login's direct-tcpip channel to the
+name `adb` -- `ssh -L 5555:adb:5555 phone`, then `adb connect
+localhost:5555` -- is connected to adbd on the loopback, and `adb-pair` to
+the pairing service while "Pair device with pairing code" is open, for
+`adb pair`. The port is wireless debugging's, new each time it is switched
+on, and an app may not read the property adbd keeps it in (`adbd_prop`,
+refused even to Google's services), so `SshdAdb` reads adbd's own mDNS
+advertisements, as adb finds a phone, taking only one whose address is
+this phone's own; with none found, `adb` is 5555, where adbd answers after
+a computer's `adb tcpip 5555`. Nothing else on the loopback is reachable,
+and no other host: a channel to 127.0.0.1, ::1 or localhost is taken only
+at those ports, every other place refused (`tunnel.toml` breaks four parts
+of this). A login that may tunnel is served at once and held ten minutes
+with no channel open, since `ssh -N -L` opens one only when adb connects.
+`sshd_test::a_login_tunnels_to_adb_and_nowhere_else`, with an echo server
+standing in for adbd. **Seen on the API 36 emulator, 2026-12-13**, through
+the in-device relay: `ssh -N -L 15555:adb:5555`, then the computer's `adb
+connect 127.0.0.1:15555` listed the phone as a device, whose `adb shell`
+ran as uid 2000 (shell) with `input` working and `exec-out screencap`
+returning the screen; `ssh -W 127.0.0.1:8022` was refused, and beersshd's
+log said both. The emulator has no wireless debugging to discover, so this
+was the 5555 fallback; mDNS on a phone is still to see. Port forwarding stays a non-goal for BeerSSH itself
+(sec 1); this is beersshd reaching one service of its own phone.
 
 ## From fmake: `--eject` needs one define the README's fmake line does not
 

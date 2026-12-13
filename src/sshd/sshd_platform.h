@@ -112,6 +112,17 @@ public:
 	 * any thread, with whether it was installed and a line saying so or
 	 * why. Must not block. Android only; the desktop says so.
 	 */
+	/*
+	 * Where this machine's adbd listens for wireless debugging (sec 19.8,
+	 * the tunnel to adb): its connecting service (false) or, while the
+	 * pairing dialog is open, its pairing one (true); -1 where none is
+	 * known. Asked from a connection's thread. Android only.
+	 */
+	virtual int adb_port(bool pairing) const {
+		Q_UNUSED(pairing);
+		return -1;
+	}
+
 	using install_done_t = std::function<void(bool installed, const QString &message)>;
 	virtual bool can_install() const { return false; }
 	virtual void install_package(const QString &apk, install_done_t done) {

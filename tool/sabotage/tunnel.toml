@@ -1,0 +1,31 @@
+# The tunnel to adb (project.md sec 19.8): a login's direct-tcpip channel
+# reaches adbd on the loopback, under the device tools' switch, and
+# nothing else.
+
+[[sabotage]]
+name = "no tunnel is ever offered"
+file = "src/sshd/sshd.cpp"
+find = "\tssh_set_message_callback(session, on_message, connection);\n"
+replace = ""
+expect = "a_login_tunnels_to_adb_and_nowhere_else"
+
+[[sabotage]]
+name = "any port on the loopback is reachable"
+file = "src/sshd/sshd.cpp"
+find = "\tif (port == config.adb_port(false) || port == config.adb_port(true)) return port;\n\treturn -1;\n"
+replace = "\treturn port;\n"
+expect = "a_login_tunnels_to_adb_and_nowhere_else"
+
+[[sabotage]]
+name = "the pairing name reaches the connecting port"
+file = "src/sshd/sshd.cpp"
+find = "\tif (std::strcmp(host, \"adb-pair\") == 0) return config.adb_port(true);\n"
+replace = "\tif (std::strcmp(host, \"adb-pair\") == 0) return config.adb_port(false);\n"
+expect = "a_login_tunnels_to_adb_and_nowhere_else"
+
+[[sabotage]]
+name = "the tunnel ignores the device tools' switch"
+file = "src/sshd/sshd.cpp"
+find = "\tif (!config.device_tools || !config.adb_port || !host) return -1;\n"
+replace = "\tif (!config.adb_port || !host) return -1;\n"
+expect = "a_login_tunnels_to_adb_and_nowhere_else"

@@ -15,6 +15,7 @@ const char *const SERVICE_CLASS = "se/vibes/beersshd/SshdService";
 const char *const STORAGE_CLASS = "se/vibes/beersshd/SshdStorage";
 const char *const BOOT_CLASS = "se/vibes/beersshd/SshdBoot";
 const char *const INSTALL_CLASS = "se/vibes/beersshd/SshdInstall";
+const char *const ADB_CLASS = "se/vibes/beersshd/SshdAdb";
 
 /*
  * Installs under way (sec 19.8), by the token SshdInstall answers with:
@@ -202,6 +203,17 @@ public:
 	 * write, so it cannot be copied out and run instead.
 	 */
 	bool has_device_tools() const override { return true; }
+
+	/* SshdAdb: adbd's mDNS advertisements, watched once asked. */
+	int adb_port(bool pairing) const override {
+		const QJniObject context = android_context();
+		if (!context.isValid()) return -1;
+		QJniObject::callStaticMethod<void>(ADB_CLASS, "watch", "(Landroid/content/Context;)V", context.object());
+		const jint port = QJniObject::callStaticMethod<jint>(ADB_CLASS, "port", "(Z)I",
+		                                                     pairing ? JNI_TRUE : JNI_FALSE);
+		if (QJniEnvironment().checkAndClearExceptions()) return -1;
+		return int(port);
+	}
 
 	/* SshdInstall: Android's PackageInstaller, from a thread of its own. */
 	bool can_install() const override { return true; }

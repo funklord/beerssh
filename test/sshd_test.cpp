@@ -17,11 +17,13 @@
 #include <atomic>
 #include <chrono>
 #include <cerrno>
+#include <cstring>
 #include <ctime>
 #include <mutex>
 #include <thread>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -142,6 +144,7 @@ void sshd_test::cleanup() {
 	m_pair_device = nullptr;
 	m_device_tools = false;
 	m_install_package = nullptr;
+	m_adb_port = nullptr;
 	m_dir.reset();
 }
 
@@ -424,6 +427,7 @@ bool sshd_test::start_server(long exchange_seconds, const QByteArray &session_he
 	config.pair_device = m_pair_device;
 	config.device_tools = m_device_tools;
 	config.install_package = m_install_package;
+	config.adb_port = m_adb_port;
 
 	m_server = std::make_unique<bssh_sshd>();
 	QString error;
@@ -1200,6 +1204,119 @@ void sshd_test::a_login_installs_an_apk_from_the_folder() {
 	               QByteArray(), &output) != 0);
 	std::lock_guard<std::mutex> held(asked_lock);
 	QCOMPARE(asked.size(), 2);
+}
+
+namespace {
+
+/*
+ * A stand-in for adbd on the loopback: each connection's bytes sent back,
+ * until the stop flag; a poll with a timeout bounds every wait.
+ */
+struct echo_server_t {
+	int fd = -1;
+	int port = 0;
+	std::atomic<bool> stop{false};
+	std::atomic<int> accepted{0};
+	std::thread thread;
+
+	bool start() {
+		fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		if (fd < 0) return false;
+		struct sockaddr_in at;
+		std::memset(&at, 0, sizeof at);
+		at.sin_family = AF_INET;
+		at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		socklen_t length = sizeof at;
+		if (::bind(fd, reinterpret_cast<struct sockaddr *>(&at), sizeof at) != 0 || ::listen(fd, 4) != 0
+		    || ::getsockname(fd, reinterpret_cast<struct sockaddr *>(&at), &length) != 0)
+			return false;
+		port = ntohs(at.sin_port);
+		thread = std::thread([this] {
+			while (!stop) {
+				struct pollfd ready = { fd, POLLIN, 0 };
+				if (::poll(&ready, 1, 100) <= 0) continue;
+				const int peer = ::accept(fd, nullptr, nullptr);
+				if (peer < 0) continue;
+				++accepted;
+				char buffer[4096];
+				for (int idle = 0; !stop && idle < 100;) {
+					struct pollfd in = { peer, POLLIN, 0 };
+					if (::poll(&in, 1, 100) <= 0) {
+						++idle;
+						continue;
+					}
+					const ssize_t got = ::read(peer, buffer, sizeof buffer);
+					if (got <= 0) break;
+					if (::write(peer, buffer, size_t(got)) != got) break;
+				}
+				::close(peer);
+			}
+		});
+		return true;
+	}
+	~echo_server_t() {
+		stop = true;
+		if (thread.joinable()) thread.join();
+		if (fd >= 0) ::close(fd);
+	}
+};
+
+}
+
+void sshd_test::a_login_tunnels_to_adb_and_nowhere_else() {
+	/*
+	 * A computer's adb through beersshd (sec 19.8): `ssh -W adb:5555`, as
+	 * `ssh -L 5555:adb:5555` opens it, reaches the port adbd listens on --
+	 * here an echo server standing in -- and so does its pairing name and
+	 * the loopback at those ports. Any other place is refused: the login
+	 * reaches adb and nothing else on the phone or beyond it. Off with
+	 * the device tools, as everything of adb's is.
+	 */
+	echo_server_t adbd;
+	QVERIFY(adbd.start());
+	echo_server_t elsewhere;
+	QVERIFY(elsewhere.start());
+	const int connect_port = adbd.port;
+	m_device_tools = true;
+	m_adb_port = [connect_port](bool pairing) { return pairing ? -1 : connect_port; };
+	if (!start_server()) QSKIP("the OpenSSH client is not installed");
+
+	QStringList args = client_options(m_config + QStringLiteral("/client"));
+	args << QStringLiteral("-p") << QString::number(m_server->port());
+	const auto through = [this, &args](const QString &to, QByteArray *output) {
+		return client(QStringLiteral("ssh"), QStringList(args) << QStringLiteral("-W") << to
+		                                                       << QStringLiteral("127.0.0.1"),
+		              QByteArray("hello adbd\n"), output);
+	};
+	QByteArray output;
+	QCOMPARE(through(QStringLiteral("adb:5555"), &output), 0);
+	QCOMPARE(output, QByteArray("hello adbd\n"));
+	QCOMPARE(through(QStringLiteral("127.0.0.1:%1").arg(connect_port), &output), 0);
+	QCOMPARE(output, QByteArray("hello adbd\n"));
+	QCOMPARE(adbd.accepted.load(), 2);
+
+	for (const QString &refused : { QStringLiteral("adb-pair:5555"),
+	                                QStringLiteral("127.0.0.1:%1").arg(elsewhere.port),
+	                                QStringLiteral("localhost:%1").arg(elsewhere.port),
+	                                QStringLiteral("example.com:22"),
+	                                QStringLiteral("10.0.0.1:%1").arg(connect_port) }) {
+		output.clear();
+		QVERIFY2(through(refused, &output) != 0, qPrintable(refused));
+		QVERIFY2(!output.contains("hello adbd"), qPrintable(refused));
+	}
+	QCOMPARE(elsewhere.accepted.load(), 0);
+	QCOMPARE(adbd.accepted.load(), 2);
+
+	/* Switched off, nothing at all. */
+	m_server->stop();
+	m_device_tools = false;
+	for (const char *name : { "/client", "/client.pub", "/authorized_keys" })
+		QVERIFY(QFile::remove(m_config + QLatin1String(name)));
+	QVERIFY(start_server());
+	args = client_options(m_config + QStringLiteral("/client"));
+	args << QStringLiteral("-p") << QString::number(m_server->port());
+	QVERIFY(through(QStringLiteral("adb:5555"), &output) != 0);
+	QCOMPARE(adbd.accepted.load(), 2);
 }
 
 void sshd_test::a_kept_session_comes_back_through_beersshd() {
