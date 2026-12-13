@@ -6,7 +6,7 @@
 [[sabotage]]
 name = "a rebuild tells each terminal every width its pane passes"
 file = "src/ui/pane_container.cpp"
-find = "\thold_sizes(m_sessions);\n\tm_rebuilding = true;\n\tqDeleteAll(m_frames);"
+find = "\thold_sizes();\n\tm_rebuilding = true;\n\tqDeleteAll(m_frames);"
 replace = "\tm_rebuilding = true;\n\tqDeleteAll(m_frames);"
 expect = "a_move_rebuilds_each_window_once"
 

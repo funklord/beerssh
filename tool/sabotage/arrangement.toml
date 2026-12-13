@@ -211,6 +211,6 @@ expect = "switching_tabs_in_one_pane_leaves_the_others_alone"
 [[sabotage]]
 name = "a rebuild tells the remote every passing size"
 file = "src/ui/pane_container.cpp"
-find = "\thold_sizes(panes);\n\tbuild_panes(panes);\n"
-replace = "\tbuild_panes(panes);\n"
+find = "\tif (!m_settle_hold) m_settle_hold = std::make_unique<bssh_size_hold_t>();\n"
+replace = ""
 expect = "splitting_a_pane_keeps_what_its_terminals_show"
