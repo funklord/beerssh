@@ -56,8 +56,8 @@ expect = "a_tab_moves_between_panes_and_along_a_bar"
 [[sabotage]]
 name = "a restored host the shape leaves out is in no pane"
 file = "src/ui/main_window.cpp"
-find = "\t\tsync_tree_with_shown();\n\t\tpanes = m_layout->intent().size();\n"
-replace = "\t\tpanes = m_layout->intent().size();\n"
+find = "\t\tsync_tree_with_shown();\n\t\tpanes = m_layout->intent().size();\n\t} else {"
+replace = "\t\tpanes = m_layout->intent().size();\n\t} else {"
 expect = "a_restored_host_the_shape_leaves_out_is_still_a_tab"
 
 [[sabotage]]

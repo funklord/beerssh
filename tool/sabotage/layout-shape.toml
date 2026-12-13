@@ -5,8 +5,8 @@
 [[sabotage]]
 name = "a closed window does not write down its shape"
 file = "src/ui/main_window.cpp"
-find = "\tif (m_layout && m_layout->intent().size() > 1) {\n\t\tlayout.shape"
-replace = "\tif (false) {\n\t\tlayout.shape"
+find = "\tif (m_layout && m_layout->intent().size() > 1)\n\t\tlayout.shape"
+replace = "\tif (false)\n\t\tlayout.shape"
 expect = "a_closed_window_writes_down_its_shape"
 
 # The shape is saved and never read back.

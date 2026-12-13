@@ -24,6 +24,10 @@ QString bssh_arrangement_t::to_text() const {
 		if (window.maximized) object.insert(QStringLiteral("maximized"), true);
 		if (window.full_screen) object.insert(QStringLiteral("full_screen"), true);
 		if (!window.shape.isEmpty()) object.insert(QStringLiteral("shape"), window.shape);
+		if (window.workspaces.size() > 1) {
+			object.insert(QStringLiteral("workspaces"), QJsonArray::fromStringList(window.workspaces));
+			object.insert(QStringLiteral("workspace"), window.workspace);
+		}
 		object.insert(QStringLiteral("terminals"), QJsonArray::fromStringList(window.terminals));
 		if (!window.current.isEmpty()) object.insert(QStringLiteral("current"), window.current);
 		list.append(object);
@@ -67,6 +71,9 @@ bssh_arrangement_t bssh_arrangement_t::from_text(const QString &text, QString *w
 		window.maximized = object.value(QStringLiteral("maximized")).toBool();
 		window.full_screen = object.value(QStringLiteral("full_screen")).toBool();
 		window.shape = object.value(QStringLiteral("shape")).toString();
+		for (const QJsonValue &one : object.value(QStringLiteral("workspaces")).toArray())
+			window.workspaces.append(one.toString());
+		window.workspace = object.value(QStringLiteral("workspace")).toInt();
 		for (const QJsonValue &name : object.value(QStringLiteral("terminals")).toArray()) {
 			const QString text = name.toString();
 			if (!text.isEmpty() && !window.terminals.contains(text)) window.terminals.append(text);

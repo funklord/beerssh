@@ -1286,6 +1286,10 @@ bool bssh_profile_store::save_layout(const layout_state_t &layout) {
 		file.setValue(QStringLiteral("panes"), layout.pane_count);
 		file.setValue(QStringLiteral("active"), layout.active_index);
 		if (!layout.shape.isEmpty()) file.setValue(QStringLiteral("shape"), layout.shape);
+		if (layout.workspaces.size() > 1) {
+			file.setValue(QStringLiteral("workspaces"), layout.workspaces);
+			file.setValue(QStringLiteral("workspace"), layout.workspace);
+		}
 		if (!layout.geometry.isNull()) file.setValue(QStringLiteral("geometry"), layout.geometry);
 		file.endGroup();
 		file.sync();
@@ -1313,6 +1317,8 @@ bssh_profile_store::layout_state_t bssh_profile_store::layout() const {
 	const int panes = file.value(QStringLiteral("panes"), 1).toInt();
 	const int active = file.value(QStringLiteral("active"), 0).toInt();
 	state.shape = file.value(QStringLiteral("shape")).toString();
+	state.workspaces = file.value(QStringLiteral("workspaces")).toStringList();
+	state.workspace = file.value(QStringLiteral("workspace"), 0).toInt();
 	state.geometry = file.value(QStringLiteral("geometry")).toRect();
 	file.endGroup();
 

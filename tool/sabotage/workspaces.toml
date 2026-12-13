@@ -1,0 +1,58 @@
+# Workspaces, whole-window tabs (sec 8.1; the holder, 2026-12-12). make test.
+
+# The window's sessions only the shown workspace's: the others look gone.
+[[sabotage]]
+name = "sessions of hidden workspaces not counted"
+file = "src/ui/layout_manager.cpp"
+find = "\tfor (const workspace_t &hidden : m_others) collect_all(hidden.tree, all);\n"
+replace = ""
+expect = "workspaces_keep_their_shapes_apart"
+
+# A session closed in a hidden workspace stays in its shape.
+[[sabotage]]
+name = "forget misses hidden workspaces"
+file = "src/ui/layout_manager.cpp"
+find = "\t\tconst int index = workspace_of(session);\n\t\tif (index < 0) return;"
+replace = "\t\tconst int index = -1;\n\t\tif (index < 0) return;"
+expect = "an_emptied_workspace_closes"
+
+# An empty workspace switched away from is kept.
+[[sabotage]]
+name = "an empty workspace kept"
+file = "src/ui/layout_manager.cpp"
+find = "\tif (!shown_empty) all.insert("
+replace = "\tif (true) all.insert("
+expect = "an_emptied_workspace_closes"
+
+# The bar never shown.
+[[sabotage]]
+name = "no workspace bar"
+file = "src/ui/main_window.cpp"
+find = "\tm_workspace_bar->setVisible(count > 1);"
+replace = "\tm_workspace_bar->setVisible(false);"
+expect = "a_window_switches_its_workspaces"
+
+
+# Workspaces not written down: a restart folds them into the shown one.
+[[sabotage]]
+name = "workspaces not saved"
+file = "src/model/profile_store.cpp"
+find = "\t\tif (layout.workspaces.size() > 1) {\n\t\t\tfile.setValue(QStringLiteral(\"workspaces\")"
+replace = "\t\tif (false) {\n\t\t\tfile.setValue(QStringLiteral(\"workspaces\")"
+expect = "workspaces_come_back_after_a_restart"
+
+# Written, and read back as one.
+[[sabotage]]
+name = "workspaces not restored"
+file = "src/ui/main_window.cpp"
+find = "\tif (layout.workspaces.size() > 1) {\n\t\tQList<bssh_session *> spread;"
+replace = "\tif (false) {\n\t\tQList<bssh_session *> spread;"
+expect = "workspaces_come_back_after_a_restart"
+
+# Not in what a new version takes over.
+[[sabotage]]
+name = "workspaces not handed to a new version"
+file = "src/model/arrangement.cpp"
+find = "\t\tif (window.workspaces.size() > 1) {\n\t\t\tobject.insert("
+replace = "\t\tif (false) {\n\t\t\tobject.insert("
+expect = "workspaces_come_back_after_a_restart"

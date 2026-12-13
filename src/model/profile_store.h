@@ -125,6 +125,14 @@ public:
 		QString shape;
 
 		/*
+		 * Workspaces (sec 8.1): each one's shape as `shape` is written, in
+		 * their order, and which was shown. Empty with one workspace, and
+		 * `shape` is still the shown one's, for a BeerSSH before them.
+		 */
+		QStringList workspaces;
+		int workspace = 0;
+
+		/*
 		 * Where the window was, in pixels, so that several windows come
 		 * back as they were rather than in a pile. Null where nothing
 		 * places windows: a phone, or a layout saved before this.

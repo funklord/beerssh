@@ -28,6 +28,10 @@ struct bssh_arrangement_t {
 		/* bssh_layout_manager::shape_text() over the window's tree, or empty for one pane. */
 		QString shape;
 
+		/* With workspaces (sec 8.1), each one's shape in order, and the one shown. */
+		QStringList workspaces;
+		int workspace = 0;
+
 		/* Every terminal the window holds, in its order: the tabs. */
 		QStringList terminals;
 

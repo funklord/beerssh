@@ -575,6 +575,7 @@ private:
 	void tile_all();
 	bool can_tile_all() const;
 
+
 	/* Drop the focused session's history (sec 6.4). */
 	void clear_scrollback();
 
@@ -733,6 +734,14 @@ public:
 	 * the client/server split arrives.
 	 */
 	void adopt_session(bssh_session *session);
+	/*
+	 * Workspaces (sec 8.1): whole-window tabs, each its own arrangement of
+	 * panes, one shown. The bar above the panes switches them and shows
+	 * only with two or more. A new one opens what New Tab opens.
+	 */
+	void new_workspace();
+	void show_workspace(int index);
+	void move_to_new_workspace(bssh_session *session);
 
 	/*
 	 * The Terminals sidebar (the holder, 2026-11-20): every terminal this
@@ -1256,6 +1265,8 @@ private:
 	QAction *m_detach_action;
 	QAction *m_maximise_action = nullptr;
 	QAction *m_tile_action = nullptr;
+	QTabBar *m_workspace_bar = nullptr;
+	void refresh_workspace_bar();
 	QWidget *m_terminal_page;
 	bssh_profile_store *m_profile_store;
 

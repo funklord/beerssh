@@ -60,6 +60,7 @@
 #include "model/custom_font.h"
 #include <QTemporaryDir>
 #include "model/profile_store.h"
+#include "model/arrangement.h"
 #include "softkeys/key_cap.h"
 #include "softkeys/keyboard.h"
 #include "softkeys/keyboard_layout.h"
@@ -18677,6 +18678,212 @@ void layout_test::tile_all_chooses_a_grid_for_the_room() {
  * The panes there are become rows of `columns`, each keeping its tabs and
  * its bar's side; tabs stay tabs ("we do not change tabs into tiles").
  */
+/*
+ * Workspaces (sec 8.1): a window holds several trees and shows one. Each
+ * keeps its shape while hidden; the window's sessions are all of them.
+ */
+void layout_test::workspaces_keep_their_shapes_apart() {
+	bssh_session_registry registry;
+	bssh_layout_manager layout;
+	layout.set_width(1600);
+	bssh_session *a = registry.create(named(QStringLiteral("a")));
+	bssh_session *b = registry.create(named(QStringLiteral("b")));
+	bssh_session *c = registry.create(named(QStringLiteral("c")));
+	bssh_session *d = registry.create(named(QStringLiteral("d")));
+	QSignalSpy changed(&layout, &bssh_layout_manager::workspaces_changed);
+
+	layout.set_intent({ a, b });
+	layout.set_maximised(a);
+	QCOMPARE(layout.workspace_count(), 1);
+
+	layout.add_workspace();
+	QCOMPARE(layout.workspace_count(), 2);
+	QCOMPARE(layout.current_workspace(), 1);
+	QVERIFY(layout.intent().isEmpty());
+	layout.set_intent({ c });
+	layout.add_tab(d, c, INT_MAX);
+	layout.bring_to_front(c);
+	QCOMPARE(layout.visible_panes(), QList<bssh_session *>({ c }));
+
+	/* Every session of the window, the shown workspace's first. */
+	QCOMPARE(layout.sessions(), QList<bssh_session *>({ c, d, a, b }));
+	QCOMPARE(layout.workspace_of(a), 0);
+	QCOMPARE(layout.workspace_of(d), 1);
+
+	/* Back to the first: its shape and its maximised pane as they were. */
+	layout.switch_workspace(0);
+	QCOMPARE(layout.current_workspace(), 0);
+	QCOMPARE(layout.intent(), QList<bssh_session *>({ a, b }));
+	QCOMPARE(layout.tree().children.size(), size_t(2));
+	QCOMPARE(layout.workspace_of(c), 1);
+	QCOMPARE(layout.tabs(c), QList<bssh_session *>());   /* not shown here */
+
+	/* A third, between: numbering follows the order they are in. */
+	layout.add_workspace();
+	QCOMPARE(layout.current_workspace(), 1);
+	QCOMPARE(layout.workspace_count(), 3);
+	QCOMPARE(layout.workspace_of(c), 2);
+	layout.switch_workspace(2);
+	QCOMPARE(layout.tabs(c), QList<bssh_session *>({ c, d }));
+
+	/* Carried to the first, as a pane beside the rest. */
+	QVERIFY(layout.move_to_workspace(d, 0));
+	QCOMPARE(layout.workspace_of(d), 0);
+	QCOMPARE(layout.tabs(c), QList<bssh_session *>({ c }));
+	QVERIFY(changed.count() >= 4);
+}
+
+void layout_test::an_emptied_workspace_closes() {
+	bssh_session_registry registry;
+	bssh_layout_manager layout;
+	layout.set_width(1600);
+	bssh_session *a = registry.create(named(QStringLiteral("a")));
+	bssh_session *b = registry.create(named(QStringLiteral("b")));
+	bssh_session *c = registry.create(named(QStringLiteral("c")));
+
+	layout.set_intent({ a });
+	layout.add_workspace();
+	layout.set_intent({ b });
+	layout.add_workspace();
+	layout.set_intent({ c });
+	QCOMPARE(layout.workspace_count(), 3);
+
+	/* A hidden one's last session goes: that workspace goes, and the shown
+	 * one keeps being shown under its new number. */
+	layout.forget(a);
+	QCOMPARE(layout.workspace_count(), 2);
+	QCOMPARE(layout.current_workspace(), 1);
+	QCOMPARE(layout.intent(), QList<bssh_session *>({ c }));
+
+	/* The shown one's last goes: the one before it is shown. */
+	layout.forget(c);
+	QCOMPARE(layout.workspace_count(), 1);
+	QCOMPARE(layout.current_workspace(), 0);
+	QCOMPARE(layout.intent(), QList<bssh_session *>({ b }));
+
+	/* The only one stays, empty. */
+	layout.forget(b);
+	QCOMPARE(layout.workspace_count(), 1);
+	QVERIFY(layout.intent().isEmpty());
+
+	/* An empty one switched away from goes: a New Workspace whose host
+	 * list was closed without a choice. */
+	layout.set_intent({ a });
+	layout.add_workspace();
+	QCOMPARE(layout.workspace_count(), 2);
+	layout.switch_workspace(0);
+	QCOMPARE(layout.workspace_count(), 1);
+	QCOMPARE(layout.intent(), QList<bssh_session *>({ a }));
+	QCOMPARE(layout.workspace_panes(0), QList<bssh_session *>({ a }));
+}
+
+/*
+ * The window's side (sec 8.1): Move to New Workspace takes a terminal to a
+ * whole-window tab of its own, the bar shows with two, a click on it
+ * switches, and closing a workspace's last terminal closes the workspace.
+ */
+void layout_test::a_window_switches_its_workspaces() {
+	const forced_touch_t desktop(0);
+	bssh_main_window window;
+	window.resize(1200, 800);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	QTabBar *bar = window.findChild<QTabBar *>(QStringLiteral("workspace_bar"));
+	QVERIFY(bar);
+	bssh_layout_manager *layout = window.layout_manager();
+
+	bssh_session *a = window.registry()->create(named(QStringLiteral("alpha")));
+	window.adopt_session(a);
+	bssh_session *b = window.registry()->create(named(QStringLiteral("beta")));
+	window.adopt_session(b);
+	QCoreApplication::processEvents();
+	QVERIFY(!bar->isVisible());
+
+	window.move_to_new_workspace(b);
+	QCoreApplication::processEvents();
+	QCOMPARE(layout->workspace_count(), 2);
+	QCOMPARE(layout->current_workspace(), 1);
+	QCOMPARE(layout->visible_panes(), QList<bssh_session *>({ b }));
+	QTRY_VERIFY(bar->isVisible());
+	QCOMPARE(bar->count(), 2);
+	QCOMPARE(bar->currentIndex(), 1);
+	QVERIFY2(bar->tabText(1).contains(b->title()), qPrintable(bar->tabText(1)));
+
+	/* A click on the first tab shows the first workspace, focused. */
+	QTest::mouseClick(bar, Qt::LeftButton, Qt::NoModifier, bar->tabRect(0).center());
+	QCoreApplication::processEvents();
+	QCOMPARE(layout->current_workspace(), 0);
+	QCOMPARE(layout->visible_panes(), QList<bssh_session *>({ a }));
+	QCOMPARE(window.panes()->focused_session(), a);
+
+	/* Its last terminal closed, the workspace goes and the bar with it. */
+	window.registry()->close(a);
+	QTRY_COMPARE(layout->workspace_count(), 1);
+	QCOMPARE(layout->visible_panes(), QList<bssh_session *>({ b }));
+	QTRY_VERIFY(!bar->isVisible());
+}
+
+/*
+ * Saved and restored (sec 8.1): each workspace's shape, and which was shown.
+ * The single `shape` would fold them all into the shown one.
+ */
+void layout_test::workspaces_come_back_after_a_restart() {
+	bssh_profile_store *store = bssh_profile_store::shared();
+	QVERIFY(store && store->is_open());
+	const int left_id = store->save(named(QStringLiteral("space-left")));
+	const int right_id = store->save(named(QStringLiteral("space-right")));
+	const int other_id = store->save(named(QStringLiteral("space-other")));
+	QVERIFY(left_id && right_id && other_id);
+	const bssh_profile_store::layout_state_t was = store->layout();
+
+	bssh_profile_store::layout_state_t saved;
+	saved.profile_ids = { left_id, right_id, other_id };
+	saved.shape = QString::number(other_id);
+	saved.workspaces = { QStringLiteral("H(%1,%2)").arg(left_id).arg(right_id), QString::number(other_id) };
+	saved.workspace = 1;
+	QVERIFY(store->save_layout(saved));
+	QCOMPARE(store->layout().workspaces, saved.workspaces);
+	QCOMPARE(store->layout().workspace, 1);
+
+	/* And in what a new version takes over. */
+	bssh_arrangement_t arrangement;
+	bssh_arrangement_t::window_t described;
+	described.terminals = { QStringLiteral("t1"), QStringLiteral("t2") };
+	described.workspaces = { QStringLiteral("t1"), QStringLiteral("t2") };
+	described.workspace = 1;
+	arrangement.windows.append(described);
+	const bssh_arrangement_t back = bssh_arrangement_t::from_text(arrangement.to_text());
+	QCOMPARE(back.windows.size(), 1);
+	QCOMPARE(back.windows.first().workspaces, described.workspaces);
+	QCOMPARE(back.windows.first().workspace, 1);
+
+	{
+		bssh_main_window window;
+		window.resize(1200, 800);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		const registry_left_as_found_t tidy(window.registry());
+		window.restore_layout();
+		QCoreApplication::processEvents();
+
+		bssh_layout_manager *layout = window.layout_manager();
+		QCOMPARE(layout->workspace_count(), 2);
+		QCOMPARE(layout->current_workspace(), 1);
+		QCOMPARE(layout->visible_panes().size(), 1);
+		QCOMPARE(layout->visible_panes().first()->profile().id, other_id);
+		const QList<bssh_session *> first = layout->workspace_panes(0);
+		QCOMPARE(first.size(), 2);
+		QCOMPARE(first.at(0)->profile().id, left_id);
+		QCOMPARE(first.at(1)->profile().id, right_id);
+	}
+
+	store->save_layout(was);
+	store->remove(left_id);
+	store->remove(right_id);
+	store->remove(other_id);
+}
+
 void layout_test::tile_all_lays_the_panes_out_as_a_grid() {
 	bssh_session_registry registry;
 	bssh_layout_manager layout;

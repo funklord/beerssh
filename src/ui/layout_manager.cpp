@@ -746,20 +746,187 @@ bool bssh_layout_manager::is_collapsed() const {
 }
 
 void bssh_layout_manager::forget(bssh_session *session) {
-	if (!find_pane(m_tree, session)) return;
+	if (!find_pane(m_tree, session)) {
+		/* In a workspace not shown: its shape closes round the gap there. */
+		const int index = workspace_of(session);
+		if (index < 0) return;
+		workspace_t &hidden = other(index);
+		if (hidden.maximised == session) hidden.maximised = nullptr;
+		take_out(hidden.tree, session);
+		normalize(hidden.tree);
+		hidden.intent.clear();
+		collect_leaves(hidden.tree, hidden.intent);
+		if (hidden.tree.is_empty()) {
+			m_others.erase(m_others.begin() + (index < m_current ? index : index - 1));
+			if (index < m_current) --m_current;
+			emit workspaces_changed();
+		}
+		return;
+	}
 
 	release_maximised(session);
 	take_out(m_tree, session);
 	normalize(m_tree);
 	m_intent.clear();
 	collect_leaves(m_tree, m_intent);
+
+	/* The shown workspace emptied: the one before it is shown instead. */
+	if (m_tree.is_empty() && !m_others.empty()) {
+		close_shown_workspace();
+		return;
+	}
 	emit layout_changed();
 }
 
 QList<bssh_session *> bssh_layout_manager::sessions() const {
 	QList<bssh_session *> all;
 	collect_all(m_tree, all);
+	for (const workspace_t &hidden : m_others) collect_all(hidden.tree, all);
 	return all;
+}
+
+QList<bssh_session *> bssh_layout_manager::workspace_panes(int index) const {
+	if (index == m_current) return m_intent;
+	if (index < 0 || index >= workspace_count()) return {};
+	return other(index).intent;
+}
+
+bssh_pane_node bssh_layout_manager::workspace_tree(int index) const {
+	if (index == m_current) return m_tree;
+	if (index < 0 || index >= workspace_count()) return bssh_pane_node();
+	return other(index).tree;
+}
+
+void bssh_layout_manager::set_workspaces(const std::vector<bssh_pane_node> &trees, int shown) {
+	std::vector<workspace_t> all;
+	int chosen = 0;
+	for (size_t i = 0; i < trees.size(); ++i) {
+		bssh_pane_node tree = trees[i];
+		normalize(tree);
+		if (tree.is_empty()) continue;
+		if (int(i) <= shown) chosen = int(all.size());
+		workspace_t one;
+		one.tree = tree;
+		collect_leaves(one.tree, one.intent);
+		all.push_back(one);
+	}
+	if (all.empty()) all.push_back(workspace_t());
+
+	const workspace_t front = all[size_t(chosen)];
+	all.erase(all.begin() + chosen);
+	m_others = all;
+	m_current = chosen;
+	m_tree = front.tree;
+	m_intent = front.intent;
+	m_maximised = nullptr;
+	emit workspaces_changed();
+	emit layout_changed();
+}
+
+int bssh_layout_manager::workspace_of(bssh_session *session) const {
+	if (!session) return -1;
+	if (find_pane(m_tree, session)) return m_current;
+	for (int index = 0; index < workspace_count(); ++index) {
+		if (index == m_current) continue;
+		if (find_pane(other(index).tree, session)) return index;
+	}
+	return -1;
+}
+
+void bssh_layout_manager::add_workspace() {
+	workspace_t shown{ m_intent, m_tree, m_maximised };
+	m_others.insert(m_others.begin() + m_current, shown);
+	++m_current;
+	m_intent.clear();
+	m_tree = bssh_pane_node();
+	m_maximised = nullptr;
+	emit workspaces_changed();
+	emit layout_changed();
+}
+
+void bssh_layout_manager::switch_workspace(int index) {
+	if (index == m_current || index < 0 || index >= workspace_count()) return;
+
+	/* All of them in order, the shown one in its place; the target out.
+	 * An empty one left behind goes -- a New Workspace whose host list was
+	 * closed without a choice -- and the numbers after it close up. */
+	std::vector<workspace_t> all = m_others;
+	const bool shown_empty = m_tree.is_empty();
+	if (!shown_empty) all.insert(all.begin() + m_current, workspace_t{ m_intent, m_tree, m_maximised });
+	const int at = shown_empty && index > m_current ? index - 1 : index;
+	const workspace_t target = all[size_t(at)];
+	all.erase(all.begin() + at);
+
+	m_others = all;
+	m_current = at;
+	m_intent = target.intent;
+	m_tree = target.tree;
+	m_maximised = target.maximised;
+	emit workspaces_changed();
+	emit layout_changed();
+}
+
+void bssh_layout_manager::close_shown_workspace() {
+	/* The one before, or after the first: in m_others, which leaves the
+	 * shown one out, either is at that number. */
+	const int back_to = m_current > 0 ? m_current - 1 : 0;
+	const workspace_t target = m_others[size_t(back_to)];
+	m_others.erase(m_others.begin() + back_to);
+	m_intent = target.intent;
+	m_tree = target.tree;
+	m_maximised = target.maximised;
+	m_current = back_to;
+	emit workspaces_changed();
+	emit layout_changed();
+}
+
+bool bssh_layout_manager::move_to_workspace(bssh_session *session, int index) {
+	const int from = workspace_of(session);
+	if (from < 0 || index < 0 || index >= workspace_count() || index == from) return false;
+
+	/* Taken out where it is, leaving that shape closed round it. */
+	if (from == m_current) {
+		release_maximised(session);
+		take_out(m_tree, session);
+		normalize(m_tree);
+		m_intent.clear();
+		collect_leaves(m_tree, m_intent);
+	} else {
+		workspace_t &hidden = other(from);
+		if (hidden.maximised == session) hidden.maximised = nullptr;
+		take_out(hidden.tree, session);
+		normalize(hidden.tree);
+		hidden.intent.clear();
+		collect_leaves(hidden.tree, hidden.intent);
+	}
+
+	/* A pane beside the rest there. */
+	if (index == m_current) {
+		append_beside(m_tree, session);
+		normalize(m_tree);
+		m_intent.clear();
+		collect_leaves(m_tree, m_intent);
+	} else {
+		workspace_t &there = other(index);
+		append_beside(there.tree, session);
+		normalize(there.tree);
+		there.intent.clear();
+		collect_leaves(there.tree, there.intent);
+	}
+
+	/* The one it left may now be empty, and goes as any emptied one does. */
+	const bool shown_emptied = m_tree.is_empty() && !m_others.empty();
+	if (shown_emptied) {
+		close_shown_workspace();
+		return true;
+	}
+	if (from != m_current && other(from).tree.is_empty()) {
+		m_others.erase(m_others.begin() + (from < m_current ? from : from - 1));
+		if (from < m_current) --m_current;
+		emit workspaces_changed();
+	}
+	emit layout_changed();
+	return true;
 }
 
 QList<bssh_session *> bssh_layout_manager::tabs(bssh_session *member) const {

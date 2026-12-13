@@ -270,8 +270,38 @@ public:
 	 * everything reading it as a list goes on meaning the panes.
 	 */
 
-	/* Every session in the tree, pane by pane, each pane's tabs in order. */
+	/*
+	 * Every session in the window, pane by pane, each pane's tabs in
+	 * order: the workspace shown first, then the others in their order.
+	 */
 	QList<bssh_session *> sessions() const;
+
+	/*
+	 * Workspaces (sec 8.1; the holder, 2026-12-12: whole-window tabs, "call
+	 * them workspaces"). A window holds several trees and shows one; every
+	 * call above -- the intent, the tree, placing, tabs, maximise, Tile All
+	 * -- is about the one shown. The others keep their shapes whole while
+	 * hidden, and sessions() and forget() reach them too, so the window's
+	 * own list of what it holds stays true. A workspace whose last session
+	 * goes is closed, unless it is the only one, and so is an empty one
+	 * switched away from.
+	 */
+	int workspace_count() const { return int(m_others.size()) + 1; }
+	int current_workspace() const { return m_current; }
+	/* A workspace's panes, by their front sessions, as intent() is. */
+	QList<bssh_session *> workspace_panes(int index) const;
+	/* Which workspace a session is in, -1 for none. */
+	int workspace_of(bssh_session *session) const;
+	/* An empty workspace after the one shown, which is shown. */
+	void add_workspace();
+	void switch_workspace(int index);
+	/* A session carried to another workspace, as a pane beside the rest. */
+	bool move_to_workspace(bssh_session *session, int index);
+	/* A workspace's whole shape, for saving it. */
+	bssh_pane_node workspace_tree(int index) const;
+	/* Every workspace at once, a restored set: empty ones dropped, `shown`
+	 * shown (or the nearest left). */
+	void set_workspaces(const std::vector<bssh_pane_node> &trees, int shown);
 
 	/* The tabs of the pane holding `member`, in order; empty if none does. */
 	QList<bssh_session *> tabs(bssh_session *member) const;
@@ -393,6 +423,8 @@ public:
 signals:
 	/* The visible arrangement changed; the pane container rebuilds. */
 	void layout_changed();
+	/* A workspace was added, closed or shown. */
+	void workspaces_changed();
 
 private:
 	/* Room is known and applies: a desktop's wide, tiled window. */
@@ -410,6 +442,22 @@ private:
 	bssh_pane_node m_tree;
 	/* Any tab of the maximised pane; see set_maximised. */
 	bssh_session *m_maximised = nullptr;
+
+	/* A workspace not shown: what the three above are for the one shown. */
+	struct workspace_t {
+		QList<bssh_session *> intent;
+		bssh_pane_node tree;
+		bssh_session *maximised = nullptr;
+	};
+	/* The others, in workspace order with the shown one's slot left out:
+	 * workspace i is m_others[i] below m_current and m_others[i - 1] above. */
+	std::vector<workspace_t> m_others;
+	int m_current = 0;
+	workspace_t &other(int index) { return m_others[size_t(index < m_current ? index : index - 1)]; }
+	const workspace_t &other(int index) const {
+		return m_others[size_t(index < m_current ? index : index - 1)];
+	}
+	void close_shown_workspace();
 };
 
 #endif /* BSSH_LAYOUT_MANAGER_H */

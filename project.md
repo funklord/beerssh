@@ -8413,10 +8413,30 @@ waits a turn, since splits built from scratch have no room until Qt lays the
 window out. `layout_test`'s `tile_all_*`, five edits in
 `tool/sabotage/tile-all.toml`.
 
-**Workspaces — [AGREED 2026-12-12, not built].** The holder asked for
-whole-window tabs; they are called **Workspaces**, since "tab" already means a
-pane's tab here. A window holds several trees and shows one; Tile All, the
-pane cap and maximise act within one workspace.
+**Workspaces — [AGREED 2026-12-12, BUILT the same day].** The holder asked for whole-window tabs; they are called
+**Workspaces**, since "tab" already means a pane's tab here. A window holds
+several trees and shows one; Tile All, the pane cap and maximise act within
+one workspace. The layout manager holds them, since it is the one thing that
+decides arrangements: the shown workspace in the fields it always had, the
+others whole beside it, and `sessions()` and `forget()` reach every one, so
+the window's reconciliation of what it shows with what is laid out never
+pulls a hidden workspace's terminal into the shown one. A workspace whose
+last terminal goes is closed, unless it is the only one, and the one before
+it shown; so is an empty one switched away from -- a New Workspace whose
+host list was closed without a choice. A bar of whole-window tabs above the
+panes shows with two or more, as a browser's does, each named by its first
+pane's title and how many more; a click switches, and the keys go to the
+first pane there. View has New Workspace (a new one, then what New Tab
+opens), Next and Previous; the pane menu has Move to New Workspace where
+the shown one has another terminal to leave behind. `layout_test`'s
+`workspaces_keep_their_shapes_apart`, `an_emptied_workspace_closes`,
+`a_window_switches_its_workspaces`; `tool/sabotage/workspaces.toml`.
+**Kept across a restart and a new version's takeover:** `layout.ini` gains
+`workspaces`, each one's shape as `shape` is written, and `workspace`, the
+one shown, both only with two or more; `shape` stays the shown one's, so a
+BeerSSH before workspaces folds them into it rather than losing hosts. The
+arrangement a new version takes over carries the same two
+(`workspaces_come_back_after_a_restart`). **Not yet:** chords.
 
 **The shape is saved too — [BUILT 2026-09-25].** `layout.ini` gains a
 `shape` key beside the host list, written as `shape_text()` writes it

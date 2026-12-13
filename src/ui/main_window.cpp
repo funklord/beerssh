@@ -635,6 +635,24 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	m_body->setContentsMargins(0, 0, 0, 0);
 	m_body->setSpacing(0);
 	m_body->addWidget(m_panes, 1);
+
+	/*
+	 * Workspaces (sec 8.1): a bar of whole-window tabs over everything the
+	 * panes are, shown only with two or more, as a browser's is.
+	 */
+	m_workspace_bar = new QTabBar(m_terminal_page);
+	m_workspace_bar->setObjectName(QStringLiteral("workspace_bar"));
+	m_workspace_bar->setDocumentMode(true);
+	m_workspace_bar->setExpanding(false);
+	m_workspace_bar->setDrawBase(false);
+	m_workspace_bar->hide();
+	layout->addWidget(m_workspace_bar, 0);
+	connect(m_workspace_bar, &QTabBar::currentChanged, this, [this](int index) {
+		if (m_layout && index != m_layout->current_workspace()) show_workspace(index);
+	});
+	connect(m_layout, &bssh_layout_manager::workspaces_changed, this, &bssh_main_window::refresh_workspace_bar);
+	connect(m_layout, &bssh_layout_manager::layout_changed, this, &bssh_main_window::refresh_workspace_bar);
+
 	layout->addLayout(m_body, 1);
 	/*
 	 * The status line's row. It moves into the split keyboard's left half
@@ -5187,6 +5205,48 @@ void bssh_main_window::open_grid_window(int cols, int rows, int profile_id) {
 	window->show();
 }
 
+void bssh_main_window::new_workspace() {
+	if (!m_layout) return;
+	m_layout->add_workspace();
+	open_another_session(false);
+}
+
+void bssh_main_window::show_workspace(int index) {
+	if (!m_layout || !m_panes) return;
+	/* The container's rebuild focuses a pane of the one shown. */
+	m_layout->switch_workspace(index);
+	update_status();
+}
+
+void bssh_main_window::move_to_new_workspace(bssh_session *session) {
+	if (!session || !m_layout || !m_panes || m_layout->workspace_of(session) < 0) return;
+	m_layout->add_workspace();
+	m_layout->move_to_workspace(session, m_layout->current_workspace());
+	m_panes->focus_session(session);
+	update_status();
+}
+
+/*
+ * One tab a workspace, named by its first pane's title and how many more
+ * there are; the bar hidden with one.
+ */
+void bssh_main_window::refresh_workspace_bar() {
+	if (!m_workspace_bar || !m_layout) return;
+	const QSignalBlocker quiet(m_workspace_bar);
+	const int count = m_layout->workspace_count();
+	while (m_workspace_bar->count() > count) m_workspace_bar->removeTab(m_workspace_bar->count() - 1);
+	while (m_workspace_bar->count() < count) m_workspace_bar->addTab(QString());
+	for (int index = 0; index < count; ++index) {
+		const QList<bssh_session *> panes = m_layout->workspace_panes(index);
+		QString text = QString::number(index + 1);
+		if (!panes.isEmpty()) text += QStringLiteral("  ") + panes.first()->title();
+		if (panes.size() > 1) text += QStringLiteral(" +%1").arg(panes.size() - 1);
+		m_workspace_bar->setTabText(index, text);
+	}
+	m_workspace_bar->setCurrentIndex(m_layout->current_workspace());
+	m_workspace_bar->setVisible(count > 1);
+}
+
 void bssh_main_window::open_another_session(bool in_a_window) {
 	const bool touch = bssh_platform::instance()
 	        && bssh_platform::instance()->is_touch_primary();
@@ -6108,12 +6168,18 @@ void bssh_main_window::save_layout() {
 	 * built (sec 8.1). A pane with no profile behind it is left out and
 	 * the shape closes around it, the way the host list above skips it.
 	 */
-	if (m_layout && m_layout->intent().size() > 1) {
-		layout.shape = bssh_layout_manager::shape_text(m_layout->tree(),
-		        [](bssh_session *session) {
-			const int id = session->profile().id;
-			return id == 0 ? QString() : QString::number(id);
-		});
+	const auto host_of = [](bssh_session *session) {
+		const int id = session->profile().id;
+		return id == 0 ? QString() : QString::number(id);
+	};
+	if (m_layout && m_layout->intent().size() > 1)
+		layout.shape = bssh_layout_manager::shape_text(m_layout->tree(), host_of);
+
+	/* Every workspace's, which `shape` alone would fold into the shown one (sec 8.1). */
+	if (m_layout && m_layout->workspace_count() > 1) {
+		for (int index = 0; index < m_layout->workspace_count(); ++index)
+			layout.workspaces.append(bssh_layout_manager::shape_text(m_layout->workspace_tree(index), host_of));
+		layout.workspace = m_layout->current_workspace();
 	}
 
 	/* Only where windows are placed by the user rather than by a phone. */
@@ -6152,6 +6218,11 @@ bssh_arrangement_t::window_t bssh_main_window::describe_window() const {
 	}
 	out.current = name(m_current);
 	if (m_layout && m_layout->intent().size() > 1) out.shape = bssh_layout_manager::shape_text(m_layout->tree(), name);
+	if (m_layout && m_layout->workspace_count() > 1) {
+		for (int index = 0; index < m_layout->workspace_count(); ++index)
+			out.workspaces.append(bssh_layout_manager::shape_text(m_layout->workspace_tree(index), name));
+		out.workspace = m_layout->current_workspace();
+	}
 	out.geometry = normalGeometry();
 	out.maximized = isMaximized();
 	out.full_screen = isFullScreen();
@@ -6177,6 +6248,22 @@ void bssh_main_window::arrange(const bssh_arrangement_t::window_t &window,
 	});
 	if (!shape.is_empty() && !shape.is_leaf()) {
 		m_layout->set_tree(shape);
+		sync_tree_with_shown();
+	}
+
+	/* Workspaces, which the shape alone would fold into the shown one. */
+	if (window.workspaces.size() > 1) {
+		QList<bssh_session *> spread;
+		std::vector<bssh_pane_node> trees;
+		for (const QString &text : window.workspaces)
+			trees.push_back(bssh_layout_manager::parse_shape(text,
+			        [this, &taken, &spread](const QString &name) -> bssh_session * {
+			bssh_session *session = taken.value(name);
+			if (!session || !m_shown.contains(session) || spread.contains(session)) return nullptr;
+			spread.append(session);
+			return session;
+		}));
+		m_layout->set_workspaces(trees, window.workspace);
 		sync_tree_with_shown();
 	}
 
@@ -6381,6 +6468,32 @@ void bssh_main_window::restore_layout() {
 		/* A layout saved before panes could nest: the first N, side by side. */
 		panes = qMin(layout.pane_count, m_shown.size());
 		for (int i = 1; i < panes; ++i) split_with(m_shown.at(i));
+	}
+
+	/*
+	 * Workspaces (sec 8.1), each its own shape of the same hosts; `shape`
+	 * above is the shown one's, which a BeerSSH before them reads alone.
+	 */
+	if (layout.workspaces.size() > 1) {
+		QList<bssh_session *> spread;
+		std::vector<bssh_pane_node> trees;
+		for (const QString &text : layout.workspaces)
+			trees.push_back(bssh_layout_manager::parse_shape(text,
+			        [this, &spread](const QString &name) -> bssh_session * {
+			bool ok = false;
+			const int id = name.toInt(&ok);
+			if (!ok) return nullptr;
+			for (bssh_session *session : m_shown) {
+				if (session->profile().id == id && !spread.contains(session)) {
+					spread.append(session);
+					return session;
+				}
+			}
+			return nullptr;
+		}));
+		m_layout->set_workspaces(trees, layout.workspace);
+		sync_tree_with_shown();
+		panes = m_layout->intent().size();
 	}
 
 	/*
@@ -6796,6 +6909,23 @@ void bssh_main_window::build_menu_bar() {
 	m_tile_action = view->addAction(QStringLiteral("&Tile All"));
 	m_tile_action->setObjectName(QStringLiteral("menu_tile_all"));
 	connect(m_tile_action, &QAction::triggered, this, [this] { tile_all(); });
+
+	/* Workspaces, whole-window tabs (sec 8.1). */
+	QAction *new_space = view->addAction(QStringLiteral("New &Workspace"));
+	new_space->setObjectName(QStringLiteral("menu_new_workspace"));
+	connect(new_space, &QAction::triggered, this, [this] { new_workspace(); });
+	QAction *next_space = view->addAction(QStringLiteral("Ne&xt Workspace"));
+	next_space->setObjectName(QStringLiteral("menu_next_workspace"));
+	connect(next_space, &QAction::triggered, this, [this] {
+		if (m_layout) show_workspace((m_layout->current_workspace() + 1) % m_layout->workspace_count());
+	});
+	QAction *previous_space = view->addAction(QStringLiteral("Pre&vious Workspace"));
+	previous_space->setObjectName(QStringLiteral("menu_previous_workspace"));
+	connect(previous_space, &QAction::triggered, this, [this] {
+		if (!m_layout) return;
+		const int count = m_layout->workspace_count();
+		show_workspace((m_layout->current_workspace() + count - 1) % count);
+	});
 
 	/*
 	 * Zoom, which had a chord and a touch menu and nothing a desktop
@@ -7346,6 +7476,16 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	tile->setObjectName(QStringLiteral("terminal_tile_all"));
 	tile->setEnabled(can_tile_all());
 
+	/* To a whole-window tab of its own (sec 8.1), where there is more
+	 * than it in this one to leave behind. */
+	QAction *to_workspace = pane_menu->addAction(QStringLiteral("Move to New &Workspace"));
+	to_workspace->setObjectName(QStringLiteral("terminal_move_to_new_workspace"));
+	int here_too = 0;
+	if (m_layout)
+		for (bssh_session *each : m_layout->sessions())
+			here_too += m_layout->workspace_of(each) == m_layout->current_workspace() ? 1 : 0;
+	to_workspace->setEnabled(m_current && here_too > 1);
+
 	QAction *maximise = pane_menu->addAction(QStringLiteral("&Maximise Pane"));
 	maximise->setObjectName(QStringLiteral("terminal_maximise_pane"));
 	maximise->setCheckable(true);
@@ -7817,6 +7957,13 @@ void bssh_main_window::act_on_terminal_menu(QMenu *menu, const QAction *chosen,
 	const QAction *tile = menu->findChild<QAction *>(QStringLiteral("terminal_tile_all"));
 	if (chosen == tile) {
 		tile_all();
+		return;
+	}
+
+	const QAction *to_workspace =
+	        menu->findChild<QAction *>(QStringLiteral("terminal_move_to_new_workspace"));
+	if (chosen == to_workspace) {
+		move_to_new_workspace(m_current);
 		return;
 	}
 

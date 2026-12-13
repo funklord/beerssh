@@ -391,6 +391,10 @@ private slots:
 	void a_held_corner_steps_aside_on_touch();
 	void tile_all_chooses_a_grid_for_the_room();
 	void tile_all_lays_the_panes_out_as_a_grid();
+	void workspaces_keep_their_shapes_apart();
+	void an_emptied_workspace_closes();
+	void a_window_switches_its_workspaces();
+	void workspaces_come_back_after_a_restart();
 	void tile_all_gives_every_pane_the_same_size();
 
 	/*
