@@ -1220,7 +1220,7 @@ struct echo_server_t {
 	std::thread thread;
 
 	bool start() {
-		fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		fd = ::socket(AF_INET, SOCK_STREAM, 0);   /* macOS has no SOCK_CLOEXEC */
 		if (fd < 0) return false;
 		struct sockaddr_in at;
 		std::memset(&at, 0, sizeof at);

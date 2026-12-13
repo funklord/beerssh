@@ -1094,8 +1094,10 @@ int tunnel_port(const bssh_sshd_config_t &config, const char *host, int port) {
 
 /* A connected socket to the loopback at `port`, or -1. Loopback answers at once. */
 int connect_loopback(int port) {
-	const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	/* FD_CLOEXEC set apart: macOS has no SOCK_CLOEXEC. */
+	const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
 	if (fd < 0) return -1;
+	::fcntl(fd, F_SETFD, FD_CLOEXEC);
 	struct sockaddr_in to;
 	std::memset(&to, 0, sizeof to);
 	to.sin_family = AF_INET;
