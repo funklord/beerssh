@@ -3,6 +3,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QSysInfo>
+#include <QThread>
 
 bssh_store_lock::bssh_store_lock(const QString &path, const char *label) : m_lock(path) {
 	m_lock.setStaleLockTime(10000);
@@ -10,12 +11,27 @@ bssh_store_lock::bssh_store_lock(const QString &path, const char *label) : m_loc
 	QElapsedTimer waited;
 	waited.start();
 	qint64 stopped_since = -1;
+	qint64 failing_since = -1;
 	while (!(m_held = m_lock.tryLock(250))) {
+		/*
+		 * Not held but not taken either: an error. On Windows a lock file
+		 * a peer is deleting cannot be made for a moment, error 3, and
+		 * going on unlocked there lost saves -- a rename over a file the
+		 * peer had open is refused (two_processes_saving_at_once_lose_no_secret,
+		 * Windows CI, 2026-11-17 and 2026-12-12). So an error is tried
+		 * again for a while, and only one that lasts means no lock to be had.
+		 */
 		if (m_lock.error() != QLockFile::LockFailedError) {
-			qWarning("%s: the store's lock could not be taken (error %d), changing it anyway", label,
-			         int(m_lock.error()));
-			return;
+			if (failing_since < 0) failing_since = waited.elapsed();
+			if (waited.elapsed() - failing_since >= failing_ms) {
+				qWarning("%s: the store's lock could not be taken (error %d), changing it anyway", label,
+				         int(m_lock.error()));
+				return;
+			}
+			QThread::msleep(20);
+			continue;
 		}
+		failing_since = -1;
 		qint64 pid = 0;
 		QString host, application;
 		const bool known = m_lock.getLockInfo(&pid, &host, &application);

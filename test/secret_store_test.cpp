@@ -700,6 +700,23 @@ void secret_store_test::a_store_lock_waits_for_a_slow_holder() {
 	delete release;
 }
 
+/*
+ * An error rather than a holder -- on Windows, a lock file a peer is
+ * deleting cannot be made for a moment -- is tried again for a while, not
+ * taken at once as "no lock to be had", which lost saves there. One that
+ * lasts, here a lock in a folder that is not there, is given up on.
+ */
+void secret_store_test::a_store_lock_error_is_tried_again_for_a_while() {
+	QTemporaryDir dir;
+	const QString path = dir.filePath(QStringLiteral("absent/store.lock"));
+	QElapsedTimer waited;
+	waited.start();
+	const bssh_store_lock lock(path, "test");
+	QVERIFY(!lock.held());
+	QVERIFY2(waited.elapsed() >= bssh_store_lock::failing_ms - 100, qPrintable(QString::number(waited.elapsed())));
+	QVERIFY2(waited.elapsed() < bssh_store_lock::ceiling_ms, qPrintable(QString::number(waited.elapsed())));
+}
+
 void secret_store_test::a_store_lock_goes_on_past_a_stopped_holder() {
 	/*
 	 * And a holder that cannot finish -- stopped, as under a debugger --

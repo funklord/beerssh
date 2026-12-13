@@ -36,6 +36,8 @@ public:
 
 	/* How long a stopped holder is waited for, and the ceiling for any. */
 	static const int stopped_ms = 5000;
+	/* An error, not a holder, tried again this long before going on without. */
+	static const int failing_ms = 2000;
 	static const int ceiling_ms = 60000;
 
 private:

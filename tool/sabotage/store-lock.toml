@@ -22,3 +22,12 @@ file = "src/model/store_lock.cpp"
 find = "\treturn state == 'T' || state == 't';\n"
 replace = "\treturn false;\n"
 expect = "a_store_lock_goes_on_past_a_stopped_holder"
+
+# An error taken as final at once, as before 2026-12-12: on Windows a
+# lock file a peer is deleting is such an error for a moment.
+[[sabotage]]
+name = "a lock error is not tried again"
+file = "src/model/store_lock.cpp"
+find = "\t\t\tif (waited.elapsed() - failing_since >= failing_ms) {"
+replace = "\t\t\tif (true) {"
+expect = "a_store_lock_error_is_tried_again_for_a_while"

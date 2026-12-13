@@ -10483,6 +10483,16 @@ covered shape's divisions changed nothing measurable, so it went.
   stops itself), sabotages in `tool/sabotage/store-lock.toml`. The
   Windows sighting (a refused save, not a lost one) is not this, since
   the lock never gave up there; its next failure names its step.
+  **The Windows one named it, 2026-12-12, and was the error branch** (CI on
+  `aa51ef7`, a commit touching only tests): "writer a: a save was refused;
+  writer c: a save was refused", beside *the store's lock could not be
+  taken (error 3), changing it anyway*. A lock *error*, not a holder, went
+  on unlocked at once, and on Windows a lock file a peer is deleting cannot
+  be made for that moment; unlocked, a rename over the file the peer has
+  open is refused. An error is now tried again for two seconds, and only
+  one that lasts means no lock to be had (`failing_ms`;
+  `a_store_lock_error_is_tried_again_for_a_while`, which takes a lock in a
+  folder that is not there). Whether that is all of it, Windows CI says.
 - **A pane drag was raised from inside the view's own signal emission, and
   the thing it reaches destroys that view.** `mouseMoveEvent` emits
   `pane_drag_requested`; `start_session_drag` answers it with

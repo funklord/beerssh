@@ -24,6 +24,7 @@ private slots:
 	/* src/model/store_lock.h: who is waited for, and who is not. */
 	void a_store_lock_waits_for_a_slow_holder();
 	void a_store_lock_goes_on_past_a_stopped_holder();
+	void a_store_lock_error_is_tried_again_for_a_while();
 #endif
 	/* XDG_DATA_HOME is as found when the class is done; see app_data_redirect. */
 	void initTestCase();
