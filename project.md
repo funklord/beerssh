@@ -8436,7 +8436,11 @@ the shown one has another terminal to leave behind. `layout_test`'s
 one shown, both only with two or more; `shape` stays the shown one's, so a
 BeerSSH before workspaces folds them into it rather than losing hosts. The
 arrangement a new version takes over carries the same two
-(`workspaces_come_back_after_a_restart`). **Not yet:** chords.
+(`workspaces_come_back_after_a_restart`). **Chords:** Ctrl+Alt+PgDown and
+PgUp show the next and previous workspace, round the ends -- the pane
+chords' Ctrl+Alt, a page the larger step, and Ctrl+PgUp/PgDown, which
+editors use, left to the remote. Rebindable as `next-workspace` and
+`previous-workspace`, and answered with the menu bar hidden, as on a phone.
 
 **The shape is saved too — [BUILT 2026-09-25].** `layout.ini` gains a
 `shape` key beside the host list, written as `shape_text()` writes it

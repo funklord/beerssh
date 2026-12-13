@@ -18817,6 +18817,23 @@ void layout_test::a_window_switches_its_workspaces() {
 	QCOMPARE(layout->visible_panes(), QList<bssh_session *>({ a }));
 	QCOMPARE(window.panes()->focused_session(), a);
 
+	/* The chords, typed into the terminal: Ctrl+Alt+PgDown on, PgUp back.
+	 * With no menu bar, as on a phone, so the View menu's own shortcut
+	 * cannot be what answers. */
+	QMenuBar *menus = window.findChild<QMenuBar *>();
+	QVERIFY(menus);
+	menus->hide();
+	bssh_terminal_view *view = window.panes()->view_for(a);
+	QVERIFY(view);
+	view->setFocus();
+	QTest::keyClick(view, Qt::Key_PageDown, Qt::ControlModifier | Qt::AltModifier);
+	QTRY_COMPARE(layout->current_workspace(), 1);
+	view = window.panes()->view_for(b);
+	QVERIFY(view);
+	view->setFocus();
+	QTest::keyClick(view, Qt::Key_PageUp, Qt::ControlModifier | Qt::AltModifier);
+	QTRY_COMPARE(layout->current_workspace(), 0);
+
 	/* Its last terminal closed, the workspace goes and the bar with it. */
 	window.registry()->close(a);
 	QTRY_COMPARE(layout->workspace_count(), 1);

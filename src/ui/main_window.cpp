@@ -3164,6 +3164,15 @@ void bssh_main_window::handle_shortcut(bssh_input_router::shortcut_t shortcut) {
 	if (shortcut == bssh_input_router::SHORTCUT_MAXIMISE_PANE) toggle_maximised(m_current);
 	if (shortcut == bssh_input_router::SHORTCUT_TERMINALS_LIST)
 		set_terminals_panel_shown(!terminals_panel_shown());
+
+	/* Workspaces (sec 8.1), round from the last to the first. */
+	if (m_layout && m_layout->workspace_count() > 1) {
+		const int count = m_layout->workspace_count();
+		if (shortcut == bssh_input_router::SHORTCUT_NEXT_WORKSPACE)
+			show_workspace((m_layout->current_workspace() + 1) % count);
+		if (shortcut == bssh_input_router::SHORTCUT_PREVIOUS_WORKSPACE)
+			show_workspace((m_layout->current_workspace() + count - 1) % count);
+	}
 }
 
 void bssh_main_window::toggle_maximised(bssh_session *front) {
@@ -6916,11 +6925,13 @@ void bssh_main_window::build_menu_bar() {
 	connect(new_space, &QAction::triggered, this, [this] { new_workspace(); });
 	QAction *next_space = view->addAction(QStringLiteral("Ne&xt Workspace"));
 	next_space->setObjectName(QStringLiteral("menu_next_workspace"));
+	next_space->setShortcut(chord("next-workspace"));
 	connect(next_space, &QAction::triggered, this, [this] {
 		if (m_layout) show_workspace((m_layout->current_workspace() + 1) % m_layout->workspace_count());
 	});
 	QAction *previous_space = view->addAction(QStringLiteral("Pre&vious Workspace"));
 	previous_space->setObjectName(QStringLiteral("menu_previous_workspace"));
+	previous_space->setShortcut(chord("previous-workspace"));
 	connect(previous_space, &QAction::triggered, this, [this] {
 		if (!m_layout) return;
 		const int count = m_layout->workspace_count();

@@ -313,7 +313,16 @@ public:
 		 * what any Ctrl+Shift letter does, and plain Ctrl+L -- clear
 		 * the screen -- is untouched.
 		 */
-		SHORTCUT_TERMINALS_LIST
+		SHORTCUT_TERMINALS_LIST,
+
+		/*
+		 * The next and previous workspace (sec 8.1), Ctrl+Alt+PgDown and
+		 * PgUp: the pane chords' Ctrl+Alt, a page being the larger step,
+		 * and nothing a full-screen program asks of the remote end --
+		 * Ctrl+PgUp/PgDown, which editors do use, are untouched.
+		 */
+		SHORTCUT_NEXT_WORKSPACE,
+		SHORTCUT_PREVIOUS_WORKSPACE
 	};
 
 	/*

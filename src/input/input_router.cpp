@@ -298,6 +298,12 @@ const QList<bssh_input_router::chord_t> &bssh_input_router::default_chords() {
 		{ SHORTCUT_TERMINALS_LIST, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_L,
 			chord_label(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_L),
 			"terminals-list", "Show or hide the Terminals list" },
+		{ SHORTCUT_NEXT_WORKSPACE, Qt::ControlModifier | Qt::AltModifier, Qt::Key_PageDown,
+			chord_label(Qt::ControlModifier | Qt::AltModifier, Qt::Key_PageDown),
+			"next-workspace", "Show the next workspace" },
+		{ SHORTCUT_PREVIOUS_WORKSPACE, Qt::ControlModifier | Qt::AltModifier, Qt::Key_PageUp,
+			chord_label(Qt::ControlModifier | Qt::AltModifier, Qt::Key_PageUp),
+			"previous-workspace", "Show the previous workspace" },
 	};
 	return chords;
 }

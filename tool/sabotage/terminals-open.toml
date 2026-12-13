@@ -11,8 +11,8 @@ expect = "the_corner_button_and_a_chord_open_the_list_over_the_pane"
 [[sabotage]]
 name = "the chord only ever shows the list"
 file = "src/ui/main_window.cpp"
-find = "\t\tset_terminals_panel_shown(!terminals_panel_shown());\n}"
-replace = "\t\tset_terminals_panel_shown(true);\n}"
+find = "\t\tset_terminals_panel_shown(!terminals_panel_shown());\n\n\t/* Workspaces"
+replace = "\t\tset_terminals_panel_shown(true);\n\n\t/* Workspaces"
 expect = "the_corner_button_and_a_chord_open_the_list_over_the_pane"
 
 # The corner's button opens the one list over its own pane (the holder,

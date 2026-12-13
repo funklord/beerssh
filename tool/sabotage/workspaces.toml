@@ -56,3 +56,11 @@ file = "src/model/arrangement.cpp"
 find = "\t\tif (window.workspaces.size() > 1) {\n\t\t\tobject.insert("
 replace = "\t\tif (false) {\n\t\t\tobject.insert("
 expect = "workspaces_come_back_after_a_restart"
+
+# The chord reaches the window and does nothing.
+[[sabotage]]
+name = "no workspace chord"
+file = "src/ui/main_window.cpp"
+find = "\t\tif (shortcut == bssh_input_router::SHORTCUT_NEXT_WORKSPACE)\n\t\t\tshow_workspace("
+replace = "\t\tif (false)\n\t\t\tshow_workspace("
+expect = "a_window_switches_its_workspaces"
