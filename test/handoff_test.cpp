@@ -656,6 +656,28 @@ void handoff_test::a_dropped_session_lands_in_this_process() {
 }
 
 /*
+ * Until the shells writing these have heard their terminals close. One
+ * still writing as its directory is removed puts its file back, and the
+ * suite found beat-0 left behind (Linux runner, 2026-12-13). Ten seconds
+ * at most.
+ */
+static void wait_for_the_beats_to_stop(const QStringList &beats) {
+	QElapsedTimer quiet;
+	quiet.start();
+	QMap<QString, QByteArray> last;
+	for (;;) {
+		QMap<QString, QByteArray> now;
+		for (const QString &beat : beats) {
+			QFile file(beat);
+			if (file.open(QIODevice::ReadOnly)) now.insert(beat, file.readAll());
+		}
+		if (now == last || quiet.elapsed() > 10000) return;
+		last = now;
+		QTest::qWait(500);
+	}
+}
+
+/*
  * An upgrade: the real program, started with --adopt-from, takes every
  * live session from this process and asks it to quit. Each shell writes a
  * file between lines of output; nobody reading its terminal would block
@@ -739,6 +761,8 @@ void handoff_test::a_new_version_takes_every_session() {
 
 	app.kill();
 	app.waitForFinished(10000);
+
+	wait_for_the_beats_to_stop(beats);
 }
 
 /*
@@ -1502,6 +1526,7 @@ void handoff_test::a_torn_out_tab_arrives_in_a_process_of_its_own() {
 	app.kill();
 	app.waitForFinished(10000);
 	for (bssh_session *session : sessions) delete session;
+	wait_for_the_beats_to_stop(beats);
 }
 
 namespace {
