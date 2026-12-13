@@ -188,3 +188,54 @@ file = "src/session/screen_model.c"
 find = "\t\tput_text(&sink, text);\n\t\tput_text(&sink, \"\\x1b[?1049h\\x1b[0m\\x1b[H\\x1b[2J\");\n"
 replace = "\t\tput_text(&sink, \"\\x1b[?1049h\\x1b[0m\\x1b[H\\x1b[2J\");\n"
 expect = "a_repaint_keeps_the_screen_under_a_full_screen_program"
+
+# The program's own state beyond the modes: reverse screen, the pen, the
+# cursor style and the cursor DECSC saved.
+[[sabotage]]
+name = "reverse screen not repainted"
+file = "src/session/screen_model.c"
+find = "\tput_text(&sink, state->mode.screen ? \"\\x1b[?5h\" : \"\\x1b[?5l\");\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "the pen is reset after the repaint"
+file = "src/session/screen_model.c"
+find = "\tput_pen(&sink, &state->pen);"
+replace = "\tput_text(&sink, \"\\x1b[0m\");"
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "the cursor style is not repainted"
+file = "src/session/screen_model.c"
+find = "\tif (style || saved_style) put_cursor_style(&sink, state->mode.cursor_shape, state->mode.cursor_blink);\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "a blinking cursor is repainted steady"
+file = "src/session/screen_model.c"
+find = "number + (blink ? 0 : 1)"
+replace = "number + 1"
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "the saved cursor is not repainted"
+file = "src/session/screen_model.c"
+find = "\tput_text(&sink, \"\\x1b\" \"7\");\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "the saved cursor keeps the current pen"
+file = "src/session/screen_model.c"
+find = "\tput_pen(&sink, &state->saved.pen);\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"
+
+[[sabotage]]
+name = "the saved cursor style is not repainted"
+file = "src/session/screen_model.c"
+find = "\tif (saved_style) put_cursor_style(&sink, state->saved.mode.cursor_shape, state->saved.mode.cursor_blink);\n"
+replace = ""
+expect = "a_repaint_carries_the_modes_a_program_set"

@@ -1703,6 +1703,18 @@ repaint. It must send the same arrow, paste, focus and mouse bytes as one
 that saw the whole stream, and draw later output in the same place.
 `screen-model.toml` breaks five parts of this, and each fails.
 
+**And what the program set beyond the modes** (2026-12-13). The repaint also
+says reverse screen (DECSCNM), the pen the program will write its next text
+with, its cursor style, and the cursor DECSC saved on each screen with that
+cursor's pen, visibility and style. Before, a client came back to vim in
+insert mode with a block cursor, a log being written in colour went on
+uncoloured, and a DECRC after the return went to wherever the client had
+saved last. A cursor style goes out only where it is not a reset's blinking
+block, because any DECSCUSR the view is given replaces the shape the preset
+chose: a client that had another style from an earlier program keeps it,
+which is the price of not overriding the preset on every return. The same
+test checks all of it, and `screen-model.toml` breaks seven parts more.
+
 **And which rows continue the row above** (the same day). A row a long line
 ran on to was drawn with a cursor move like any other, so at the client it
 was a line of its own: a copy split it, and a narrower window would not

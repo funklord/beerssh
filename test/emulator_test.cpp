@@ -1017,10 +1017,10 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 	 */
 	const QByteArray everything_on = QByteArrayLiteral(
 	        "\x1b[?1h\x1b=\x1b[?2004h\x1b[?1004h\x1b[?1002h\x1b[?1006h\x1b[?7l\x1b[4h\x1b[20h\x1b[3;8r\x1b[?6h"
-	        "\x1b[?2027h");
+	        "\x1b[?2027h\x1b[?5h\x1b[1;7;38;2;1;2;3m\x1b[9;30H\x1b" "7");
 	const QByteArray everything_off = QByteArrayLiteral(
 	        "\x1b[?1l\x1b>\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?7h\x1b[4l"
-	        "\x1b[20l\x1b[r\x1b[?6l\x1b[?2027l");
+	        "\x1b[20l\x1b[r\x1b[?6l\x1b[?2027l\x1b[?5l\x1b[0m");
 	const QList<QByteArray> streams = {
 		everything_on + QByteArrayLiteral("\x1b[2;3Hin the region"),
 		everything_off + QByteArrayLiteral("plain"),
@@ -1028,11 +1028,38 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 		QByteArrayLiteral("\x1b[?1000h\x1b[?1015h"),
 		/* Grapheme clusters, set before the heart the screen holds is drawn. */
 		QByteArrayLiteral("\x1b[?2027h\xe2\x9d\xa4\xef\xb8\x8f|"),
+		/* A pen left set, as a log coloured once is written on in. */
+		QByteArrayLiteral("\x1b[3;4;38;5;200;48;2;9;8;7mcoloured"),
+		/* A cursor style, as vim's in insert mode, and one saved with DECSC
+		 * where a status line is drawn from, with its pen. */
+		QByteArrayLiteral("\x1b[6 qinsert"),
+		QByteArrayLiteral("\x1b[3;5H\x1b[1;31m\x1b[4 q\x1b[?25l\x1b" "7\x1b[0m\x1b[?25h\x1b[2 q\x1b[9;1Hz"),
+		QByteArrayLiteral("\x1b[?1049h\x1b[2;2H\x1b[5 q\x1b" "7\x1b[1 q\x1b[6;6Halt"),
+	};
+
+	/* What the view is told, from the start: a reset's cursor and screen. */
+	struct told_t {
+		QString shape = QStringLiteral("block");
+		bool blink = true;
+		bool reverse = false;
+	};
+	auto listen = [](bssh_emulator &client, told_t &told) {
+		QObject::connect(&client, &bssh_emulator::cursor_shape_changed,
+		                 [&told](const QString &shape) { told.shape = shape; });
+		QObject::connect(&client, &bssh_emulator::cursor_blink_changed, [&told](bool blink) { told.blink = blink; });
+		QObject::connect(&client, &bssh_emulator::reverse_video_changed,
+		                 [&told](bool reverse) { told.reverse = reverse; });
+	};
+	auto style_of = [](const bssh_cell_t &cell) {
+		return QByteArray::number(cell.attrs & ~bssh_cell_t::UNWRITTEN) + ',' + QByteArray::number(cell.fg.kind) + ','
+		       + QByteArray::number(cell.fg.index) + ',' + QByteArray::number(cell.fg.rgb) + ','
+		       + QByteArray::number(cell.bg.kind) + ',' + QByteArray::number(cell.bg.index) + ','
+		       + QByteArray::number(cell.bg.rgb);
 	};
 
 	/* What a client does that depends on a mode, as the bytes it sends and draws. */
-	auto behaviour = [](bssh_emulator &client) {
-		QByteArray said;
+	auto behaviour = [&style_of](bssh_emulator &client, const told_t &told) {
+		QByteArray said = told.shape.toUtf8() + QByteArray::number(told.blink) + QByteArray::number(told.reverse) + '|';
 		client.take_output();
 		client.send_key(bssh_emulator::KEY_UP, 0);
 		said += client.take_output() + '|';
@@ -1049,8 +1076,19 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 
 		/* Where the cursor stands, then where later output lands: past the
 		 * edge, past the region's foot, and home. */
+		const int at_row = client.screen().cursor_row(), at_col = client.screen().cursor_col();
 		client.feed(QByteArrayLiteral("@"));
 		said += '|' + client.screen().to_text().toUtf8();
+		said += '|' + style_of(client.screen().cell(at_row, at_col));
+
+		/* And what DECRC puts back: the place, the pen and the cursor. */
+		client.feed(QByteArrayLiteral("\x1b" "8#"));
+		said += '|' + QByteArray::number(client.screen().cursor_row()) + ','
+		        + QByteArray::number(client.screen().cursor_col()) + ','
+		        + QByteArray::number(client.screen().cursor_visible()) + ',' + told.shape.toUtf8()
+		        + QByteArray::number(told.blink) + ',' + style_of(client.screen().cell(client.screen().cursor_row(),
+		                                                                                 client.screen().cursor_col() - 1));
+		client.feed(QByteArrayLiteral("\x1b[0m"));
 		client.feed(QByteArrayLiteral("0123456789012345678901234567890123456789XYZ\n\n\n\n\n\n\nend\x1b[1;1Hhome\nnl"));
 		said += '|' + client.screen().to_text().toUtf8();
 
@@ -1070,13 +1108,17 @@ void emulator_test::a_repaint_carries_the_modes_a_program_set() {
 		bssh_screen_model_free(server);
 
 		bssh_emulator saw_it_all(40, 10);
+		told_t saw_told;
+		listen(saw_it_all, saw_told);
 		saw_it_all.feed(stream);
-		const QByteArray expected = behaviour(saw_it_all);
+		const QByteArray expected = behaviour(saw_it_all, saw_told);
 		for (const QByteArray &before : { everything_on, everything_off }) {
 			bssh_emulator came_back(40, 10);
+			told_t came_told;
+			listen(came_back, came_told);
 			came_back.feed(before);
 			came_back.feed(repaint);
-			QCOMPARE(behaviour(came_back), expected);
+			QCOMPARE(behaviour(came_back, came_told), expected);
 		}
 	}
 }

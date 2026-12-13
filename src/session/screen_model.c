@@ -507,6 +507,35 @@ static void put_style(sink_t *sink, const bssh_screen_cell_t *cell) {
 	put_text(sink, "m");
 }
 
+/* A pen, as the style of a cell drawn with it. */
+static void put_pen(sink_t *sink, const struct VTermPen *pen) {
+	bssh_screen_cell_t cell;
+	memset(&cell, 0, sizeof cell);
+	if (pen->bold) cell.attrs |= BSSH_SCREEN_BOLD;
+	if (pen->dim) cell.attrs |= BSSH_SCREEN_DIM;
+	if (pen->italic) cell.attrs |= BSSH_SCREEN_ITALIC;
+	if (pen->underline) cell.attrs |= BSSH_SCREEN_UNDERLINE;
+	if (pen->blink) cell.attrs |= BSSH_SCREEN_BLINK;
+	if (pen->reverse) cell.attrs |= BSSH_SCREEN_REVERSE;
+	if (pen->strike) cell.attrs |= BSSH_SCREEN_STRIKE;
+	cell.fg = color_of(&pen->fg);
+	cell.bg = color_of(&pen->bg);
+	put_style(sink, &cell);
+}
+
+/* A blinking block is what a reset leaves. */
+static int cursor_style_is_reset(unsigned shape, unsigned blink) {
+	return shape == VTERM_PROP_CURSORSHAPE_BLOCK && blink;
+}
+
+/* DECSCUSR: 1 and 2 a block, 3 and 4 an underline, 5 and 6 a bar, the odd one blinking. */
+static void put_cursor_style(sink_t *sink, unsigned shape, unsigned blink) {
+	int number = shape == VTERM_PROP_CURSORSHAPE_UNDERLINE ? 3 : shape == VTERM_PROP_CURSORSHAPE_BAR_LEFT ? 5 : 1;
+	char text[16];
+	snprintf(text, sizeof text, "\x1b[%d q", number + (blink ? 0 : 1));
+	put_text(sink, text);
+}
+
 /*
  * A cell of the screen showing, or of the primary one underneath an alternate
  * screen (vterm-patch/0026): what the repaint draws first when a full-screen
@@ -706,6 +735,25 @@ size_t bssh_screen_model_repaint(const bssh_screen_model_t *model, uint8_t *out,
 	put_text(&sink, state->mode.autowrap ? "\x1b[?7h" : "\x1b[?7l");
 	put_text(&sink, state->mode.insert ? "\x1b[4h" : "\x1b[4l");
 	put_text(&sink, state->mode.newline ? "\x1b[20h" : "\x1b[20l");
+	put_text(&sink, state->mode.screen ? "\x1b[?5h" : "\x1b[?5l");
+
+	/*
+	 * The cursor DECSC saved on this screen, with its pen, for a DECRC
+	 * after the client comes back: where a status line was drawn from,
+	 * say. No region and no origin mode yet, so the place is absolute.
+	 * A cursor style goes out only where a program set one, since any
+	 * DECSCUSR the view is given replaces the one the preset chose; a
+	 * client that had another from an earlier program keeps it.
+	 */
+	const int saved_style = !cursor_style_is_reset(state->saved.mode.cursor_shape, state->saved.mode.cursor_blink);
+	const int style = !cursor_style_is_reset(state->mode.cursor_shape, state->mode.cursor_blink);
+	snprintf(text, sizeof text, "\x1b[%d;%dH", state->saved.pos.row + 1, state->saved.pos.col + 1);
+	put_text(&sink, text);
+	put_pen(&sink, &state->saved.pen);
+	put_text(&sink, state->saved.mode.cursor_visible ? "\x1b[?25h" : "\x1b[?25l");
+	if (saved_style) put_cursor_style(&sink, state->saved.mode.cursor_shape, state->saved.mode.cursor_blink);
+	put_text(&sink, "\x1b" "7");
+	if (style || saved_style) put_cursor_style(&sink, state->mode.cursor_shape, state->mode.cursor_blink);
 
 	/* The region and origin mode both send the cursor home, so before it. */
 	const int top = state->scrollregion_top;
@@ -720,7 +768,8 @@ size_t bssh_screen_model_repaint(const bssh_screen_model_t *model, uint8_t *out,
 
 	int row = 0, col = 0, visible = 1;
 	bssh_screen_model_cursor(model, &row, &col, &visible);
-	put_text(&sink, "\x1b[0m");
+	/* And the pen the program will write its next text with. */
+	put_pen(&sink, &state->pen);
 	/* Under origin mode a position is counted from the region's top. */
 	snprintf(text, sizeof text, "\x1b[%d;%dH", (state->mode.origin ? row - top : row) + 1, col + 1);
 	put_text(&sink, text);
