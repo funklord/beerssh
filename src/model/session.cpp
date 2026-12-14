@@ -24,6 +24,7 @@
 #include <QUuid>
 
 #include "input/input_router.h"
+#include "media/media_audio.h"
 #include "term/emulator.h"
 #include "term/term_features.h"
 #include "model/preset.h"
@@ -128,6 +129,24 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 		m_last_notification.start();
 		emit notification_requested(title, body);
 	});
+
+	/*
+	 * The media APC: a program's sound, played here, and the clock its
+	 * pictures wait on. A build without an output answers a=q with v=1
+	 * alone, so a program knows the pictures will not wait for sound.
+	 */
+	m_media_audio = new bssh_media_audio(this);
+	m_emulator->set_media_capabilities(bssh_media_audio::capabilities());
+	{
+		bssh_media_audio *audio = m_media_audio;
+		m_emulator->set_media_clock([audio](int stream, qint64 sample) { return audio->wait_ms(stream, sample); });
+	}
+	connect(m_emulator, &bssh_emulator::media_stream_opened, m_media_audio,
+	        [this](int stream, int rate, int channels) { m_media_audio->open(stream, rate, channels); });
+	connect(m_emulator, &bssh_emulator::media_pcm, m_media_audio,
+	        [this](int stream, const QByteArray &pcm) { m_media_audio->push(stream, pcm); });
+	connect(m_emulator, &bssh_emulator::media_stream_closed, m_media_audio,
+	        [this](int stream) { m_media_audio->close(stream); });
 
 	connect(m_emulator, &bssh_emulator::title_changed, this, [this](const QString &title) {
 		m_remote_title = title;

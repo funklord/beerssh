@@ -16,6 +16,7 @@
 #include "term/scrollback.h"
 
 class bssh_emulator;
+class bssh_media_audio;
 class bssh_input_router;
 
 /*
@@ -97,6 +98,7 @@ public:
 	void set_font_zoom(int steps);
 
 	bssh_emulator *emulator() const { return m_emulator; }
+	bssh_media_audio *media_audio() const { return m_media_audio; }
 	bssh_input_router *input_router() const { return m_input_router; }
 	bssh_ssh_session *transport() const { return m_transport; }
 
@@ -700,6 +702,9 @@ private:
 
 	/* When the last notification went out; invalid before the first. */
 	QElapsedTimer m_last_notification;
+
+	/* The media APC's sound (doc/terminal-standards.md), this terminal's own. */
+	bssh_media_audio *m_media_audio = nullptr;
 	/* How many windows give it a pane, once one has (count_pane). */
 	int m_panes = 0;
 	bool m_pane_counted = false;

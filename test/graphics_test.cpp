@@ -15,6 +15,7 @@
 #include "graphics_test.h"
 #include "term/emulator.h"
 #include "term/graphics_internal.h"
+#include "media/media_mixer.h"
 
 /* A real PNG, encoded by Qt, so the decode path is the production one. */
 static QByteArray png_of(int width, int height, QRgb colour) {
@@ -1920,4 +1921,139 @@ void graphics_test::frames_are_bounded_and_d_f_drops_them() {
 	/* With the frames gone a new one fits again. */
 	emulator.feed(QByteArrayLiteral("\x1b_Ga=f,i=4,c=1\x1b\\"));
 	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=4;OK\x1b\\"));
+}
+
+/*
+ * The media APC (doc/terminal-standards.md, "Proposed: video and audio").
+ * Answered only where the session says what plays; consumed silently
+ * otherwise, as a terminal that has never heard of it.
+ */
+void graphics_test::the_media_query_says_what_plays() {
+	bssh_emulator emulator(40, 10);
+	emulator.feed(QByteArrayLiteral("\x1b_media;a=q\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArray());
+	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t(' '));
+
+	emulator.set_media_capabilities(QByteArrayLiteral("v=1,pcm=s16le"));
+	emulator.feed(QByteArrayLiteral("\x1b_media;a=q\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_media;a=q;v=1,pcm=s16le\x1b\\"));
+
+	bssh_term_features_t features = emulator.features();
+	features.set(bssh_term_features_t::MEDIA, false);
+	emulator.set_features(features);
+	emulator.feed(QByteArrayLiteral("\x1b_media;a=q\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArray());
+}
+
+void graphics_test::a_programs_sound_reaches_whoever_plays_it() {
+	bssh_emulator emulator(40, 10);
+	QSignalSpy opened(&emulator, &bssh_emulator::media_stream_opened);
+	QSignalSpy pcm(&emulator, &bssh_emulator::media_pcm);
+	QSignalSpy closed(&emulator, &bssh_emulator::media_stream_closed);
+
+	emulator.feed(QByteArrayLiteral("\x1b_media;a=open,s=3,rate=48000,ch=2,fmt=s16le\x1b\\"));
+	QCOMPARE(opened.count(), 1);
+	QCOMPARE(opened.first().at(0).toInt(), 3);
+	QCOMPARE(opened.first().at(1).toInt(), 48000);
+	QCOMPARE(opened.first().at(2).toInt(), 2);
+
+	emulator.feed(QByteArrayLiteral("\x1b_media;a=pcm,s=3;") + QByteArray("\x01\x02\x03\x04", 4).toBase64()
+	              + QByteArrayLiteral("\x1b\\"));
+	QCOMPARE(pcm.count(), 1);
+	QCOMPARE(pcm.first().at(1).toByteArray(), QByteArray("\x01\x02\x03\x04", 4));
+
+	emulator.feed(QByteArrayLiteral("\x1b_media;a=close,s=3\x1b\\"));
+	QCOMPARE(closed.count(), 1);
+
+	/* A replay is the screen as it was, not a second performance. */
+	emulator.set_quiet(true);
+	emulator.feed(QByteArrayLiteral("\x1b_media;a=open,s=5,rate=48000\x1b\\"));
+	emulator.set_quiet(false);
+	QCOMPARE(opened.count(), 1);
+
+	/* Out of range, or a format it does not play: nothing. */
+	emulator.feed(QByteArrayLiteral("\x1b_media;a=open,s=0,rate=48000\x1b\\"
+	                                "\x1b_media;a=open,s=256,rate=48000\x1b\\"
+	                                "\x1b_media;a=open,s=4,rate=48000,fmt=f32le\x1b\\"));
+	QCOMPARE(opened.count(), 1);
+	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t(' '));
+}
+
+void graphics_test::a_timed_frame_waits_for_its_sound_and_what_follows_waits_too() {
+	bssh_emulator emulator(40, 10);
+	qint64 wait = 60;
+	QList<QPair<int, qint64>> asked;
+	emulator.set_media_clock([&wait, &asked](int stream, qint64 sample) {
+		asked.append(qMakePair(stream, sample));
+		return wait;
+	});
+
+	emulator.feed(QByteArrayLiteral("\x1b[?2026h\x1b_media;a=at,s=1,t=4800\x1b\\X\x1b[?2026lY"));
+	QVERIFY(emulator.holding_for_media());
+	QCOMPARE(asked.first(), qMakePair(1, qint64(4800)));
+	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t('X'));
+	QCOMPARE(emulator.screen().cell(0, 1).ch, char32_t(' '));
+
+	/* Later input queues behind the held frame, in order. */
+	emulator.feed(QByteArrayLiteral("Z"));
+	QCOMPARE(emulator.screen().cell(0, 1).ch, char32_t(' '));
+
+	wait = 0;
+	QTRY_VERIFY_WITH_TIMEOUT(!emulator.holding_for_media(), 2000);
+	QCOMPARE(emulator.screen().cell(0, 1).ch, char32_t('Y'));
+	QCOMPARE(emulator.screen().cell(0, 2).ch, char32_t('Z'));
+
+	/* Further off than the bound, or unknown: shown at once. */
+	wait = 60000;
+	emulator.feed(QByteArrayLiteral("\x1b[?2026h\x1b_media;a=at,s=1,t=9\x1b\\\x1b[?2026l"));
+	QVERIFY(!emulator.holding_for_media());
+	wait = -1;
+	emulator.feed(QByteArrayLiteral("\x1b[?2026h\x1b_media;a=at,s=1,t=9\x1b\\\x1b[?2026l"));
+	QVERIFY(!emulator.holding_for_media());
+
+	/* A clock that never arrives lets go at the bound. */
+	wait = 500;
+	emulator.feed(QByteArrayLiteral("\x1b[?2026h\x1b_media;a=at,s=1,t=9\x1b\\\x1b[?2026lW"));
+	QVERIFY(emulator.holding_for_media());
+	QTRY_VERIFY_WITH_TIMEOUT(!emulator.holding_for_media(), 4000);
+	QCOMPARE(emulator.screen().cell(0, 3).ch, char32_t('W'));
+}
+
+void graphics_test::the_mixer_plays_counts_and_bounds_a_stream() {
+	bssh_media_mixer mixer;
+	QVERIFY(!mixer.open(1, 4000, 1));
+	QVERIFY(!mixer.open(1, 8000, 3));
+	QVERIFY(mixer.open(1, 8000, 1));
+
+	/* 800 frames of half scale, mono, little-endian. */
+	QByteArray pcm;
+	for (int i = 0; i < 800; ++i) pcm.append(char(0x00)).append(char(0x40));
+	QVERIFY(mixer.push(1, pcm));
+	QCOMPARE(mixer.queued(1), qint64(800));
+	QCOMPARE(mixer.wait_ms(1, 800, 1000000), qint64(100));
+	QCOMPARE(mixer.wait_ms(1, 801, 1000000), qint64(-1));
+
+	/* 100 frames at twice the rate take 50 of the stream's, to both ears. */
+	float out[200];
+	mixer.render(out, 100, 16000, 1000000);
+	QVERIFY(qAbs(out[0] - 0.5f) < 0.001f);
+	QVERIFY(qAbs(out[1] - 0.5f) < 0.001f);
+	QCOMPARE(mixer.queued(1), qint64(750));
+
+	/* 5 ms into the block, 40 frames heard; never more than was taken. */
+	QCOMPARE(mixer.heard(1, 1005000), qint64(40));
+	QCOMPARE(mixer.heard(1, 2000000), qint64(50));
+	QCOMPARE(mixer.wait_ms(1, 40, 1005000), qint64(0));
+
+	/* Two seconds ahead is the most it holds. */
+	QVERIFY(!mixer.push(1, QByteArray(2 * 16000, '\0')));
+	QCOMPARE(mixer.queued(1), qint64(750));
+
+	/* Closed, it plays out what it has, then goes. */
+	mixer.close(1);
+	QVERIFY(!mixer.is_open(1));
+	QVERIFY(mixer.queued(1) > 0);
+	float rest[2 * 2000];
+	mixer.render(rest, 2000, 16000, 2000000);
+	QCOMPARE(mixer.queued(1), qint64(-1));
 }

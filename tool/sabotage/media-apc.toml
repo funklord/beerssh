@@ -1,0 +1,88 @@
+# The media APC (doc/terminal-standards.md, "Proposed: video and audio"):
+# answered only where something plays, switchable, silent on a replay, a
+# timed frame held for its sound with what follows queued behind it,
+# bounded; and the mixer's arithmetic.
+
+[[sabotage]]
+name = "answered with nothing to say"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (!media_answer.isEmpty())\n"
+replace = "\t\tif (true)\n"
+expect = "the_media_query_says_what_plays"
+
+[[sabotage]]
+name = "switched off, still served"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (self->features.enabled(bssh_term_features_t::MEDIA)) self->media_command();\n"
+replace = "\t\tself->media_command();\n"
+expect = "the_media_query_says_what_plays"
+
+[[sabotage]]
+name = "a replay plays the sound again"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (replaying()) return;\n\n\tif (action == \"open\") {"
+replace = "\tif (action == \"open\") {"
+expect = "a_programs_sound_reaches_whoever_plays_it"
+
+[[sabotage]]
+name = "a timed frame is shown at once"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (wait > 0 && wait <= BSSH_MEDIA_MAX_HOLD_MS) {\n"
+replace = "\t\tif (false) {\n"
+expect = "a_timed_frame_waits_for_its_sound_and_what_follows_waits_too"
+
+[[sabotage]]
+name = "no bound on how far off"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (wait > 0 && wait <= BSSH_MEDIA_MAX_HOLD_MS) {\n"
+replace = "\t\tif (wait > 0) {\n"
+expect = "a_timed_frame_waits_for_its_sound_and_what_follows_waits_too"
+
+[[sabotage]]
+name = "later input jumps the queue"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (m_private->holding) {\n\t\tm_private->held_input.append(bytes);\n"
+replace = "\tif (false) {\n\t\tm_private->held_input.append(bytes);\n"
+expect = "a_timed_frame_waits_for_its_sound_and_what_follows_waits_too"
+
+[[sabotage]]
+name = "the rest of the read is not held"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\tif (m_private->at_sample >= 0 && data[i] == 'l' && i >= at + 7 &&\n"
+replace = "\t\t\tif (false && data[i] == 'l' && i >= at + 7 &&\n"
+expect = "a_timed_frame_waits_for_its_sound_and_what_follows_waits_too"
+
+[[sabotage]]
+name = "what was held is never fed"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (!held.isEmpty()) owner->feed(held);\n"
+replace = ""
+expect = "a_timed_frame_waits_for_its_sound_and_what_follows_waits_too"
+
+[[sabotage]]
+name = "a clock that never comes holds for ever"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (left > 0 && spent + left <= BSSH_MEDIA_MAX_HOLD_MS &&\n"
+replace = "\tif (left > 0 &&\n"
+expect = "a_timed_frame_waits_for_its_sound_and_what_follows_waits_too"
+
+[[sabotage]]
+name = "heard is what was taken, not what the time says"
+file = "src/media/media_mixer.cpp"
+find = "\tconst int64_t played = found->block_consumed + since * found->rate / 1000000;\n"
+replace = "\tconst int64_t played = found->consumed;\n"
+expect = "the_mixer_plays_counts_and_bounds_a_stream"
+
+[[sabotage]]
+name = "a stream is held however far ahead"
+file = "src/media/media_mixer.cpp"
+find = "\tif (waiting + frames > int64_t(found->rate) * MAX_AHEAD_SECONDS) return false;\n"
+replace = ""
+expect = "the_mixer_plays_counts_and_bounds_a_stream"
+
+[[sabotage]]
+name = "no resampling"
+file = "src/media/media_mixer.cpp"
+find = "\t\tconst double step = double(s.rate) / double(rate);\n"
+replace = "\t\tconst double step = 1.0;\n"
+expect = "the_mixer_plays_counts_and_bounds_a_stream"

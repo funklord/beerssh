@@ -242,11 +242,16 @@ terminal that implements it (qtty asks, fenced by DA1, as for kitty):
 
 | Command | Meaning |
 |---|---|
-| `a=q` | Query. Reply `ESC _ media;a=q;v=1,pcm=s16le,rates=48000:44100,ch=1:2[,socket=...] ESC \`. |
-| `a=open,s=S,rate=R,ch=C,fmt=s16le` | Open audio stream S. Its sample count is the media clock. |
-| `a=pcm,s=S;<base64>` | In-band audio for S, at most 4096 bytes of base64 a piece. |
+| `a=q` | Query. Reply `ESC _ media;a=q;v=1,pcm=s16le,rates=8000-192000,ch=1:2[,socket=...] ESC \`; `v=1` alone where the terminal plays no sound (its pictures then never wait). |
+| `a=open,s=S,rate=R,ch=C,fmt=s16le` | Open audio stream S, 1 to 255. Its sample count is the media clock. |
+| `a=pcm,s=S;<base64>` | In-band audio for S, at most 4096 bytes of base64 a piece. The terminal holds at most 2 s of a stream ahead of the ear and drops what comes past that: the sender paces itself. |
 | `a=close,s=S` | End stream S; what is buffered still plays. |
-| `a=at,s=S,t=T` | Sent right after `?2026h`: the frame that bracket closes is shown when stream S has played T samples. Late by more than one frame, it is shown at once. |
+| `a=at,s=S,t=T` | Inside a `?2026` bracket, before its `?2026l`: the frame is shown when stream S has been heard up to sample T, and nothing after the `?2026l` is processed until then. Already heard, unknown, or more than 2 s off: shown at once; held, never longer than 2 s. |
+
+BeerSSH has the table above since 2026-12-15 (its `media` terminal
+feature, on by default): the sound is mixed and played through snurra's
+output, and a terminal replaying a kept shell's history plays none of
+it again. The socket below is not built yet.
 
 **Audio goes outside the terminal stream where it can.** Its own SSH
 channel can be shaped and buffered apart from the screen, and a large

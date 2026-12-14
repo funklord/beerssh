@@ -7,6 +7,8 @@
 #include <QHash>
 #include <QIODevice>
 #include <QTimer>
+
+#include <cstring>
 #include <QElapsedTimer>
 #include <QPainter>
 
@@ -27,6 +29,10 @@ int kitty_modifier_bits(quint8 modifiers) {
 }
 
 } /* namespace */
+
+/* The media APC's bounds on a frame held for its sound (finish_frame). */
+const qint64 BSSH_MEDIA_MAX_HOLD_MS = 2000;
+const int BSSH_MEDIA_MAX_HELD_BYTES = 64 * 1024 * 1024;
 
 /*
  * The libvterm binding. This file is the only one in the tree that
@@ -247,6 +253,28 @@ struct bssh_emulator_private {
 	void begin_sync();
 	void end_sync();
 	void announce_images();
+
+	/*
+	 * The media APC (doc/terminal-standards.md). a=at names the sample a
+	 * frame waits for; the ?2026l that ends the frame then holds the
+	 * display, and every byte after it, until the session's clock says
+	 * the stream has been heard that far -- never longer than
+	 * BSSH_MEDIA_MAX_HOLD_MS, and never with more than
+	 * BSSH_MEDIA_MAX_HELD_BYTES waiting.
+	 */
+	void media_command();
+	void finish_frame();
+	void release_hold();
+	QByteArray media_answer;
+	std::function<qint64(int, qint64)> media_wait;
+	int at_stream = -1;
+	qint64 at_sample = -1;
+	int hold_stream = -1;
+	qint64 hold_sample = -1;
+	bool holding = false;
+	QByteArray held_input;
+	QTimer *hold_timer = nullptr;
+	QElapsedTimer hold_clock;
 
 	void begin_link(const QString &uri);
 	void end_link();
@@ -638,6 +666,7 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		self->link_bytes = 0;
 		self->open_link_id = 0;
 
+		self->at_sample = -1;
 		self->end_sync();
 		return 1;
 	default:
@@ -1052,7 +1081,7 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 			if (command == 'h') {
 				self->begin_sync();
 			} else {
-				self->end_sync();
+				self->finish_frame();
 			}
 			return 1;
 		}
@@ -1142,6 +1171,12 @@ int on_apc(VTermStringFragment frag, void *user) {
 		/* Consumed either way: a half-arrived or oversized APC must not
 		 * fall through and be printed as text. */
 		return frag.final ? 1 : 1;
+	}
+
+	if (self->apc_buffer.startsWith("media;")) {
+		/* Switched off: consumed, unanswered, as a terminal without it. */
+		if (self->features.enabled(bssh_term_features_t::MEDIA)) self->media_command();
+		return 1;
 	}
 
 	if (!self->apc_buffer.startsWith('G')) return 0;
@@ -2165,6 +2200,17 @@ bssh_emulator::~bssh_emulator() {
 void bssh_emulator::feed(const QByteArray &bytes) {
 	if (bytes.isEmpty()) return;
 
+	/*
+	 * A frame waiting for its sound (a=at): everything after it waits
+	 * too, in order. Past the bound the hold gives way rather than the
+	 * input -- dropping bytes would tear the stream itself.
+	 */
+	if (m_private->holding) {
+		m_private->held_input.append(bytes);
+		if (m_private->held_input.size() > BSSH_MEDIA_MAX_HELD_BYTES) m_private->release_hold();
+		return;
+	}
+
 	QByteArray buffer = m_private->pending_input;
 	buffer.append(bytes);
 	m_private->pending_input.clear();
@@ -2217,10 +2263,22 @@ void bssh_emulator::feed(const QByteArray &bytes) {
 				end = i + 1;
 				break;
 			}
+			/* A timed frame's end: the hold must begin exactly there. */
+			if (m_private->at_sample >= 0 && data[i] == 'l' && i >= at + 7 &&
+			    memcmp(data + i - 7, "\x1b[?2026l", 8) == 0) {
+				end = i + 1;
+				break;
+			}
 		}
 
 		vterm_input_write(m_private->vt, data + at, size_t(end - at));
 		at = end;
+
+		if (m_private->holding) {
+			m_private->held_input = buffer.mid(at) + m_private->pending_input;
+			m_private->pending_input.clear();
+			break;
+		}
 
 		if (at < size) m_private->settle_cursor_advance();
 	}
@@ -2536,6 +2594,106 @@ void bssh_emulator_private::emit_damage() {
 	emit owner->damaged();
 }
 
+/*
+ * "media;<key=value,...>[;<payload>]". Stream numbers are 1 to 255, the
+ * byte the socket's header gives them.
+ */
+void bssh_emulator_private::media_command() {
+	const QByteArray body = apc_buffer.mid(6);
+	const int semicolon = body.indexOf(';');
+	const QByteArray control_text = semicolon >= 0 ? body.left(semicolon) : body;
+	QHash<QByteArray, QByteArray> c;
+	for (const QByteArray &pair : control_text.split(',')) {
+		const int equals = pair.indexOf('=');
+		if (equals > 0) c.insert(pair.left(equals), pair.mid(equals + 1));
+	}
+	const QByteArray action = c.value("a");
+	const int stream = c.value("s").toInt();
+
+	if (action == "q") {
+		if (!media_answer.isEmpty())
+			reply(QByteArrayLiteral("\x1b_media;a=q;") + media_answer + QByteArrayLiteral("\x1b\\"));
+		return;
+	}
+	if (stream < 1 || stream > 255) return;
+
+	/*
+	 * A replay -- a kept shell's history sent again -- is the screen as
+	 * it was, not the sound: playing it again would be a second
+	 * performance nobody asked for.
+	 */
+	if (replaying()) return;
+
+	if (action == "open") {
+		const QByteArray format = c.value("fmt", "s16le");
+		if (format != "s16le") return;
+		emit owner->media_stream_opened(stream, c.value("rate").toInt(), c.value("ch", "2").toInt());
+	} else if (action == "pcm") {
+		if (semicolon < 0) return;
+		const QByteArray pcm = QByteArray::fromBase64(body.mid(semicolon + 1));
+		if (!pcm.isEmpty()) emit owner->media_pcm(stream, pcm);
+	} else if (action == "close") {
+		emit owner->media_stream_closed(stream);
+	} else if (action == "at") {
+		bool numeric = false;
+		const qint64 sample = c.value("t").toLongLong(&numeric);
+		if (!numeric || sample < 0) return;
+		at_stream = stream;
+		at_sample = sample;
+	}
+}
+
+/*
+ * ?2026l: the frame is complete. One that named a time (a=at) is held
+ * until its sound is heard; late, unknown, or further off than the bound,
+ * it is shown at once -- a picture shown early is a smaller fault than a
+ * screen frozen on a clock that is not coming.
+ */
+void bssh_emulator_private::finish_frame() {
+	const qint64 sample = at_sample;
+	const int stream = at_stream;
+	at_sample = -1;
+
+	if (sample >= 0 && media_wait && sync_output && !replaying()) {
+		const qint64 wait = media_wait(stream, sample);
+		if (wait > 0 && wait <= BSSH_MEDIA_MAX_HOLD_MS) {
+			holding = true;
+			hold_stream = stream;
+			hold_sample = sample;
+			hold_clock.start();
+			if (!hold_timer) {
+				hold_timer = new QTimer(owner);
+				hold_timer->setSingleShot(true);
+				QObject::connect(hold_timer, &QTimer::timeout, owner, [this] { release_hold(); });
+			}
+			hold_timer->start(int(wait));
+			return;
+		}
+	}
+	end_sync();
+}
+
+void bssh_emulator_private::release_hold() {
+	if (!holding) return;
+
+	/* A clock that moved slower than promised: wait the rest, in bound. */
+	const qint64 left = media_wait ? media_wait(hold_stream, hold_sample) : 0;
+	const qint64 spent = hold_clock.elapsed();
+	if (left > 0 && spent + left <= BSSH_MEDIA_MAX_HOLD_MS &&
+	    held_input.size() <= BSSH_MEDIA_MAX_HELD_BYTES) {
+		hold_timer->start(int(left));
+		return;
+	}
+
+	holding = false;
+	if (hold_timer) hold_timer->stop();
+	end_sync();
+
+	const QByteArray held = held_input;
+	held_input.clear();
+	if (!held.isEmpty()) owner->feed(held);
+}
+
 void bssh_emulator_private::begin_sync() {
 	sync_output = true;
 
@@ -2550,7 +2708,10 @@ void bssh_emulator_private::begin_sync() {
 		sync_timeout = new QTimer(owner);
 		sync_timeout->setSingleShot(true);
 		sync_timeout->setInterval(150);
-		QObject::connect(sync_timeout, &QTimer::timeout, owner, [this] { end_sync(); });
+		QObject::connect(sync_timeout, &QTimer::timeout, owner, [this] {
+			/* A frame waiting for its sound has a bound of its own. */
+			if (!holding) end_sync();
+		});
 	}
 	sync_timeout->start();
 }
@@ -3354,6 +3515,18 @@ void bssh_emulator::set_cursor_colour(QRgb cursor) {
 	m_private->cursor_rgb = cursor;
 }
 
+void bssh_emulator::set_media_capabilities(const QByteArray &answer) {
+	m_private->media_answer = answer;
+}
+
+void bssh_emulator::set_media_clock(const std::function<qint64(int, qint64)> &wait_ms) {
+	m_private->media_wait = wait_ms;
+}
+
+bool bssh_emulator::holding_for_media() const {
+	return m_private->holding;
+}
+
 void bssh_emulator::set_cell_pixels(int width, int height) {
 	m_private->cell_width = qMax(1, width);
 	m_private->cell_height = qMax(1, height);
@@ -3417,6 +3590,13 @@ void bssh_emulator::reset_modes() {
 	 */
 	m_private->graphics = bssh_graphics_transmission_t();
 	m_private->kitty_kept.clear();
+
+	/* A frame held for its sound is let go: the reset is the cure for a stuck one. */
+	m_private->at_sample = -1;
+	if (m_private->holding) {
+		m_private->hold_sample = -1;
+		m_private->release_hold();
+	}
 	m_private->schedule_animation();
 
 	m_private->notify_damaged();

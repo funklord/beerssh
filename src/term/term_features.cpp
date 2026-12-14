@@ -45,6 +45,8 @@ const entry_t g_features[bssh_term_features_t::FEATURE_COUNT] = {
 		"OSC 1337. Images as base64 with iTerm2's own arguments." },
 	{ "notifications",
 		"OSC 9 and OSC 777. A program saying a job is done, as a notification." },
+	{ "media",
+		"APC media. A program's sound, and its pictures shown when the sound reaches them." },
 };
 
 bool g_override_set = false;

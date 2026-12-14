@@ -8094,6 +8094,20 @@ fallback declines. Worth sending upstream together.
 
 **Tier 4 — images. [DECIDED: support all three]**
 
+**Sound, and pictures on its clock: the media APC** (2026-12-15). The
+holder's direction for qtty's video: extend kitty, carry audio on its own
+channel, and multiplex it in-band where only one stream exists. The
+proposal and its state are in `doc/terminal-standards.md`, *Proposed:
+video and audio*, the one place both trees read. Here: `bssh_media_mixer`
+(streams of 16-bit PCM, resampled, summed, counted by what has been heard,
+bounded at 2 s ahead), `bssh_media_audio` (snurra's output, opened with
+the first stream, as snurra's engine picks it), the emulator's `a=at`
+hold (a timed frame's `?2026l` holds the display and the input after it,
+at most 2 s and 64 MB), and the `media` feature to switch it off. A replay
+plays nothing. Measured end to end under Xvfb with snurra's capture
+output: a script sending one second of 440 Hz through the APC came out
+as 0.99998 s, 439 crossings, at exactly the amplitude sent.
+
 **Pictures wait for a 2026 frame as text does** (2026-12-14). The view
 repaints from the live screen and the live store, and a picture placed or
 deleted announced itself at once, so inside a synchronised frame that spans

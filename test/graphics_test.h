@@ -66,6 +66,10 @@ private slots:
 	void frames_are_added_shown_and_composed();
 	void a_running_animation_steps_and_stops_after_its_loops();
 	void frames_are_bounded_and_d_f_drops_them();
+	void the_media_query_says_what_plays();
+	void a_programs_sound_reaches_whoever_plays_it();
+	void a_timed_frame_waits_for_its_sound_and_what_follows_waits_too();
+	void the_mixer_plays_counts_and_bounds_a_stream();
 };
 
 #endif /* BSSH_GRAPHICS_TEST_H */

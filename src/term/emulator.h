@@ -6,6 +6,8 @@
 #include <QRgb>
 #include <QString>
 
+#include <functional>
+
 #include "term/term_features.h"
 
 #include "term/image_store.h"
@@ -445,6 +447,20 @@ public:
 	void set_cell_pixels(int width, int height);
 
 	/*
+	 * The media APC (doc/terminal-standards.md, "Proposed: video and
+	 * audio"). What a=q answers after "a=q;" -- empty for no answer, the
+	 * terminal then looking like one that has never heard of it -- and
+	 * how long until a stream is heard up to a sample (ms; 0 now, -1
+	 * unknown), which is what a=at waits on. The session supplies both:
+	 * the sound is its to play.
+	 */
+	void set_media_capabilities(const QByteArray &answer);
+	void set_media_clock(const std::function<qint64(int stream, qint64 sample)> &wait_ms);
+
+	/* Whether input is held for an a=at frame now. */
+	bool holding_for_media() const;
+
+	/*
 	 * The colours this terminal is actually painted in, so it can answer
 	 * OSC 10 and OSC 11 truthfully (sec 7.1).
 	 *
@@ -565,6 +581,11 @@ signals:
 	 * the screen are known (sec 7.0d).
 	 */
 	void notification_requested(const QString &title, const QString &body);
+
+	/* The media APC's sound, for whoever plays it. */
+	void media_stream_opened(int stream, int rate, int channels);
+	void media_pcm(int stream, const QByteArray &pcm);
+	void media_stream_closed(int stream);
 
 	/*
 	 * The remote asked to put text on the user's clipboard (OSC 52, sec
