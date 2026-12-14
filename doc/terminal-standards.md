@@ -110,8 +110,14 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| kitty keyboard protocol (CSI > u, CSI ? u, progressive flags) | kitty | **yes** -- all 5 flags; flag 4's base key on Linux and Windows only | **detects** -- CSI ? u asked; pushes flag 1 (27 for releases) if answered |
-| xterm modifyOtherKeys (CSI > 4 ; n m) | xterm | **yes** -- level 3 clamped to 2; XTQMODKEYS answered | **no** -- not set; CSI 27;m;k ~ not decoded |
+| kitty keyboard protocol (CSI > u, CSI ? u, progressive flags) | kitty | **yes** -- all 5 flags; flag 4's base key on Linux and Windows only | **detects** -- CSI ? u asked; pushes flag 1 if answered, and sets 31 (all five) while a widget asks for key releases |
+| kitty flag 1: disambiguate escape codes | kitty | **yes** -- Esc, Ctrl and Alt chords and the keypad as CSI u; text stays text | **uses** -- Esc, Ctrl+I against Tab, Ctrl+Shift+letter |
+| kitty flag 2: report event types (press, repeat, release) | kitty | **yes** -- releases for keys pressed that way; X11 autorepeat releases dropped | **uses** -- while a widget asks; real KeyRelease, autorepeat as isAutoRepeat() |
+| kitty flag 4: report alternate keys (shifted, base layout) | kitty | **partial** -- shifted with Shift held; base layout from the scan code on Linux and Windows, not macOS or Android | **uses** -- base-layout key becomes nativeScanCode() as an X key code; the key's own code where no base is sent |
+| kitty flag 8: report all keys as escape codes | kitty | **yes** -- keypad, modifiers alone (as the left keys), Enter, Tab, Backspace | **uses** -- while a widget asks; keypad, modifier, media and F13+ keys delivered as Qt keys |
+| kitty flag 16: report associated text | kitty | **yes** -- the text as codepoints, never a control code | **uses** -- while a widget asks; Shift+A arrives as "A" |
+| win32-input-mode (CSI ? 9001 h; reports CSI Vk;Sc;Uc;Kd;Cs;Rc _) | Microsoft ConPTY spec #4999 | **no** -- ?9001 not recognised | **no** -- ConPTY only, and Windows Terminal now speaks kitty's |
+| xterm modifyOtherKeys (CSI > 4 ; n m) | xterm | **yes** -- level 3 clamped to 2; XTQMODKEYS answered | **detects** -- XTQMODKEYS asked; level 2 set where it is answered and kitty's is not, reset on exit; CSI 27;m;k ~ decoded |
 | Modified cursor and function keys (CSI 1;5A etc.) | xterm | **yes** -- xterm-style CSI 1;mod X | **parses** -- xterm modifier parameter decoded on CSI A-D, ~, P-S |
 
 ### Cursor
@@ -162,6 +168,8 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
 | kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z); no a=p, file/shm, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
+| kitty graphics query (a=q) | kitty | **yes** -- loads the pixel; OK where a transmit would draw, else EINVAL | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
+| kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK |
 | kitty Unicode placeholders (U+10EEEE) | kitty | **no** -- U+10EEEE not handled | **detects** -- only inside tmux, with kitty and truecolour proven |
 | iTerm2 inline images (OSC 1337 File=) | iTerm2 | **yes** -- File= inline, width/height in cells | **partial** -- only via TERM_PROGRAM/QTTY_GRAPHICS when nothing answers |
 
@@ -197,3 +205,4 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Own terminfo entry / TERM value | ncurses | **no** -- TERM=xterm-256color, settable per host; ships that entry for local shells | **n/a** -- terminal identity; qtty reads TERM only as fallback |
+
