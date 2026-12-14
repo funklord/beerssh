@@ -3,6 +3,8 @@
 #include <QMap>
 #include <QString>
 
+#include <zlib.h>
+
 #ifndef BSSH_NO_SIXEL
 #include <sixel.h>
 #endif
@@ -71,6 +73,119 @@ QMap<QString, QString> parse_kitty_controls(const QString &text) {
 	return controls;
 }
 
+/* zlib, inflated to at most `ceiling` bytes; empty when it is not zlib or
+ * would be more. */
+QByteArray inflate_bounded(const QByteArray &compressed, qint64 ceiling) {
+	z_stream stream{};
+	if (inflateInit(&stream) != Z_OK) return QByteArray();
+	stream.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(compressed.constData()));
+	stream.avail_in = uInt(compressed.size());
+	QByteArray out;
+	char chunk[65536];
+	int status = Z_OK;
+	while (status == Z_OK) {
+		stream.next_out = reinterpret_cast<Bytef *>(chunk);
+		stream.avail_out = sizeof chunk;
+		status = inflate(&stream, Z_NO_FLUSH);
+		if (status != Z_OK && status != Z_STREAM_END) break;
+		out.append(chunk, int(sizeof chunk - stream.avail_out));
+		if (out.size() > ceiling) {
+			status = Z_DATA_ERROR;
+			break;
+		}
+		if (stream.avail_in == 0 && status == Z_OK && stream.avail_out != 0) break;
+	}
+	inflateEnd(&stream);
+	return status == Z_STREAM_END ? out : QByteArray();
+}
+
+/*
+ * The image a transmission carries, or a null one: base64, inflated where
+ * o=z says so, then PNG or raw pixels. One function for the transmit and
+ * the query, so a query is answered OK only where a transmit would draw.
+ */
+QImage decode_kitty_image(const QByteArray &base64, const QMap<QString, QString> &controls) {
+	QByteArray decoded = QByteArray::fromBase64(base64);
+	if (decoded.isEmpty()) return QImage();
+
+	/*
+	 * o=z: zlib-compressed, which qtty sends wherever the terminal says
+	 * it inflates (its i=32 query, below). Inflated under a ceiling: the
+	 * payload cap bounds the compressed size only, and a few kilobytes of
+	 * zeros inflate to anything -- the most any accepted image can need,
+	 * four bytes a pixel, and one byte more says it was too much.
+	 */
+	if (controls.value(QStringLiteral("o")) == QStringLiteral("z")) {
+		decoded = inflate_bounded(decoded, BSSH_MAX_IMAGE_PIXELS * 4);
+		if (decoded.isEmpty()) return QImage();
+	}
+
+	const int format = controls.value(QStringLiteral("f"), QStringLiteral("32")).toInt();
+	const int pixel_width = controls.value(QStringLiteral("s")).toInt();
+	const int pixel_height = controls.value(QStringLiteral("v")).toInt();
+
+	QImage image;
+	if (format == 100) {
+		/* PNG, which Qt decodes; kitty's "f=100" is exactly that. */
+		image = QImage::fromData(decoded);
+
+		/*
+		 * The payload cap bounds the COMPRESSED size and says nothing
+		 * about what it decodes to. A two-kilobyte solid-colour PNG is
+		 * 5792x5792 once expanded -- 128 MB, which is Qt's own
+		 * allocation limit and four times the image store's entire
+		 * budget. The store cannot reclaim it either: enforce_budget
+		 * refuses to drop anything still on screen.
+		 *
+		 * BSSH_MAX_IMAGE_PIXELS says it is "for any protocol" and was
+		 * applied to sixel alone. This is the same guard on the branch
+		 * next to it.
+		 */
+		if (qint64(image.width()) * qint64(image.height()) > BSSH_MAX_IMAGE_PIXELS) {
+			return QImage();
+		}
+	} else if ((format == 24 || format == 32) && pixel_width > 0 && pixel_height > 0) {
+		const QImage::Format qt_format = format == 24 ? QImage::Format_RGB888
+		                                              : QImage::Format_RGBA8888;
+		/*
+		 * SIXTY-FOUR BIT, and that is the whole of this guard.
+		 *
+		 * Both of these were int, and both operands come from the
+		 * remote's own s= and v= controls. `s=46341 v=46341 f=32` makes
+		 * bytes_per_line 185364 and the product 8,589,953,124 -- which
+		 * wraps to 18,532 in an int. The check then demanded 18 KB of
+		 * payload and handed QImage a 46341x46341 image over it, and
+		 * copy() reads rows until it has 8.59 GB: an out-of-bounds read
+		 * of gigabytes, driven entirely by a remote, whose best outcome
+		 * is a crash and whose worst is heap contents drawn on screen.
+		 *
+		 * In 64-bit arithmetic the product cannot wrap for any int pair,
+		 * so the comparison means what it says -- and the payload cap in
+		 * the emulator then bounds the image for free, since an image
+		 * this can accept must fit in a payload that already has a
+		 * ceiling.
+		 */
+		const qint64 bytes_per_line = qint64(pixel_width) * (format == 24 ? 3 : 4);
+		const qint64 needed = bytes_per_line * qint64(pixel_height);
+
+		/*
+		 * Copied, not wrapped: QImage's borrowing constructor keeps a
+		 * pointer into this buffer, which is a local about to die.
+		 */
+		/*
+		 * And the pixels counted, as PNG's are: inflated, the payload no
+		 * longer bounds a raw image the way the transmission cap did.
+		 */
+		if (qint64(pixel_width) * qint64(pixel_height) > BSSH_MAX_IMAGE_PIXELS) return QImage();
+		if (needed > 0 && qint64(decoded.size()) >= needed) {
+			image = QImage(reinterpret_cast<const uchar *>(decoded.constData()),
+			                pixel_width, pixel_height, bytes_per_line, qt_format).copy();
+		}
+	}
+
+	return image;
+}
+
 } /* namespace */
 
 bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
@@ -122,9 +237,19 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	 * so every Qt Widgets application it renders was falling back to
 	 * half-blocks against a terminal that can draw pixels.
 	 */
+	/*
+	 * And answered as kitty answers it: by loading the image and saying
+	 * whether that worked. qtty asks a second time with the pixel zlib-
+	 * compressed (i=32) and sends every picture compressed where the
+	 * answer is OK; this said OK to anything, so inside BeerSSH qtty's
+	 * pictures arrived compressed, decoded as raw pixels, and were never
+	 * drawn (doc/terminal-standards.md, 2026-12-14).
+	 */
 	if (action == QStringLiteral("q")) {
 		result.action = bssh_graphics_result_t::ACKNOWLEDGE;
 		result.id = controls.value(QStringLiteral("i")).toInt();
+		if (decode_kitty_image(data, controls).isNull())
+			result.error = QByteArrayLiteral("EINVAL:could not load that image");
 		return result;
 	}
 
@@ -174,69 +299,9 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 		return result;
 	}
 
-	const QByteArray decoded = QByteArray::fromBase64(transmission.data);
+	const QImage image = decode_kitty_image(transmission.data, controls);
 	transmission.data.clear();
 	transmission.controls.clear();
-
-	if (decoded.isEmpty()) return result;
-
-	const int format = controls.value(QStringLiteral("f"), QStringLiteral("32")).toInt();
-	const int pixel_width = controls.value(QStringLiteral("s")).toInt();
-	const int pixel_height = controls.value(QStringLiteral("v")).toInt();
-
-	QImage image;
-	if (format == 100) {
-		/* PNG, which Qt decodes; kitty's "f=100" is exactly that. */
-		image = QImage::fromData(decoded);
-
-		/*
-		 * The payload cap bounds the COMPRESSED size and says nothing
-		 * about what it decodes to. A two-kilobyte solid-colour PNG is
-		 * 5792x5792 once expanded -- 128 MB, which is Qt's own
-		 * allocation limit and four times the image store's entire
-		 * budget. The store cannot reclaim it either: enforce_budget
-		 * refuses to drop anything still on screen.
-		 *
-		 * BSSH_MAX_IMAGE_PIXELS says it is "for any protocol" and was
-		 * applied to sixel alone. This is the same guard on the branch
-		 * next to it.
-		 */
-		if (qint64(image.width()) * qint64(image.height()) > BSSH_MAX_IMAGE_PIXELS) {
-			return result;
-		}
-	} else if ((format == 24 || format == 32) && pixel_width > 0 && pixel_height > 0) {
-		const QImage::Format qt_format = format == 24 ? QImage::Format_RGB888
-		                                              : QImage::Format_RGBA8888;
-		/*
-		 * SIXTY-FOUR BIT, and that is the whole of this guard.
-		 *
-		 * Both of these were int, and both operands come from the
-		 * remote's own s= and v= controls. `s=46341 v=46341 f=32` makes
-		 * bytes_per_line 185364 and the product 8,589,953,124 -- which
-		 * wraps to 18,532 in an int. The check then demanded 18 KB of
-		 * payload and handed QImage a 46341x46341 image over it, and
-		 * copy() reads rows until it has 8.59 GB: an out-of-bounds read
-		 * of gigabytes, driven entirely by a remote, whose best outcome
-		 * is a crash and whose worst is heap contents drawn on screen.
-		 *
-		 * In 64-bit arithmetic the product cannot wrap for any int pair,
-		 * so the comparison means what it says -- and the payload cap in
-		 * the emulator then bounds the image for free, since an image
-		 * this can accept must fit in a payload that already has a
-		 * ceiling.
-		 */
-		const qint64 bytes_per_line = qint64(pixel_width) * (format == 24 ? 3 : 4);
-		const qint64 needed = bytes_per_line * qint64(pixel_height);
-
-		/*
-		 * Copied, not wrapped: QImage's borrowing constructor keeps a
-		 * pointer into this buffer, which is a local about to die.
-		 */
-		if (needed > 0 && qint64(decoded.size()) >= needed) {
-			image = QImage(reinterpret_cast<const uchar *>(decoded.constData()),
-			                pixel_width, pixel_height, bytes_per_line, qt_format).copy();
-		}
-	}
 
 	if (image.isNull()) return result;
 

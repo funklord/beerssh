@@ -161,7 +161,7 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
-| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64 only; no a=p, file/shm, zlib, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
+| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z); no a=p, file/shm, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
 | kitty Unicode placeholders (U+10EEEE) | kitty | **no** -- U+10EEEE not handled | **detects** -- only inside tmux, with kitty and truecolour proven |
 | iTerm2 inline images (OSC 1337 File=) | iTerm2 | **yes** -- File= inline, width/height in cells | **partial** -- only via TERM_PROGRAM/QTTY_GRAPHICS when nothing answers |
 

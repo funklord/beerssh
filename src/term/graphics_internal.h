@@ -32,6 +32,8 @@ struct bssh_graphics_result_t {
 
 	action_t action;
 	int id;
+	/* For ACKNOWLEDGE: empty for OK, else kitty's "ECODE:message". */
+	QByteArray error;
 	bssh_image_placement_t placement;
 
 	bssh_graphics_result_t() : action(NOTHING), id(0) {}

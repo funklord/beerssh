@@ -2716,8 +2716,8 @@ void bssh_emulator_private::apply_graphics(const bssh_graphics_result_t &result)
 		 * this one can, because the query is answered from the same
 		 * parser that does the transmitting.
 		 */
-		reply(QByteArrayLiteral("\x1b_Gi=") + QByteArray::number(result.id)
-		  + QByteArrayLiteral(";OK\x1b\\"));
+		reply(QByteArrayLiteral("\x1b_Gi=") + QByteArray::number(result.id) + ';'
+		  + (result.error.isEmpty() ? QByteArrayLiteral("OK") : result.error) + QByteArrayLiteral("\x1b\\"));
 		break;
 	case bssh_graphics_result_t::CONTINUE:
 	case bssh_graphics_result_t::NOTHING:

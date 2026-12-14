@@ -72,6 +72,7 @@ private slots:
 	void utf8_split_across_chunks_still_composes();
 	void device_status_report_produces_a_reply();
 	void title_is_reported_from_osc();
+	void a_compressed_picture_is_drawn_and_said_so();
 	void a_shells_prompt_is_marked_in_its_cells();
 	void in_band_resize_reports_in_the_stream();
 	void a_program_can_ask_for_a_notification();

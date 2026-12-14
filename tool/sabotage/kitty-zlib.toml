@@ -1,0 +1,31 @@
+# kitty graphics o=z, and a query that loads its pixel (project.md sec 7.1,
+# doc/terminal-standards.md): qtty sends compressed pictures where the
+# answer to its i=32 query is OK.
+
+[[sabotage]]
+name = "a compressed picture is decoded as raw pixels"
+file = "src/term/graphics.cpp"
+find = "\tif (controls.value(QStringLiteral(\"o\")) == QStringLiteral(\"z\")) {\n"
+replace = "\tif (false) {\n"
+expect = "a_compressed_picture_is_drawn_and_said_so"
+
+[[sabotage]]
+name = "a query says OK to anything"
+file = "src/term/graphics.cpp"
+find = "\t\tif (decode_kitty_image(data, controls).isNull())\n"
+replace = "\t\tif (false)\n"
+expect = "a_compressed_picture_is_drawn_and_said_so"
+
+[[sabotage]]
+name = "a zlib bomb inflates without a ceiling"
+file = "src/term/graphics.cpp"
+find = "\t\tif (out.size() > ceiling) {\n"
+replace = "\t\tif (false) {\n"
+expect = "a_compressed_picture_is_drawn_and_said_so"
+
+[[sabotage]]
+name = "a raw picture may have any number of pixels"
+file = "src/term/graphics.cpp"
+find = "\t\tif (qint64(pixel_width) * qint64(pixel_height) > BSSH_MAX_IMAGE_PIXELS) return QImage();\n"
+replace = ""
+expect = "a_compressed_picture_is_drawn_and_said_so"

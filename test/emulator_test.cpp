@@ -2987,6 +2987,50 @@ void emulator_test::the_kitty_graphics_query_is_answered() {
 	QCOMPARE(emulator.images().placements().size(), 0);
 }
 
+/*
+ * kitty graphics' o=z: zlib-compressed pixels, inflated and drawn. And a
+ * query answered as kitty answers it, by loading the pixel: qtty asks a
+ * second time with it compressed (i=32, its own bytes below) and sends
+ * every picture compressed where the answer is OK. This terminal said OK
+ * to anything, so inside it qtty's pictures were never drawn. A payload
+ * that will not load is answered with an error; one that inflates past
+ * what any image may need is refused rather than allocated.
+ */
+void emulator_test::a_compressed_picture_is_drawn_and_said_so() {
+	bssh_emulator emulator(20, 4);
+	emulator.feed(QByteArrayLiteral("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
+	                                "\x1b_Gi=32,s=1,v=1,a=q,t=d,f=24,o=z;eJxjYGAAAAADAAE=\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\"));
+
+	emulator.feed(QByteArrayLiteral("\x1b_Gi=33,s=1,v=1,a=q,t=d,f=24,o=z;AAAA\x1b\\"));
+	QVERIFY2(emulator.take_output().startsWith("\x1b_Gi=33;EINVAL"), "a pixel that will not load is OK");
+	QCOMPARE(emulator.images().placements().size(), 0);
+
+	/* Two pixels, red then blue, compressed: zlib's stream, without the
+	 * length qCompress puts in front. */
+	const QByteArray pixels("\xff\x00\x00\x00\x00\xff", 6);
+	const QByteArray zlib = qCompress(pixels).mid(4);
+	emulator.feed("\x1b_Ga=T,f=24,s=2,v=1,o=z;" + zlib.toBase64() + "\x1b\\");
+	QCOMPARE(emulator.images().placements().size(), 1);
+	const QImage image = emulator.images().placements().first().image;
+	QCOMPARE(image.size(), QSize(2, 1));
+	QCOMPARE(image.pixel(0, 0) & 0xffffff, QRgb(0xff0000));
+	QCOMPARE(image.pixel(1, 0) & 0xffffff, QRgb(0x0000ff));
+
+	/* 40 MB of zeros, some kilobytes compressed, claiming a modest image:
+	 * the inflate stops past what any image may need, rather than holding
+	 * 40 MB to cut 4 out of. */
+	const QByteArray bomb = qCompress(QByteArray(40 * 1024 * 1024, '\0'), 9).mid(4);
+	emulator.feed("\x1b_Ga=T,f=32,s=1000,v=1000,o=z;" + bomb.toBase64() + "\x1b\\");
+	QCOMPARE(emulator.images().placements().size(), 1);
+
+	/* Within that, but more pixels than any image may have: refused, as a
+	 * PNG of that size is. */
+	const QByteArray wide = qCompress(QByteArray(3000 * 3000 * 3, '\0'), 9).mid(4);
+	emulator.feed("\x1b_Ga=T,f=24,s=3000,v=3000,o=z;" + wide.toBase64() + "\x1b\\");
+	QCOMPARE(emulator.images().placements().size(), 1);
+}
+
 void emulator_test::decrqm_answers_for_the_alternate_screen() {
 	/*
 	 * libvterm implements 1049 and does not answer DECRQM for it: its

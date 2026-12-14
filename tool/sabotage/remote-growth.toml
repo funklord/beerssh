@@ -58,6 +58,6 @@ expect = "a_chunked_transmission_cannot_grow_without_end"
 [[sabotage]]
 name = "a small payload that decodes huge is placed anyway"
 file = "src/term/graphics.cpp"
-find = "\t\tif (qint64(image.width()) * qint64(image.height()) > BSSH_MAX_IMAGE_PIXELS) {\n\t\t\treturn result;\n\t\t}"
-replace = "\t\tif (false) { return result; }"
+find = "\t\tif (qint64(image.width()) * qint64(image.height()) > BSSH_MAX_IMAGE_PIXELS) {\n\t\t\treturn QImage();\n\t\t}"
+replace = "\t\tif (false) { return QImage(); }"
 expect = "a_small_payload_that_decodes_huge_is_refused"

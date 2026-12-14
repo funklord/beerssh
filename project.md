@@ -8094,7 +8094,7 @@ producing one of them.
 
 | Protocol | Transport | Payload | Status |
 |---|---|---|---|
-| **kitty** | APC `_G…` | base64 PNG (`f=100`) or raw RGB/RGBA (`f=24/32`), chunked with `m=1` | **Done** — transmit, display, delete, chunked |
+| **kitty** | APC `_G…` | base64 PNG (`f=100`) or raw RGB/RGBA (`f=24/32`), chunked with `m=1` | **Done** — transmit, display, delete, chunked; zlib (`o=z`) since 2026-12-14, and a query loads its pixel to answer, so qtty's compressed pictures, sent where its `i=32` query is answered OK, are drawn rather than lost |
 | **iTerm2** | OSC 1337 | base64 PNG/JPEG | **Done** |
 | **sixel** | DCS `q` | a 1974 pixel encoding with its own palette handling | **Done** — decoded by `libsixel` |
 

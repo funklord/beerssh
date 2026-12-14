@@ -12,7 +12,7 @@
 [[sabotage]]
 name = "the kitty graphics query goes unanswered"
 file = "src/term/graphics.cpp"
-find = "\tif (action == QStringLiteral(\"q\")) {\n\t\tresult.action = bssh_graphics_result_t::ACKNOWLEDGE;\n\t\tresult.id = controls.value(QStringLiteral(\"i\")).toInt();\n\t\treturn result;\n\t}"
+find = "\tif (action == QStringLiteral(\"q\")) {\n\t\tresult.action = bssh_graphics_result_t::ACKNOWLEDGE;\n\t\tresult.id = controls.value(QStringLiteral(\"i\")).toInt();\n\t\tif (decode_kitty_image(data, controls).isNull())\n\t\t\tresult.error = QByteArrayLiteral(\"EINVAL:could not load that image\");\n\t\treturn result;\n\t}"
 replace = "\t(void)0;"
 expect = "the_kitty_graphics_query_is_answered"
 
@@ -22,7 +22,7 @@ expect = "the_kitty_graphics_query_is_answered"
 [[sabotage]]
 name = "the query is recognised and not replied to"
 file = "src/term/emulator_vterm.cpp"
-find = "\t\treply(QByteArrayLiteral(\"\\x1b_Gi=\") + QByteArray::number(result.id)\n\t\t  + QByteArrayLiteral(\";OK\\x1b\\\\\"));"
+find = "\t\treply(QByteArrayLiteral(\"\\x1b_Gi=\") + QByteArray::number(result.id) + ';'\n\t\t  + (result.error.isEmpty() ? QByteArrayLiteral(\"OK\") : result.error) + QByteArrayLiteral(\"\\x1b\\\\\"));"
 replace = "\t\t(void)0;"
 expect = "the_kitty_graphics_query_is_answered"
 
