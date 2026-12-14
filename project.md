@@ -22540,7 +22540,19 @@ connect 127.0.0.1:15555` listed the phone as a device, whose `adb shell`
 ran as uid 2000 (shell) with `input` working and `exec-out screencap`
 returning the screen; `ssh -W 127.0.0.1:8022` was refused, and beersshd's
 log said both. The emulator has no wireless debugging to discover, so this
-was the 5555 fallback; mDNS on a phone is still to see. Port forwarding stays a non-goal for BeerSSH itself
+was the 5555 fallback; mDNS on a phone is still to see. **Seen on the Fold
+(SM-F926B, 1.02-008), 2026-12-14**, beersshd serving at 10.0.0.107:8022 over
+Wi-Fi with the switch on, wireless debugging off and adbd on 5555 from an
+earlier `adb tcpip`: `ssh -N -L 15555:adb:5555`, `adb connect
+127.0.0.1:15555` listed the phone (no key question: this computer's key was
+already trusted), `adb shell` ran as uid 2000, a 55 MB `adb pull` (15 MB/s)
+and a 4 MB `adb push` arrived byte for byte, and `-W` to 127.0.0.1:8022 and
+to a LAN host were refused, all in beersshd's log. Still the fallback, so
+the log line now names the port the tunnel opened at: 5555 is adb tcpip's,
+any other wireless debugging's, found by mDNS -- which is what to read when
+it is first switched on. (`screencap` on the Fold prints a warning about its
+two displays ahead of the PNG, through the tunnel or not; `-d` names one.)
+Port forwarding stays a non-goal for BeerSSH itself
 (sec 1); this is beersshd reaching one service of its own phone.
 
 ## From fmake: `--eject` needs one define the README's fmake line does not

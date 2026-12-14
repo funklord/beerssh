@@ -29,3 +29,10 @@ file = "src/sshd/sshd.cpp"
 find = "\tif (!config.device_tools || !config.adb_port || !host) return -1;\n"
 replace = "\tif (!config.adb_port || !host) return -1;\n"
 expect = "a_login_tunnels_to_adb_and_nowhere_else"
+
+[[sabotage]]
+name = "the log does not say which port adb was reached at"
+file = "src/sshd/sshd.cpp"
+find = "a tunnel to %2 opened at port %3\")"
+replace = "a tunnel to %2 opened, port %3\")"
+expect = "a_login_tunnels_to_adb_and_nowhere_else"

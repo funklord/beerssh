@@ -1151,8 +1151,13 @@ int on_message(ssh_session session, ssh_message message, void *userdata) {
 	served->errors_ended = true;   /* a socket has no stderr */
 	connection->channels.push_back(std::move(served));
 	connection->requested = true;
-	emit connection->owner->logged(QStringLiteral("%1: a tunnel to %2 opened")
-	                                       .arg(connection->peer, QString::fromUtf8(host)));
+	/*
+	 * The port says which adbd answered: wireless debugging's, found by
+	 * mDNS and new each time, or adb tcpip's 5555 where none was found.
+	 */
+	emit connection->owner->logged(QStringLiteral("%1: a tunnel to %2 opened at port %3")
+	                                       .arg(connection->peer, QString::fromUtf8(host))
+	                                       .arg(port));
 	Q_UNUSED(session);
 	return 0;
 }

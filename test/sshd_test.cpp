@@ -14,6 +14,7 @@
 #include <QTcpSocket>
 #include <QTest>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cerrno>
@@ -1281,6 +1282,14 @@ void sshd_test::a_login_tunnels_to_adb_and_nowhere_else() {
 	m_adb_port = [connect_port](bool pairing) { return pairing ? -1 : connect_port; };
 	if (!start_server()) QSKIP("the OpenSSH client is not installed");
 
+	/* The log names the port, which tells discovery from the fallback. */
+	QMutex log_lock;
+	QStringList log;
+	const QMetaObject::Connection logging = connect(m_server.get(), &bssh_sshd::logged, this, [&log_lock, &log](const QString &line) {
+		QMutexLocker locked(&log_lock);
+		log << line;
+	}, Qt::DirectConnection);
+
 	QStringList args = client_options(m_config + QStringLiteral("/client"));
 	args << QStringLiteral("-p") << QString::number(m_server->port());
 	const auto through = [this, &args](const QString &to, QByteArray *output) {
@@ -1294,6 +1303,14 @@ void sshd_test::a_login_tunnels_to_adb_and_nowhere_else() {
 	QCOMPARE(through(QStringLiteral("127.0.0.1:%1").arg(connect_port), &output), 0);
 	QCOMPARE(output, QByteArray("hello adbd\n"));
 	QCOMPARE(adbd.accepted.load(), 2);
+	{
+		QMutexLocker locked(&log_lock);
+		const QString opened = QStringLiteral(": a tunnel to adb opened at port %1").arg(connect_port);
+		QVERIFY2(std::any_of(log.cbegin(), log.cend(),
+		                     [&opened](const QString &line) { return line.endsWith(opened); }),
+		         qPrintable(log.join(QLatin1Char('\n'))));
+	}
+	disconnect(logging);
 
 	for (const QString &refused : { QStringLiteral("adb-pair:5555"),
 	                                QStringLiteral("127.0.0.1:%1").arg(elsewhere.port),
