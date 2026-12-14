@@ -2565,6 +2565,8 @@ void terminal_view_test::every_attribute_is_drawn_data() {
 	QTest::newRow("underline") << QByteArray("4");
 	QTest::newRow("double underline") << QByteArray("21");
 	QTest::newRow("curly underline") << QByteArray("4:3");
+	QTest::newRow("dotted underline") << QByteArray("4:4");
+	QTest::newRow("dashed underline") << QByteArray("4:5");
 	QTest::newRow("inverse") << QByteArray("7");
 	QTest::newRow("strike") << QByteArray("9");
 	QTest::newRow("red") << QByteArray("31");
@@ -2603,6 +2605,52 @@ void terminal_view_test::every_attribute_is_drawn() {
 	const QImage plain = drawn("Word_gy");
 	QVERIFY(!styled.isNull() && !plain.isNull());
 	QVERIFY2(styled != plain, "drawn exactly as plain text");
+}
+
+/*
+ * Each underline style draws differently from the others, an underline
+ * coloured by SGR 58 is drawn in that colour, and concealed text (SGR 8)
+ * draws exactly as nothing does (vterm-patch/0029). Before, every style
+ * was one plain line in the text's colour and concealed text was drawn.
+ */
+void terminal_view_test::underline_styles_colours_and_conceal_are_drawn() {
+	const auto drawn = [](const QByteArray &bytes) {
+		bssh_emulator emulator(12, 2);
+		emulator.feed(bytes + "\x1b[?25l");
+		bssh_terminal_view view;
+		QJsonObject settings;
+		settings.insert(QStringLiteral("font_family"), QStringLiteral("dejavu-sans-mono"));
+		settings.insert(QStringLiteral("font_size"), 11);
+		bssh_apply_appearance(&view, settings);
+		view.attach_screen(&emulator.screen());
+		view.set_colour_scheme(QStringLiteral("default"));
+		view.resize(12 * 16, 2 * 32);
+		view.show();
+		if (!QTest::qWaitForWindowExposed(&view)) return QImage();
+		return view.grab().toImage();
+	};
+	const QList<QByteArray> styles = { "4", "21", "4:3", "4:4", "4:5" };
+	QList<QImage> images;
+	for (const QByteArray &style : styles) images.append(drawn("\x1b[" + style + "mWord_gy\x1b[0m"));
+	for (int i = 0; i < images.size(); ++i) {
+		QVERIFY(!images[i].isNull());
+		for (int j = i + 1; j < images.size(); ++j)
+			QVERIFY2(images[i] != images[j], qPrintable(QStringLiteral("%1 and %2 drawn alike")
+			                                              .arg(QString::fromLatin1(styles[i]), QString::fromLatin1(styles[j]))));
+	}
+
+	/* Pure red under the word, and none without SGR 58. */
+	const auto has_red = [](const QImage &image) {
+		for (int y = 0; y < image.height(); ++y)
+			for (int x = 0; x < image.width(); ++x)
+				if (image.pixel(x, y) == qRgb(255, 0, 0)) return true;
+		return false;
+	};
+	QVERIFY(has_red(drawn("\x1b[4;58;2;255;0;0mWord_gy\x1b[0m")));
+	QVERIFY(has_red(drawn("\x1b[4:4;58:2::255:0:0mWord_gy\x1b[0m")));
+	QVERIFY(!has_red(drawn("\x1b[4mWord_gy\x1b[0m")));
+
+	QCOMPARE(drawn("\x1b[8mWord_gy\x1b[0m"), drawn(""));
 }
 
 void terminal_view_test::faint_text_draws_fainter_than_plain_text() {

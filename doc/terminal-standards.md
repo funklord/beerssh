@@ -61,10 +61,10 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| Bold, faint, italic, underline, blink, inverse, conceal, strike | ECMA-48 | **partial** -- blink and conceal parsed but not rendered | **partial** -- 1 2 3 4 5 7 9; no conceal (8) |
-| Double underline (SGR 21 / 4:2) | ECMA-48 / kitty | **no** -- SGR 21/4:2 parsed, drawn as single underline | **no** -- not emitted |
-| Curly, dotted, dashed underline (SGR 4:3 4:4 4:5) | kitty / vte | **no** -- 4:3 parsed, 4:4/4:5 not; all drawn single | **no** -- plain SGR 4 only |
-| Underline colour (SGR 58 / 59) | kitty / vte | **no** -- SGR 58/59 unhandled | **no** -- no SGR 58/59 |
+| Bold, faint, italic, underline, blink, inverse, conceal, strike | ECMA-48 | **partial** -- blink drawn steady; conceal drawn blank, copied as text | **partial** -- 1 2 3 4 5 7 9; no conceal (8) |
+| Double underline (SGR 21 / 4:2) | ECMA-48 / kitty | **yes** -- two lines | **no** -- not emitted |
+| Curly, dotted, dashed underline (SGR 4:3 4:4 4:5) | kitty / vte | **yes** -- curly, dotted, dashed, each drawn as itself | **no** -- plain SGR 4 only |
+| Underline colour (SGR 58 / 59) | kitty / vte | **yes** -- 58 in 38's forms; 59 back to the text's | **no** -- no SGR 58/59 |
 | Overline (SGR 53 / 55) | ECMA-48 | **no** -- SGR 53/55 unhandled | **no** -- no SGR 53 |
 | 16 colours, bright 90-97 / 100-107 | aixterm | **yes** | **uses** -- 30-37/40-47 and aixterm 90-97/100-107; no bold-as-bright |
 | 256 colours (38;5 / 48;5) | xterm | **yes** | **uses** -- 38;5 / 48;5 when depth is 256 |

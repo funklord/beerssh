@@ -95,7 +95,62 @@ struct bssh_cell_t {
 	 */
 	quint16 link;
 
-	bssh_cell_t() : ch(U' '), attrs(NONE), width(1), link(0) {}
+	/*
+	 * The underline's style and colour, and SGR 8, which attrs has no bit
+	 * left for (vterm-patch/0029). UNDERLINE stays set in attrs whenever
+	 * a style is, so everything that only asks "underlined?" still asks
+	 * attrs; the style says how to draw it.
+	 */
+	enum underline_t : quint8 {
+		UNDERLINE_NONE,
+		UNDERLINE_SINGLE,
+		UNDERLINE_DOUBLE,
+		UNDERLINE_CURLY,
+		UNDERLINE_DOTTED,
+		UNDERLINE_DASHED
+	};
+	enum style_t : quint8 {
+		UNDERLINE_STYLE = 0x07, /* an underline_t */
+		CONCEAL         = 0x08  /* SGR 8: drawn as a space, copied as text */
+	};
+	quint8 style;
+
+	/*
+	 * SGR 58, packed into four bytes rather than a bssh_color_t's eight:
+	 * a cell is what the scrollback stores, and this one is set on a
+	 * handful of cells in a screen. 0 is the text's own colour, which
+	 * is what SGR 59 and every cell without SGR 58 say; see
+	 * underline_colour() for the rest.
+	 */
+	quint32 underline_packed;
+
+	bssh_cell_t() : ch(U' '), attrs(NONE), width(1), link(0), style(0), underline_packed(0) {}
+
+	underline_t underline() const { return underline_t(style & UNDERLINE_STYLE); }
+
+	/* DEFAULT for the text's own colour. */
+	bssh_color_t underline_colour() const {
+		bssh_color_t out;
+		switch (underline_packed >> 24) {
+		case 1:
+			out.kind = bssh_color_t::INDEXED;
+			out.index = quint8(underline_packed);
+			break;
+		case 2:
+			out.kind = bssh_color_t::RGB;
+			out.rgb = 0xff000000u | (underline_packed & 0xffffff);
+			break;
+		default:
+			break;
+		}
+		return out;
+	}
+
+	void set_underline_colour(const bssh_color_t &colour) {
+		if (colour.kind == bssh_color_t::INDEXED) underline_packed = 0x01000000u | colour.index;
+		else if (colour.kind == bssh_color_t::RGB) underline_packed = 0x02000000u | (colour.rgb & 0xffffff);
+		else underline_packed = 0;
+	}
 };
 
 class bssh_screen {

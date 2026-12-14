@@ -53,7 +53,10 @@ enum {
 	BSSH_SCREEN_REVERSE = 1 << 3,
 	BSSH_SCREEN_BLINK = 1 << 4,
 	BSSH_SCREEN_STRIKE = 1 << 5,
-	BSSH_SCREEN_DIM = 1 << 6
+	BSSH_SCREEN_DIM = 1 << 6,
+	/* SGR 8. Not carried by the wire's history (wire.c keeps bit 7 for
+	 * itself), only by a repaint. */
+	BSSH_SCREEN_CONCEAL = 1 << 7
 };
 
 typedef struct bssh_screen_cell {
@@ -64,6 +67,12 @@ typedef struct bssh_screen_cell {
 	uint8_t attrs;
 	bssh_screen_color_t fg;
 	bssh_screen_color_t bg;
+	/* SGR 4's style, libvterm's VTERM_UNDERLINE_* (0 none, 1 single, 2
+	 * double, 3 curly, 4 dotted, 5 dashed), and SGR 58's colour, default
+	 * for the text's own. Set only where BSSH_SCREEN_UNDERLINE is. Like
+	 * conceal, a repaint carries them and the wire's history does not. */
+	uint8_t underline;
+	bssh_screen_color_t underline_colour;
 } bssh_screen_cell_t;
 
 typedef struct bssh_screen_model bssh_screen_model_t;

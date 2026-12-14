@@ -1,0 +1,259 @@
+Underline styles and colour: 4:4, 4:5 and SGR 58/59
+
+A modern editor marks an error with a curly underline in the error's own
+colour, and a spell checker or a diff marks text with dotted or dashed
+ones. libvterm kept single, double and curly but no colour for any of
+them, and read 4:4 and 4:5 as a single line.
+
+The pen and the screen cell get the underline's own colour, ul, with a
+default foreground (what SGR 59 and a reset set) meaning the text's
+colour; SGR 58 takes 38's forms. The underline field is three bits wide
+and adds VTERM_UNDERLINE_DOTTED and VTERM_UNDERLINE_DASHED. Saved and
+restored with the cursor, handed out as VTermScreenCell.ul and as
+VTERM_ATTR_UNDERLINE_COLOR, reported by DECRQSS. The DECRQSS buffer is
+widened to 32 arguments, since 20 was already one short with every
+attribute set at once. vterm_get_attr_type learns DIM, which 0011 left
+out.
+
+An exported terminal (0008) records the structures' sizes, so state from
+a build without this is refused rather than misread.
+
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -248,6 +248,7 @@
+   VTERM_ATTR_SMALL,      // bool:   73, 74, 75
+   VTERM_ATTR_BASELINE,   // number: 73, 74, 75
+   VTERM_ATTR_DIM,        // bool:   2, 22
++  VTERM_ATTR_UNDERLINE_COLOR, // color: 58 59
+ 
+   VTERM_N_ATTRS
+ } VTermAttr;
+@@ -507,7 +508,7 @@
+ 
+ typedef struct {
+     unsigned int bold      : 1;
+-    unsigned int underline : 2;
++    unsigned int underline : 3; /* VTERM_UNDERLINE_*, dotted and dashed included */
+     unsigned int italic    : 1;
+     unsigned int blink     : 1;
+     unsigned int reverse   : 1;
+@@ -526,6 +527,8 @@
+   VTERM_UNDERLINE_SINGLE,
+   VTERM_UNDERLINE_DOUBLE,
+   VTERM_UNDERLINE_CURLY,
++  VTERM_UNDERLINE_DOTTED,
++  VTERM_UNDERLINE_DASHED,
+ };
+ 
+ enum {
+@@ -539,6 +542,9 @@
+   char     width;
+   VTermScreenCellAttrs attrs;
+   VTermColor fg, bg;
++  /* SGR 58: the underline's own colour. A default foreground (as SGR 59
++   * leaves it) means the underline takes the text's colour. */
++  VTermColor ul;
+ } VTermScreenCell;
+ 
+ typedef struct {
+@@ -620,8 +626,9 @@
+   VTERM_ATTR_SMALL_MASK      = 1 << 10,
+   VTERM_ATTR_BASELINE_MASK   = 1 << 11,
+   VTERM_ATTR_DIM_MASK        = 1 << 12,
++  VTERM_ATTR_UNDERLINE_COLOR_MASK = 1 << 13,
+ 
+-  VTERM_ALL_ATTRS_MASK = (1 << 13) - 1
++  VTERM_ALL_ATTRS_MASK = (1 << 14) - 1
+ } VTermAttrMask;
+ 
+ int vterm_screen_get_attrs_extent(const VTermScreen *screen, VTermRect *extent, VTermPos pos, VTermAttrMask attrs);
+--- a/src/vterm_internal.h
++++ b/src/vterm_internal.h
+@@ -40,8 +40,9 @@
+ {
+   VTermColor fg;
+   VTermColor bg;
++  VTermColor ul; /* SGR 58; default fg means the text's colour */
+   unsigned int bold:1;
+-  unsigned int underline:2;
++  unsigned int underline:3;
+   unsigned int italic:1;
+   unsigned int blink:1;
+   unsigned int reverse:1;
+--- a/src/pen.c
++++ b/src/pen.c
+@@ -192,6 +192,7 @@
+ 
+   state->pen.fg = state->default_fg;  setpenattr_col(state, VTERM_ATTR_FOREGROUND, state->default_fg);
+   state->pen.bg = state->default_bg;  setpenattr_col(state, VTERM_ATTR_BACKGROUND, state->default_bg);
++  state->pen.ul = state->default_fg;  setpenattr_col(state, VTERM_ATTR_UNDERLINE_COLOR, state->default_fg);
+ }
+ 
+ INTERNAL void vterm_state_savepen(VTermState *state, int save)
+@@ -216,6 +217,7 @@
+ 
+     setpenattr_col( state, VTERM_ATTR_FOREGROUND, state->pen.fg);
+     setpenattr_col( state, VTERM_ATTR_BACKGROUND, state->pen.bg);
++    setpenattr_col( state, VTERM_ATTR_UNDERLINE_COLOR, state->pen.ul);
+   }
+ }
+ 
+@@ -339,6 +341,12 @@
+           case 3:
+             state->pen.underline = VTERM_UNDERLINE_CURLY;
+             break;
++          case 4:
++            state->pen.underline = VTERM_UNDERLINE_DOTTED;
++            break;
++          case 5:
++            state->pen.underline = VTERM_UNDERLINE_DASHED;
++            break;
+         }
+       }
+       setpenattr_int(state, VTERM_ATTR_UNDERLINE, state->pen.underline);
+@@ -445,6 +453,18 @@
+       setpenattr_col(state, VTERM_ATTR_BACKGROUND, state->pen.bg);
+       break;
+ 
++    case 58: // Underline colour, in 38's forms
++      if(argcount - argi < 1)
++        return;
++      argi += 1 + lookup_colour(state, CSI_ARG(args[argi+1]), args+argi+2, argcount-argi-2, &state->pen.ul);
++      setpenattr_col(state, VTERM_ATTR_UNDERLINE_COLOR, state->pen.ul);
++      break;
++
++    case 59: // Underline colour default: the text's own
++      state->pen.ul = state->default_fg;
++      setpenattr_col(state, VTERM_ATTR_UNDERLINE_COLOR, state->pen.ul);
++      break;
++
+     case 49: // Default background
+       state->pen.bg = state->default_bg;
+       setpenattr_col(state, VTERM_ATTR_BACKGROUND, state->pen.bg);
+@@ -536,6 +556,10 @@
+     args[argi++] = 4;
+   if(state->pen.underline == VTERM_UNDERLINE_CURLY)
+     args[argi++] = 4 | CSI_ARG_FLAG_MORE, args[argi++] = 3;
++  if(state->pen.underline == VTERM_UNDERLINE_DOTTED)
++    args[argi++] = 4 | CSI_ARG_FLAG_MORE, args[argi++] = 4;
++  if(state->pen.underline == VTERM_UNDERLINE_DASHED)
++    args[argi++] = 4 | CSI_ARG_FLAG_MORE, args[argi++] = 5;
+ 
+   if(state->pen.blink)
+     args[argi++] = 5;
+@@ -559,6 +583,21 @@
+ 
+   argi = vterm_state_getpen_color(&state->pen.bg, argi, args, false);
+ 
++  if(!VTERM_COLOR_IS_DEFAULT_FG(&state->pen.ul)) {
++    if(VTERM_COLOR_IS_INDEXED(&state->pen.ul)) {
++      args[argi++] = CSI_ARG_FLAG_MORE | 58;
++      args[argi++] = CSI_ARG_FLAG_MORE | 5;
++      args[argi++] = state->pen.ul.indexed.idx;
++    }
++    else if(VTERM_COLOR_IS_RGB(&state->pen.ul)) {
++      args[argi++] = CSI_ARG_FLAG_MORE | 58;
++      args[argi++] = CSI_ARG_FLAG_MORE | 2;
++      args[argi++] = CSI_ARG_FLAG_MORE | state->pen.ul.rgb.red;
++      args[argi++] = CSI_ARG_FLAG_MORE | state->pen.ul.rgb.green;
++      args[argi++] = state->pen.ul.rgb.blue;
++    }
++  }
++
+   if(state->pen.small) {
+     if(state->pen.baseline == VTERM_BASELINE_RAISE)
+       args[argi++] = 73;
+@@ -612,6 +651,10 @@
+     val->color = state->pen.bg;
+     return 1;
+ 
++  case VTERM_ATTR_UNDERLINE_COLOR:
++    val->color = state->pen.ul;
++    return 1;
++
+   case VTERM_ATTR_SMALL:
+     val->boolean = state->pen.small;
+     return 1;
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -15,10 +15,10 @@
+ typedef struct
+ {
+   /* After the bitfield */
+-  VTermColor   fg, bg;
++  VTermColor   fg, bg, ul;
+ 
+   unsigned int bold      : 1;
+-  unsigned int underline : 2;
++  unsigned int underline : 3;
+   unsigned int italic    : 1;
+   unsigned int blink     : 1;
+   unsigned int reverse   : 1;
+@@ -509,6 +509,9 @@
+   case VTERM_ATTR_BACKGROUND:
+     screen->pen.bg = val->color;
+     return 1;
++  case VTERM_ATTR_UNDERLINE_COLOR:
++    screen->pen.ul = val->color;
++    return 1;
+   case VTERM_ATTR_SMALL:
+     screen->pen.small = val->boolean;
+     return 1;
+@@ -656,6 +659,7 @@
+ 
+   dst->pen.fg = src->fg;
+   dst->pen.bg = src->bg;
++  dst->pen.ul = src->ul;
+ }
+ 
+ /* A line whose head is in the scrollback and whose tail is on the screen
+@@ -1041,6 +1045,7 @@
+ 
+         dst->pen.fg = src->fg;
+         dst->pen.bg = src->bg;
++        dst->pen.ul = src->ul;
+ 
+         if(src->width == 2 && pos.col < (new_cols-1))
+           (dst + 1)->chars[0] = (uint32_t) -1;
+@@ -1353,6 +1358,7 @@
+ 
+   cell->fg = intcell->pen.fg;
+   cell->bg = intcell->pen.bg;
++  cell->ul = intcell->pen.ul;
+ 
+   if(next && next->chars[0] == (uint32_t)-1)
+     cell->width = 2;
+@@ -1509,6 +1515,8 @@
+     return 1;
+   if((attrs & VTERM_ATTR_FOREGROUND_MASK) && !vterm_color_is_equal(&a->pen.fg, &b->pen.fg))
+     return 1;
++  if((attrs & VTERM_ATTR_UNDERLINE_COLOR_MASK) && !vterm_color_is_equal(&a->pen.ul, &b->pen.ul))
++    return 1;
+   if((attrs & VTERM_ATTR_BACKGROUND_MASK) && !vterm_color_is_equal(&a->pen.bg, &b->pen.bg))
+     return 1;
+   if((attrs & VTERM_ATTR_SMALL_MASK)    && (a->pen.small != b->pen.small))
+--- a/src/vterm.c
++++ b/src/vterm.c
+@@ -278,6 +278,8 @@
+     case VTERM_ATTR_BACKGROUND: return VTERM_VALUETYPE_COLOR;
+     case VTERM_ATTR_SMALL:      return VTERM_VALUETYPE_BOOL;
+     case VTERM_ATTR_BASELINE:   return VTERM_VALUETYPE_INT;
++    case VTERM_ATTR_DIM:        return VTERM_VALUETYPE_BOOL;
++    case VTERM_ATTR_UNDERLINE_COLOR: return VTERM_VALUETYPE_COLOR;
+ 
+     case VTERM_N_ATTRS: return 0;
+   }
+--- a/src/state.c
++++ b/src/state.c
+@@ -2171,8 +2171,9 @@
+ 
+   switch(tmp[0] | tmp[1]<<8 | tmp[2]<<16) {
+     case 'm': {
+-      // Query SGR
+-      long args[20];
++      // Query SGR. Room for every attribute at once, the three colours
++      // at five arguments each among them: 20 was one short already.
++      long args[32];
+       int argc = vterm_state_getpen(state, args, sizeof(args)/sizeof(args[0]));
+       size_t cur = 0;
+ 

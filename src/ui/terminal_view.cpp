@@ -2281,6 +2281,62 @@ void bssh_terminal_view::paint_over(QPainter &painter) {
  * smaller of the box's sides, so a wide emoji fills its two cells' height
  * and a narrow one (U+2764 alone, text by default) fits its one.
  */
+/*
+ * The underline styles (vterm-patch/0029), each at the font's own line
+ * width and along the cell's bottom edge, where the single line always
+ * was. Dots, dashes and the wave are laid out from the view's left edge
+ * rather than the cell's, so a run of cells reads as one line rather than
+ * a pattern restarting at every cell: the wave has one period a cell, and
+ * every cell starts where the last ended. Undercurl is what an editor
+ * marks a spelling or a compiler error with, in the error's colour (SGR
+ * 58); drawn as a plain line, it said "link" instead.
+ */
+void bssh_terminal_view::draw_underline(QPainter &painter, int style, const QRect &box,
+                                        const QColor &colour) const {
+	const int line = qMax(1, m_strike_width);
+	const int bottom = box.bottom() + 1;
+	const int left = box.left(), right = box.right() + 1;
+
+	switch (style) {
+	case bssh_cell_t::UNDERLINE_DOUBLE:
+		painter.fillRect(left, bottom - line, box.width(), line, colour);
+		painter.fillRect(left, bottom - 3 * line, box.width(), line, colour);
+		break;
+	case bssh_cell_t::UNDERLINE_CURLY: {
+		const double amplitude = qMax(1.0, 1.5 * line);
+		const double middle = bottom - amplitude - line / 2.0;
+		const double period = qMax(4, m_cell_width);
+		QPainterPath path;
+		for (int px = left; px <= right; ++px) {
+			const double py = middle + amplitude * std::sin(6.283185307179586 * px / period);
+			if (px == left) path.moveTo(px, py);
+			else path.lineTo(px, py);
+		}
+		painter.save();
+		painter.setRenderHint(QPainter::Antialiasing, true);
+		painter.setPen(QPen(colour, line, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin));
+		painter.setBrush(Qt::NoBrush);
+		painter.drawPath(path);
+		painter.restore();
+		break;
+	}
+	case bssh_cell_t::UNDERLINE_DOTTED:
+	case bssh_cell_t::UNDERLINE_DASHED: {
+		const bool dotted = style == bssh_cell_t::UNDERLINE_DOTTED;
+		const int on = dotted ? line : qMax(2, 3 * line);
+		const int period = on + (dotted ? line : qMax(2, 2 * line));
+		for (int px = left - left % period; px < right; px += period) {
+			const int from = qMax(px, left), to = qMin(px + on, right);
+			if (to > from) painter.fillRect(from, bottom - line, to - from, line, colour);
+		}
+		break;
+	}
+	default:
+		painter.fillRect(left, bottom - line, box.width(), line, colour);
+		break;
+	}
+}
+
 void bssh_terminal_view::draw_emoji(QPainter &painter, const QString &text, const QRect &box) {
 	QFont font(bssh_font_catalog::instance().emoji_family());
 	font.setPixelSize(qMax(1, int(qMin(box.height(), box.width()) * 0.85)));
@@ -2426,7 +2482,11 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			/* The far half of a double-width glyph: already drawn. */
 			if (cell.width == 0) continue;
 			regional_run = regional(cell.ch) ? regional_run + 1 : 0;
-			const bool flag_first = regional_run % 2 == 1 && cell.width == 1 && regional(cell_at(col + 1).ch)
+			/* SGR 8: the cell keeps its background and underline and
+			 * draws no glyph; selecting and copying it still gives the
+			 * text, as in xterm. */
+			const bool concealed = cell.style & bssh_cell_t::CONCEAL;
+			const bool flag_first = !concealed && regional_run % 2 == 1 && cell.width == 1 && regional(cell_at(col + 1).ch)
 			                        && !bssh_font_catalog::instance().emoji_family().isEmpty();
 
 			QColor fg = resolve(cell.fg, m_foreground);
@@ -2535,7 +2595,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 
 			if (bg != effective_background()) painter.fillRect(x, y, width, m_cell_height, bg);
 
-			const bool blank_cell = cell.ch == U'\0' || cell.ch == U' ';
+			const bool blank_cell = concealed || cell.ch == U'\0' || cell.ch == U' ';
 			const bool wide = cell.width > 1;
 
 			/*
@@ -2625,10 +2685,19 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			 * keeps the remote's own colours intact, which matters when
 			 * the link IS the output (ls --color, a compiler error).
 			 */
-			if (cell.link != 0 || (cell.attrs & bssh_cell_t::UNDERLINE)) {
-				painter.setPen(fg);
-				painter.drawLine(x, y + m_cell_height - 1, x + width - 1,
-				                  y + m_cell_height - 1);
+			bssh_cell_t::underline_t underline = cell.underline();
+			if (!underline && (cell.link != 0 || (cell.attrs & bssh_cell_t::UNDERLINE)))
+				underline = bssh_cell_t::UNDERLINE_SINGLE;
+			if (underline) {
+				/* SGR 58's colour where the remote gave one, else the
+				 * text's, after every swap and dim the text had. */
+				const bssh_color_t own = cell.underline_colour();
+				QColor colour = fg;
+				if (own.kind != bssh_color_t::DEFAULT) {
+					colour = resolve(own, m_foreground);
+					if (m_text_brightness != 100) colour = QColor(bssh_dim(colour.rgb(), m_text_brightness));
+				}
+				draw_underline(painter, underline, QRect(x, y, width, m_cell_height), colour);
 			}
 			/* SGR 9, through the middle at the font's own height and
 			 * weight, filled cell edge to cell edge so a struck run is

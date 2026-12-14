@@ -130,6 +130,7 @@ private slots:
 	void the_floor_lifts_glyphs_and_leaves_backgrounds_faithful();
 	void every_attribute_is_drawn_data();
 	void every_attribute_is_drawn();
+	void underline_styles_colours_and_conceal_are_drawn();
 	void faint_text_draws_fainter_than_plain_text();
 	void dimming_takes_the_text_and_the_blocks_but_never_the_background();
 	void a_reader_can_reach_the_scrollback_and_the_selection();

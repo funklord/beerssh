@@ -410,9 +410,14 @@ static void convert(const VTermScreenCell *source, bssh_screen_cell_t *out) {
 	if (cell.attrs.blink) attrs |= BSSH_SCREEN_BLINK;
 	if (cell.attrs.strike) attrs |= BSSH_SCREEN_STRIKE;
 	if (cell.attrs.dim) attrs |= BSSH_SCREEN_DIM;
+	if (cell.attrs.conceal) attrs |= BSSH_SCREEN_CONCEAL;
 	out->attrs = attrs;
 	out->fg = color_of(&cell.fg);
 	out->bg = color_of(&cell.bg);
+	if (cell.attrs.underline) {
+		out->underline = (uint8_t)cell.attrs.underline;
+		out->underline_colour = color_of(&cell.ul);
+	}
 }
 
 int bssh_screen_model_cell(const bssh_screen_model_t *model, int row, int column, bssh_screen_cell_t *out) {
@@ -517,7 +522,14 @@ static int on_popline4(int cols, VTermScreenCell *cells, bool *continuation, voi
 			vterm_color_rgb(&to->bg, from->bg.red, from->bg.green, from->bg.blue);
 		to->attrs.bold = !!(from->attrs & BSSH_SCREEN_BOLD);
 		to->attrs.italic = !!(from->attrs & BSSH_SCREEN_ITALIC);
-		to->attrs.underline = !!(from->attrs & BSSH_SCREEN_UNDERLINE);
+		to->attrs.underline = (from->attrs & BSSH_SCREEN_UNDERLINE) ? (from->underline ? from->underline : 1) : 0;
+		to->attrs.conceal = !!(from->attrs & BSSH_SCREEN_CONCEAL);
+		to->ul = default_fg;
+		if (from->underline_colour.kind == BSSH_SCREEN_COLOR_INDEXED)
+			vterm_color_indexed(&to->ul, from->underline_colour.index);
+		else if (from->underline_colour.kind == BSSH_SCREEN_COLOR_RGB)
+			vterm_color_rgb(&to->ul, from->underline_colour.red, from->underline_colour.green,
+			                from->underline_colour.blue);
 		to->attrs.reverse = !!(from->attrs & BSSH_SCREEN_REVERSE);
 		to->attrs.blink = !!(from->attrs & BSSH_SCREEN_BLINK);
 		to->attrs.strike = !!(from->attrs & BSSH_SCREEN_STRIKE);
@@ -614,20 +626,23 @@ static void put_utf8(sink_t *sink, uint32_t code) {
 	put(sink, bytes, length);
 }
 
-static void put_color(sink_t *sink, const bssh_screen_color_t *color, int foreground) {
+/* which: 1 the foreground (38), 0 the background (48), or 58 the underline. */
+static void put_color(sink_t *sink, const bssh_screen_color_t *color, int which) {
 	char text[32];
+	const int code = which == 58 ? 58 : which ? 38 : 48;
 	if (color->kind == BSSH_SCREEN_COLOR_INDEXED)
-		snprintf(text, sizeof text, ";%d;5;%u", foreground ? 38 : 48, color->index);
+		snprintf(text, sizeof text, ";%d;5;%u", code, color->index);
 	else if (color->kind == BSSH_SCREEN_COLOR_RGB)
-		snprintf(text, sizeof text, ";%d;2;%u;%u;%u", foreground ? 38 : 48, color->red, color->green,
-		         color->blue);
+		snprintf(text, sizeof text, ";%d;2;%u;%u;%u", code, color->red, color->green, color->blue);
 	else
 		return; /* the 0 that opens every SGR here has already said default */
 	put_text(sink, text);
 }
 
 static int same_style(const bssh_screen_cell_t *a, const bssh_screen_cell_t *b) {
-	return a->attrs == b->attrs && !memcmp(&a->fg, &b->fg, sizeof a->fg) && !memcmp(&a->bg, &b->bg, sizeof a->bg);
+	return a->attrs == b->attrs && !memcmp(&a->fg, &b->fg, sizeof a->fg) && !memcmp(&a->bg, &b->bg, sizeof a->bg)
+	       && a->underline == b->underline
+	       && !memcmp(&a->underline_colour, &b->underline_colour, sizeof a->underline_colour);
 }
 
 /* From a reset, so nothing set for an earlier cell can leak into this one. */
@@ -636,12 +651,20 @@ static void put_style(sink_t *sink, const bssh_screen_cell_t *cell) {
 	if (cell->attrs & BSSH_SCREEN_BOLD) put_text(sink, ";1");
 	if (cell->attrs & BSSH_SCREEN_DIM) put_text(sink, ";2");
 	if (cell->attrs & BSSH_SCREEN_ITALIC) put_text(sink, ";3");
-	if (cell->attrs & BSSH_SCREEN_UNDERLINE) put_text(sink, ";4");
+	if (cell->attrs & BSSH_SCREEN_UNDERLINE) {
+		/* The style as 4:n, which a terminal without it reads as 4. */
+		char text[8];
+		if (cell->underline > 1 && cell->underline <= 5) snprintf(text, sizeof text, ";4:%u", cell->underline);
+		else snprintf(text, sizeof text, ";4");
+		put_text(sink, text);
+	}
 	if (cell->attrs & BSSH_SCREEN_BLINK) put_text(sink, ";5");
 	if (cell->attrs & BSSH_SCREEN_REVERSE) put_text(sink, ";7");
+	if (cell->attrs & BSSH_SCREEN_CONCEAL) put_text(sink, ";8");
 	if (cell->attrs & BSSH_SCREEN_STRIKE) put_text(sink, ";9");
 	put_color(sink, &cell->fg, 1);
 	put_color(sink, &cell->bg, 0);
+	if (cell->attrs & BSSH_SCREEN_UNDERLINE) put_color(sink, &cell->underline_colour, 58);
 	put_text(sink, "m");
 }
 
@@ -672,9 +695,14 @@ static void put_pen(sink_t *sink, const struct VTermPen *pen) {
 	if (pen->underline) cell.attrs |= BSSH_SCREEN_UNDERLINE;
 	if (pen->blink) cell.attrs |= BSSH_SCREEN_BLINK;
 	if (pen->reverse) cell.attrs |= BSSH_SCREEN_REVERSE;
+	if (pen->conceal) cell.attrs |= BSSH_SCREEN_CONCEAL;
 	if (pen->strike) cell.attrs |= BSSH_SCREEN_STRIKE;
 	cell.fg = color_of(&pen->fg);
 	cell.bg = color_of(&pen->bg);
+	if (pen->underline) {
+		cell.underline = (uint8_t)pen->underline;
+		cell.underline_colour = color_of(&pen->ul);
+	}
 	put_style(sink, &cell);
 }
 

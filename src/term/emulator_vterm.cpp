@@ -1772,7 +1772,10 @@ int pop_line(bssh_emulator_private *self, int cols, VTermScreenCell *cells, bool
 		cells[col].bg = colour(source.bg, default_bg);
 		cells[col].attrs.bold = (source.attrs & bssh_cell_t::BOLD) ? 1 : 0;
 		cells[col].attrs.italic = (source.attrs & bssh_cell_t::ITALIC) ? 1 : 0;
-		cells[col].attrs.underline = (source.attrs & bssh_cell_t::UNDERLINE) ? 1 : 0;
+		cells[col].attrs.underline = (source.attrs & bssh_cell_t::UNDERLINE)
+		                             ? (source.underline() ? source.underline() : 1) : 0;
+		cells[col].attrs.conceal = (source.style & bssh_cell_t::CONCEAL) ? 1 : 0;
+		cells[col].ul = colour(source.underline_colour(), default_fg);
 		cells[col].attrs.reverse = (source.attrs & bssh_cell_t::INVERSE) ? 1 : 0;
 		cells[col].attrs.blink = (source.attrs & bssh_cell_t::BLINK) ? 1 : 0;
 		cells[col].attrs.strike = (source.attrs & bssh_cell_t::STRIKE) ? 1 : 0;
@@ -1880,6 +1883,13 @@ bssh_cell_t bssh_emulator_private::convert_cell(const VTermScreenCell &source) c
 	if (!source.chars[0]) cell.attrs |= bssh_cell_t::UNWRITTEN;
 	cell.fg = to_bssh_color(source.fg, true);
 	cell.bg = to_bssh_color(source.bg, false);
+	/* The underline's colour only where there is an underline: libvterm
+	 * leaves an erased cell's zeroed, which reads as black. */
+	if (source.attrs.underline) {
+		cell.style = quint8(qMin<unsigned>(source.attrs.underline, bssh_cell_t::UNDERLINE_DASHED));
+		cell.set_underline_colour(to_bssh_color(source.ul, true));
+	}
+	if (source.attrs.conceal) cell.style |= bssh_cell_t::CONCEAL;
 	return cell;
 }
 
@@ -3276,14 +3286,14 @@ void write_cell(QDataStream &out, const bssh_cell_t &cell) {
 	bssh_grapheme_write(out, cell.ch);
 	write_colour(out, cell.fg);
 	write_colour(out, cell.bg);
-	out << cell.attrs << cell.width << cell.link;
+	out << cell.attrs << cell.width << cell.link << cell.style << cell.underline_packed;
 }
 
 void read_cell(QDataStream &in, bssh_cell_t &cell) {
 	cell.ch = bssh_grapheme_read(in);
 	read_colour(in, cell.fg);
 	read_colour(in, cell.bg);
-	in >> cell.attrs >> cell.width >> cell.link;
+	in >> cell.attrs >> cell.width >> cell.link >> cell.style >> cell.underline_packed;
 }
 
 /* A line of cells, length first. Bounded on the way in: a count is read

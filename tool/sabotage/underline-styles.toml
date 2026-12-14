@@ -1,0 +1,80 @@
+# Underline styles, the underline's colour and conceal (project.md sec 7,
+# vterm-patch/0029): parsed by libvterm, kept by the cell through a reflow
+# and a move, drawn, and carried by the kept shell's repaint.
+
+[[sabotage]]
+name = "SGR 58 is ignored, as upstream"
+file = "vterm/src/pen.c"
+find = "      argi += 1 + lookup_colour(state, CSI_ARG(args[argi+1]), args+argi+2, argcount-argi-2, &state->pen.ul);\n"
+replace = "      argi += 1 + lookup_colour(state, CSI_ARG(args[argi+1]), args+argi+2, argcount-argi-2, &state->pen.bg);\n"
+expect = "underline_styles_and_colours_reach_the_cell_and_stay"
+
+[[sabotage]]
+name = "a dotted underline is read as single"
+file = "vterm/src/pen.c"
+find = "            state->pen.underline = VTERM_UNDERLINE_DOTTED;\n"
+replace = "            state->pen.underline = VTERM_UNDERLINE_SINGLE;\n"
+expect = "underline_styles_and_colours_reach_the_cell_and_stay"
+
+[[sabotage]]
+name = "the screen does not keep the underline's colour"
+file = "vterm/src/screen.c"
+find = "  cell->ul = intcell->pen.ul;\n"
+replace = ""
+expect = "underline_styles_and_colours_reach_the_cell_and_stay"
+
+[[sabotage]]
+name = "the cell drops the underline's colour"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tcell.set_underline_colour(to_bssh_color(source.ul, true));\n"
+replace = ""
+expect = "underline_styles_and_colours_reach_the_cell_and_stay"
+
+[[sabotage]]
+name = "a reflow hands the style back as a single underline"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t                             ? (source.underline() ? source.underline() : 1) : 0;\n"
+replace = "\t\t                             ? 1 : 0;\n"
+expect = "underline_styles_and_colours_reach_the_cell_and_stay"
+
+[[sabotage]]
+name = "every style is drawn as a single line"
+file = "src/ui/terminal_view.cpp"
+find = "\tcase bssh_cell_t::UNDERLINE_DOTTED:\n\tcase bssh_cell_t::UNDERLINE_DASHED: {\n"
+replace = "\tcase 98:\n\tcase 99: {\n"
+expect = "underline_styles_colours_and_conceal_are_drawn"
+
+[[sabotage]]
+name = "the underline is drawn in the text's colour regardless"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\t\tif (own.kind != bssh_color_t::DEFAULT) {\n"
+replace = "\t\t\t\tif (false) {\n"
+expect = "underline_styles_colours_and_conceal_are_drawn"
+
+[[sabotage]]
+name = "concealed text is drawn"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tconst bool blank_cell = concealed || cell.ch == U'\\0' || cell.ch == U' ';\n"
+replace = "\t\t\tconst bool blank_cell = cell.ch == U'\\0' || cell.ch == U' ';\n"
+expect = "underline_styles_colours_and_conceal_are_drawn"
+
+[[sabotage]]
+name = "the repaint says every underline is single"
+file = "src/session/screen_model.c"
+find = "\t\tif (cell->underline > 1 && cell->underline <= 5) snprintf(text, sizeof text, \";4:%u\", cell->underline);\n"
+replace = "\t\tif (0) {}\n"
+expect = "a_repaint_draws_the_servers_screen_on_a_fresh_client"
+
+[[sabotage]]
+name = "the repaint leaves out the underline's colour"
+file = "src/session/screen_model.c"
+find = "\tif (cell->attrs & BSSH_SCREEN_UNDERLINE) put_color(sink, &cell->underline_colour, 58);\n"
+replace = ""
+expect = "a_repaint_draws_the_servers_screen_on_a_fresh_client"
+
+[[sabotage]]
+name = "the repaint shows concealed text"
+file = "src/session/screen_model.c"
+find = "\tif (cell->attrs & BSSH_SCREEN_CONCEAL) put_text(sink, \";8\");\n"
+replace = ""
+expect = "a_repaint_draws_the_servers_screen_on_a_fresh_client"

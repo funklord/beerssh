@@ -768,6 +768,14 @@ QString screen_difference(const bssh_emulator &client, const bssh_screen_model_t
 			if (theirs.attrs & BSSH_SCREEN_DIM) attrs |= bssh_cell_t::DIM;
 			if (!theirs.chars[0]) attrs |= bssh_cell_t::UNWRITTEN;
 			const quint8 drawn = mine.attrs;
+			/* The underline's style and colour, and conceal (vterm-patch/0029). */
+			const bool concealed = theirs.attrs & BSSH_SCREEN_CONCEAL;
+			if (theirs.underline != mine.underline() || !(color(theirs.underline_colour) == mine.underline_colour())
+			    || concealed != bool(mine.style & bssh_cell_t::CONCEAL)) {
+				return QStringLiteral("cell %1,%2: underline %3 conceal %4 against %5 %6")
+				        .arg(row).arg(col).arg(theirs.underline).arg(concealed)
+				        .arg(int(mine.underline())).arg(bool(mine.style & bssh_cell_t::CONCEAL));
+			}
 			if (ch != mine.ch || theirs.width != mine.width || attrs != drawn || !(color(theirs.fg) == mine.fg)
 			    || !(color(theirs.bg) == mine.bg)) {
 				return QStringLiteral("cell %1,%2: U+%3 w%4 a%5 against U+%6 w%7 a%8")
@@ -971,6 +979,8 @@ void emulator_test::a_repaint_draws_the_servers_screen_on_a_fresh_client() {
 	const QList<QByteArray> parts = {
 		QByteArrayLiteral("plain text, then \x1b[1;31mbold red\x1b[0m and \x1b[3;4;9mitalic under strike\x1b[0m\r\n"),
 		QByteArrayLiteral("\x1b[38;5;208m256 orange\x1b[48;2;10;20;30m on truecolor\x1b[0m \x1b[2;5;7mdim blink rev\x1b[0m\r\n"),
+		QByteArrayLiteral("\x1b[4:3;58:2::200:0:0mcurly red\x1b[4:4;58;5;3m dotted\x1b[4:5;59m dashed\x1b[21m dbl"
+		                  "\x1b[24;8m hidden\x1b[0m\r\n"),
 		QByteArray("wide \xe4\xb8\xad\xe6\x96\x87 and combining e\xcc\x81 and \xf0\x9f\x98\x80\r\n"),
 		QByteArrayLiteral("\x1b[5;10Hplaced\x1b[2;1H\x1b[K\x1b[3;3r\x1b[3;1Hscroll\nregion\n\x1b[r"),
 		QByteArrayLiteral("\x1b[44m\x1b[8;1H\x1b[Kblue line to the edge\x1b[0m\x1b[9;40Hz"),
@@ -1301,6 +1311,69 @@ void emulator_test::every_spelling_of_a_direct_colour_is_the_same_colour() {
 	}
 	QVERIFY(emulator.screen().cell(0, 1).attrs & bssh_cell_t::BOLD);
 	QVERIFY(emulator.screen().cell(0, 3).attrs & bssh_cell_t::BOLD);
+}
+
+/*
+ * SGR 4:2 to 4:5, 21, 58 and 59, and 8 (vterm-patch/0029): each reaches
+ * the cell, and stays through what moves cells about -- a narrower screen
+ * and back, which hands rows to libvterm's reflow and back, and a move to
+ * another process. DECRQSS answers with the style and the colour, so a
+ * program asking what the pen is gets it all. Erased cells after an
+ * underline keep no colour: libvterm zeroes it, which reads as black.
+ * The pen is reset and the line left before resizing, since a reflow
+ * clears the cursor's line (vterm-patch/0021) with the pen as it is.
+ */
+void emulator_test::underline_styles_and_colours_reach_the_cell_and_stay() {
+	bssh_emulator emulator(30, 3);
+	emulator.feed(QByteArrayLiteral("\x1b[4:3;58:2::200:0:0mA\x1b[4:4;58;5;3mB\x1b[4:5;59mC\x1b[21mD"
+	                                "\x1b[4mE\x1b[24;8mF\x1b[0mG\x1b[4;58;5;9m\x1b[K\x1b[0m\r\n"));
+
+	const auto check = [](const bssh_emulator &e, const char *when) {
+		const bssh_screen &screen = e.screen();
+		struct want_t {
+			bssh_cell_t::underline_t underline;
+			bssh_color_t::kind_t kind;
+			quint32 value;
+			bool conceal;
+		};
+		const want_t want[] = {
+			{ bssh_cell_t::UNDERLINE_CURLY, bssh_color_t::RGB, 0xc80000, false },
+			{ bssh_cell_t::UNDERLINE_DOTTED, bssh_color_t::INDEXED, 3, false },
+			{ bssh_cell_t::UNDERLINE_DASHED, bssh_color_t::DEFAULT, 0, false },
+			{ bssh_cell_t::UNDERLINE_DOUBLE, bssh_color_t::DEFAULT, 0, false },
+			{ bssh_cell_t::UNDERLINE_SINGLE, bssh_color_t::DEFAULT, 0, false },
+			{ bssh_cell_t::UNDERLINE_NONE, bssh_color_t::DEFAULT, 0, true },
+			{ bssh_cell_t::UNDERLINE_NONE, bssh_color_t::DEFAULT, 0, false },
+		};
+		for (int col = 0; col < 7; ++col) {
+			const bssh_cell_t &cell = screen.cell(0, col);
+			const QByteArray where = QByteArray(when) + " col " + QByteArray::number(col);
+			QVERIFY2(cell.underline() == want[col].underline, where.constData());
+			QVERIFY2(bool(cell.attrs & bssh_cell_t::UNDERLINE) == bool(want[col].underline), where.constData());
+			const bssh_color_t colour = cell.underline_colour();
+			QVERIFY2(colour.kind == want[col].kind, where.constData());
+			if (colour.kind == bssh_color_t::RGB) QVERIFY2((colour.rgb & 0xffffff) == want[col].value, where.constData());
+			if (colour.kind == bssh_color_t::INDEXED) QVERIFY2(colour.index == want[col].value, where.constData());
+			QVERIFY2(bool(cell.style & bssh_cell_t::CONCEAL) == want[col].conceal, where.constData());
+		}
+		QVERIFY2(screen.cell(0, 20).underline_packed == 0, when);
+	};
+	check(emulator, "as fed");
+
+	/* Two columns, so the line's head goes to the history and comes back
+	 * from it: the path that hands cells back to libvterm. */
+	emulator.resize(2, 3);
+	emulator.resize(30, 3);
+	check(emulator, "after a reflow");
+
+	bssh_emulator copy(30, 3);
+	QVERIFY(copy.import_state(emulator.export_state()));
+	check(copy, "in another process");
+
+	emulator.take_output();
+	emulator.feed(QByteArrayLiteral("\x1b[0;4:3;58:2::1:2:3;8m\x1bP$qm\x1b\\"));
+	const QByteArray reply = emulator.take_output();
+	QVERIFY2(reply.contains("4:3") && reply.contains("58:2:1:2:3") && reply.contains(";8"), reply.constData());
 }
 
 void emulator_test::sgr_sets_colour_and_attributes() {

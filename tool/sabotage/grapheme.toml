@@ -37,7 +37,7 @@ expect = "a_selector_chooses_picture_or_text"
 [[sabotage]]
 name = "regional letters not paired"
 file = "src/ui/terminal_view.cpp"
-find = "\t\t\tconst bool flag_first = regional_run % 2 == 1 && cell.width == 1"
+find = "\t\t\tconst bool flag_first = !concealed && regional_run % 2 == 1 && cell.width == 1"
 replace = "\t\t\tconst bool flag_first = false && cell.width == 1"
 expect = "two_regional_letters_are_a_flag"
 

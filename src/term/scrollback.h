@@ -15,7 +15,7 @@
  * is whether the app survives the day.
  *
  * Lines are stored as cells rather than as text, so scrolled-back output
- * keeps its colours and attributes. The cost is real -- a cell is ~20
+ * keeps its colours and attributes. The cost is real -- a cell is 32
  * bytes against ~1 for a character -- which is exactly why the cap
  * matters and why sec 10.2 makes the size a preset-owned setting.
  *

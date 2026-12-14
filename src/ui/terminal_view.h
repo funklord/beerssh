@@ -1037,6 +1037,8 @@ protected:
 	void leaveEvent(QEvent *event) override;
 	void paintEvent(QPaintEvent *event) override;
 	void draw_emoji(QPainter &painter, const QString &text, const QRect &box);
+	/* SGR 4's styles across one cell's box, in its own colour. */
+	void draw_underline(QPainter &painter, int style, const QRect &box, const QColor &colour) const;
 	void resizeEvent(QResizeEvent *event) override;
 	void showEvent(QShowEvent *event) override;
 	void contextMenuEvent(QContextMenuEvent *event) override;

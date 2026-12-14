@@ -7141,6 +7141,42 @@ started from (`KONSOLE_VERSION`, `KITTY_WINDOW_ID` and the like).
 `a_shell_there_has_the_locale_and_the_colours` in `make check-ssh`, plain
 and kept; `tool/sabotage/shell-environment.toml`.
 
+### 7.0c Underline styles, the underline's colour, and conceal -- **[BUILT 2026-12-14]**
+
+Found by `doc/terminal-standards.md`'s first measurement. Neovim and
+Helix mark a diagnostic with a curly underline in the diagnostic's colour
+(`4:3` and SGR 58). Diff and spelling tools use dotted and dashed ones
+(`4:4`, `4:5`). BeerSSH drew every one of them as the same plain line in
+the text's colour, and drew concealed text (SGR 8) as text.
+
+- **libvterm** (`vterm-patch/0029`): the underline's colour is kept in
+  the pen and the cell. A default foreground means the text's own colour,
+  which is what SGR 59 and a reset set. The style field is three bits.
+  DECRQSS reports both, and its argument buffer grew from 20 to 32: with
+  every attribute set at once, 20 was already one short.
+- **The cell** has no bit left in `attrs`. It gains a `style` byte (the
+  underline's style and CONCEAL) and the colour packed into four bytes,
+  where a `bssh_color_t` takes eight. A cell went from 24 to 32 bytes,
+  which is +33% for the scrollback. The `bssh_color_t` would have made it
+  36. `UNDERLINE` stays set in `attrs` whenever a style is, so code that
+  only asks "underlined?" is unchanged.
+- **Drawn** at the font's line width along the cell's foot. Dots, dashes
+  and the wave are laid out from the view's edge rather than each cell's,
+  so a run reads as one line. Concealed cells keep their background and
+  underline, and copying them still gives the text, as xterm does.
+- **A kept shell's repaint carries all of it** (`4:n`, `58`, `8`), since
+  it is escape sequences. **Its history wire does not.** `wire.c`'s
+  attribute byte keeps 0x80, and an app reading it refuses a set bit. The
+  two ends are separate processes, which can come from different builds.
+  So history lines fetched from a helper show
+  these underlines as single lines, and concealed text as text. Carrying
+  them needs an extension under that bit that both ends agree on. That is
+  a wire-format change, not something to make in passing.
+- **Upstream behaviour left alone:** libvterm fills cleared cells with
+  the whole current pen (`clearcell`), so a reflow that clears the
+  cursor's line (0021) with an underline active underlines the blanks.
+  The underline bit has always done the same.
+
 ### 7.1 Modern terminal extensions — **[DECIDED to support, tiered]**
 
 VT100/xterm is the floor, not the target. Terminals have moved a long way
