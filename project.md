@@ -22495,7 +22495,12 @@ app opens a PackageInstaller session (`SshdInstall`), which needs
 and DUMP are, and with them the holder's question for a Play listing.
 Android asks the person holding the phone the first time for each app;
 since beersshd may not open a screen from the background, a notification
-carries the question, and the login waits ten minutes at most for it. Once
+carries the question, and the login waits ten minutes at most for it --
+by the clock that counts sleep, since 2026-12-14: on the Fold, asked at
+night with nobody to tap, a delay posted once on uptime (which stops while
+the phone sleeps; it had slept nearly half its 6 days up) left the login
+waiting past twelve minutes with no answer. It is now looked at every half
+minute the process runs, against `SystemClock.elapsedRealtime`. Once
 beersshd has installed an app, updates of it from Android 12 go through
 without asking (`USER_ACTION_NOT_REQUIRED`, which also needs
 `UPDATE_PACKAGES_WITHOUT_USER_ACTION` declared -- without it Android asked

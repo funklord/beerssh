@@ -13,6 +13,7 @@ import android.content.pm.PackageInstaller;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -45,6 +46,7 @@ public class SshdInstall {
 	private static final String CHANNEL_ID = "beersshd_install";
 	private static final int NOTIFICATION_BASE = 7300;
 	private static final long CONFIRM_MS = 10 * 60 * 1000;
+	private static final long CHECK_MS = 30 * 1000;
 
 	private static native void nativeInstalled(long token, boolean installed, String message);
 
@@ -128,12 +130,7 @@ public class SshdInstall {
 		if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
 			Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
 			ask(context, confirm, token, name);
-			new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
-				@Override
-				public void run() {
-					nativeInstalled(token, false, "not confirmed on the phone within ten minutes");
-				}
-			}, CONFIRM_MS);
+			give_up_after(token, SystemClock.elapsedRealtime() + CONFIRM_MS);
 			return;
 		}
 
@@ -143,6 +140,27 @@ public class SshdInstall {
 			nativeInstalled(token, true, "installed " + (name != null ? name : "the package"));
 		else
 			nativeInstalled(token, false, message != null ? message : "the installer said " + status);
+	}
+
+	/*
+	 * Ten minutes by the clock that counts sleep. A delay posted once runs
+	 * on uptime, which stops while the phone sleeps -- the Fold was up 6d3h
+	 * and awake 3d17h of it (2026-12-14) -- so a login asked at night waited
+	 * past twelve minutes and was still waiting. Looked at every half
+	 * minute the process runs instead, so the answer goes within half a
+	 * minute of the phone next being awake past the limit.
+	 */
+	private static void give_up_after(final long token, final long deadline) {
+		final Handler handler = new Handler(Looper.getMainLooper());
+		handler.postDelayed(new Runnable() {
+			@Override
+			public void run() {
+				if (SystemClock.elapsedRealtime() >= deadline)
+					nativeInstalled(token, false, "not confirmed on the phone within ten minutes");
+				else
+					handler.postDelayed(this, CHECK_MS);
+			}
+		}, CHECK_MS);
 	}
 
 	/* The installer's own question, behind a notification to tap. */
