@@ -1,3 +1,13 @@
+beerssh (1.02-008) unstable; urgency=medium
+
+  * A terminal dragged to another window lands where the highlight
+    showed, instead of in a window of its own.
+  * beersshd: with its device tools on, a computer's adb can reach the
+    phone through a login (ssh -L 5555:adb:5555, then adb connect
+    localhost:5555) while wireless debugging is on.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 02:05:18 +0100
+
 beerssh (1.02-007) unstable; urgency=medium
 
   * Tiling, maximising, workspaces and a new version taking over hold
