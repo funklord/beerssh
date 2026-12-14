@@ -1,0 +1,201 @@
+# Terminal standards: what BeerSSH and qtty support
+
+**One document, kept identical in two trees**: `doc/terminal-standards.md` in
+beerssh and in qtty (the holder, 2026-12-14). BeerSSH is a terminal; qtty
+renders Qt Widgets applications on one. So each row is a standard or a
+de-facto extension, and the two columns answer different questions about it:
+
+- **BeerSSH**, as the terminal: does it do what the sequence asks, answer the
+  query, or send that form of key or mouse report?
+  `yes` / `partial` (what is missing is said) / `no`.
+- **qtty**, as the application: `uses` (sends it), `detects` (asks the
+  terminal first, uses it only if supported), `parses` (understands it as
+  input or a reply, never sends it), `partial`, `no`, or `n/a` (meaningless
+  for an application).
+
+**Keeping it one document.** Each tree edits its own column, and the rows
+are shared. A change made in one tree goes into the other in the same piece
+of work: commit it, then send the whole file to the other tree's inbox,
+`.git/cc-inbox/`. The other tree replaces its copy with it and changes
+nothing else. A new row is added to both columns at once, and a column the
+other tree has not measured yet says `unknown`.
+
+**How it was measured**, 2026-12-14: from the code, not from either
+project.md. For BeerSSH that was libvterm with every `vterm-patch/` applied,
+plus `src/`. For qtty it was `src/backend/ansi/` and `src/graphics/`. Check
+a cell against the code before relying on it. A cell that has gone stale
+is put right in the tree that owns the column.
+
+**Where the two meet.** When qtty runs inside BeerSSH, what it gets is
+what both columns allow. Today the only mismatch is the title stack:
+qtty pushes the title on entry and pops it on exit, and BeerSSH ignores
+both, so the title qtty set stays after it exits. A copy from qtty (OSC 52) reaches
+the clipboard only on a host where the person allowed it, which is BeerSSH's
+default on purpose. The rest of what qtty uses, BeerSSH supports, and what
+qtty asks about first it does without when the answer is no.
+
+### Basics
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| C0 controls: BEL BS HT LF VT FF CR SO SI | ECMA-48 / VT100 | **yes** -- BEL raises bell; SO/SI shift G1/G0 | **partial** -- emits CR LF between rows and BEL for the bell only |
+| Cursor movement: CUU CUD CUF CUB CUP HVP CHA VPA VPR HPA HPR CNL CPL | ECMA-48 | **yes** -- all listed handled by libvterm | **partial** -- CUP only (CSI row;col H); no relative moves |
+| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **no** -- repaints every cell; no ED/EL/ICH/DCH/IL/DL |
+| Scroll: SU SD, IND NEL RI | ECMA-48 / VT100 | **yes** -- ESC D/E/M hoisted to C1 IND/NEL/RI | **no** -- no SU/SD/IND/RI; scrolling is a repaint |
+| REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019) | **no** -- not emitted; identical cells written out |
+| DECSTBM top and bottom margins | VT100 | **yes** -- invalid region ignored as xterm (patch 0022) | **no** -- no scroll regions set |
+| DECSLRM left and right margins, DECLRMM (mode 69) | VT420 | **yes** -- DECBI/DECFI/SL/SR absent; wraps to col 0 in DECLRMM | **no** -- not emitted |
+| Tab stops: HTS TBC CHT CBT | ECMA-48 / VT100 | **yes** | **no** -- no HTS/TBC/CHT; CSI Z parsed only as Shift+Tab key |
+| DECSC DECRC, and CSI s / CSI u (SCOSC/SCORC) | VT100 / SCO | **yes** -- CSI s saves only when DECLRMM off (patch 0022) | **no** -- not emitted; cursor placed absolutely |
+| RIS full reset, DECSTR soft reset | VT100 / VT220 | **yes** -- reset also clears kitty/modifyOtherKeys/links (patch 0005) | **no** -- no RIS/DECSTR; restores modes explicitly on exit |
+| DECALN screen alignment test | VT100 | **yes** -- resets margins, homes cursor | **n/a** -- terminal test pattern, meaningless for an app |
+
+### Charsets
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| UTF-8 input and output | ISO 10646 | **yes** -- split sequences held back between reads | **uses** -- writes glyphs as UTF-8, decodes UTF-8 key input |
+| DEC special graphics (line drawing), G0-G3 designation, SO/SI | VT100 | **yes** -- G0-G3 via ESC ( ) * + | **no** -- no G0-G3 designation; Unicode box drawing instead |
+| SS2 / SS3 single shifts, LS2 LS3 | VT220 | **yes** -- ESC N/O hoisted to C1; LS2/LS3 and LS1R-LS3R too | **no** -- ESC O parsed only as SS3 key input, never shifted |
+| National replacement character sets | VT220 | **partial** -- only UK (ESC ( A); no other national sets | **no** -- not used |
+
+### SGR
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| Bold, faint, italic, underline, blink, inverse, conceal, strike | ECMA-48 | **partial** -- blink and conceal parsed but not rendered | **partial** -- 1 2 3 4 5 7 9; no conceal (8) |
+| Double underline (SGR 21 / 4:2) | ECMA-48 / kitty | **no** -- SGR 21/4:2 parsed, drawn as single underline | **no** -- not emitted |
+| Curly, dotted, dashed underline (SGR 4:3 4:4 4:5) | kitty / vte | **no** -- 4:3 parsed, 4:4/4:5 not; all drawn single | **no** -- plain SGR 4 only |
+| Underline colour (SGR 58 / 59) | kitty / vte | **no** -- SGR 58/59 unhandled | **no** -- no SGR 58/59 |
+| Overline (SGR 53 / 55) | ECMA-48 | **no** -- SGR 53/55 unhandled | **no** -- no SGR 53 |
+| 16 colours, bright 90-97 / 100-107 | aixterm | **yes** | **uses** -- 30-37/40-47 and aixterm 90-97/100-107; no bold-as-bright |
+| 256 colours (38;5 / 48;5) | xterm | **yes** | **uses** -- 38;5 / 48;5 when depth is 256 |
+| 24-bit colour, semicolon and colon forms (38;2 / 38:2::) | ITU T.416 / xterm | **partial** -- 38;2 and 38:2:r:g:b ok; ITU 38:2::r:g:b misread | **detects** -- XTGETTCAP RGB/Tc, then env; semicolon form only |
+| COLORTERM=truecolor advertised | convention | **yes** -- truecolor sent as SSH env; sshd AcceptEnv must allow | **uses** -- reads COLORTERM truecolor/24bit as an upward hint |
+
+### Modes
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| DECCKM cursor keys mode (?1) | VT100 | **yes** | **parses** -- SS3 arrows decoded; ?1 never set |
+| DECKPAM / DECKPNM application keypad | VT100 | **yes** | **parses** -- SS3 keypad keys decoded; DECKPAM never sent |
+| DECAWM autowrap (?7) | VT100 | **yes** | **no** -- never set or reset |
+| DECOM origin mode (?6) | VT100 | **yes** | **no** -- not used |
+| IRM insert mode (4) | ECMA-48 | **yes** | **no** -- not used; CSI 8 l/h is BDSM, not IRM |
+| LNM new line mode (20) | ECMA-48 | **yes** | **no** -- not used |
+| DECTCEM cursor visible (?25) | VT220 | **yes** | **uses** -- ?25 hide/show around frames and on exit |
+| Cursor blink (?12) | xterm | **yes** | **no** -- no ?12; DECSCUSR steady shapes only |
+| DECSCNM reverse video screen (?5) | VT100 | **yes** -- view swaps colours on signal | **no** -- not used |
+| DECCOLM 80/132 columns (?3) | VT100 | **no** -- ?3 not recognised | **no** -- not used |
+| Alternate screen ?47 ?1047 ?1048 ?1049 | xterm | **yes** -- 47/1047/1048/1049; DECRQM 1049 answered from src | **uses** -- ?1049 only, on entry and exit |
+| Bracketed paste (?2004) | xterm | **yes** -- switchable feature, on by default | **uses** -- DECRQM asked but ?2004h sent regardless; 200~/201~ parsed |
+| Focus in/out reports (?1004) | xterm | **yes** -- switchable feature, on by default | **uses** -- ?1004 set unconditionally; CSI I/O parsed |
+| Synchronized output (?2026) | contour / iTerm2 spec | **yes** -- implemented in src, DECRQM answered (patch 0004) | **detects** -- ?2026 brackets frames only if DECRQM says usable |
+| Grapheme cluster mode (?2027) | contour spec | **yes** -- vterm-patch/0027; switchable | **no** -- ?2027 never queried or set |
+| In-band resize notifications (?2048) | contour spec | **no** -- ?2048 not recognised | **no** -- ?2048 not used; SIGWINCH plus CSI 8;r;c t parsed |
+
+### Mouse
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| X10 mouse (?9) | xterm | **no** -- ?9 not recognised | **no** -- legacy CSI M reports not decoded |
+| Normal tracking (?1000) | xterm | **yes** -- gated by sgr-mouse feature | **no** -- uses 1002 instead |
+| Button-event tracking (?1002) | xterm | **yes** -- drag motion forwarded by view | **uses** -- set unconditionally on entry |
+| Any-event tracking (?1003) | xterm | **yes** | **no** -- bare motion deliberately not requested |
+| UTF-8 coordinates (?1005) | xterm | **yes** | **no** -- not used |
+| SGR encoding (?1006) | xterm | **yes** | **uses** -- SGR decoding; DECRQM asked, but ?1006h sent regardless |
+| urxvt encoding (?1015) | urxvt | **yes** -- urxvt +32 fixed (vterm-patch/0025) | **no** -- not used |
+| SGR pixel coordinates (?1016) | xterm | **no** -- SGR pixel mode not recognised | **no** -- cell coordinates only |
+| Alternate scroll: wheel as arrow keys on the alternate screen (?1007) | xterm | **partial** -- always on (3 arrows/notch); ?1007 itself not recognised | **no** -- ?1007 not used; wheel comes via SGR mouse |
+
+### Keyboard
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| kitty keyboard protocol (CSI > u, CSI ? u, progressive flags) | kitty | **yes** -- push/pop/set/query, all 5 flags; switchable | **detects** -- CSI ? u asked; pushes flag 1 (27 for releases) if answered |
+| xterm modifyOtherKeys (CSI > 4 ; n m) | xterm | **yes** -- level 3 clamped to 2; XTQMODKEYS answered | **no** -- not set; CSI 27;m;k ~ not decoded |
+| Modified cursor and function keys (CSI 1;5A etc.) | xterm | **yes** -- xterm-style CSI 1;mod X | **parses** -- xterm modifier parameter decoded on CSI A-D, ~, P-S |
+
+### Cursor
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| DECSCUSR cursor shape (block, underline, bar, blinking) | VT520 / xterm | **yes** -- block/underline/bar, blink or steady | **uses** -- block/underline/bar steady; 0 q on exit |
+| OSC 12 cursor colour, OSC 112 reset | xterm | **no** -- OSC 12/112 not handled | **no** -- no OSC 12/112 |
+
+### Queries
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| DA1 primary device attributes (CSI c) | VT100 | **yes** -- ?1;2;4c with sixel, else libvterm's ?1;2c | **uses** -- sent as reply fence; attribute 4 taken as sixel |
+| DA2 secondary device attributes (CSI > c) | VT220 | **yes** -- answers >0;100;0c | **no** -- not sent |
+| DA3 tertiary device attributes (CSI = c) | VT420 | **no** -- CSI = c unanswered | **no** -- not sent |
+| DSR status (CSI 5 n) and CPR cursor position (CSI 6 n), DECXCPR (CSI ? 6 n) | VT100 | **yes** -- DECXCPR omits page parameter | **no** -- no CSI 5n/6n |
+| DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
+| DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
+| XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |
+| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc; others 0+r | **uses** -- asks RGB and Tc to decide truecolour |
+| XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **partial** -- 14 t and 16 t answered; 18 t not | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
+| XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
+| Title push and pop (CSI 22 t / 23 t) | xterm | **no** -- CSI 22/23 t ignored | **uses** -- 22;2t on entry, 23;2t on exit |
+| OSC 10 / 11 foreground and background, set and query | xterm | **partial** -- query answered; set ignored on purpose | **uses** -- OSC 10/11 queried for ground; never set |
+| OSC 4 palette set and query, OSC 104 reset | xterm | **partial** -- OSC 4 query only; set and OSC 104 ignored | **partial** -- OSC 4 queried for 0-15; never set or reset |
+| DECRQCRA rectangle checksum | VT420 | **no** -- deliberately not answered (screen read-back) | **no** -- not sent |
+| ENQ answerback | VT100 | **no** -- ENQ ignored, no answerback | **no** -- not sent |
+
+### OSC
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| OSC 0 / 1 / 2 window and icon title | xterm | **yes** -- OSC 0/2 to tab and window; OSC 1 icon name ignored | **uses** -- OSC 2 window title only; no OSC 0/1 |
+| OSC 7 current directory | convention (vte, iTerm2) | **yes** -- also iTerm2 OSC 1337 CurrentDir= | **no** -- not emitted |
+| OSC 8 hyperlinks | egmontkob spec | **yes** -- switchable feature | **no** -- no OSC 8 |
+| OSC 52 clipboard write | xterm | **yes** -- off by default, per-host preset; 64 KB cap | **uses** -- OSC 52 c or p, size-capped |
+| OSC 52 clipboard read | xterm | **no** -- deliberately answered with silence | **no** -- deliberately not queried |
+| OSC 133 prompt and command marks | FinalTerm | **no** -- OSC 133 not handled | **no** -- no OSC 133 |
+| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **no** -- OSC 9/777/99 not handled | **no** -- no OSC 9/777/99 |
+| OSC 9;4 progress bar | ConEmu / Windows Terminal | **no** -- OSC 9;4 not handled | **no** -- no OSC 9;4 |
+| OSC 22 mouse pointer shape | xterm / kitty | **no** -- OSC 22 not handled | **no** -- no OSC 22 |
+| OSC 66 text sizing | kitty | **no** -- OSC 66 not handled | **no** -- no OSC 66 |
+
+### Graphics
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
+| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64 only; no a=p, file/shm, zlib, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
+| kitty Unicode placeholders (U+10EEEE) | kitty | **no** -- U+10EEEE not handled | **detects** -- only inside tmux, with kitty and truecolour proven |
+| iTerm2 inline images (OSC 1337 File=) | iTerm2 | **yes** -- File= inline, width/height in cells | **partial** -- only via TERM_PROGRAM/QTTY_GRAPHICS when nothing answers |
+
+### Width
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| Character width from a current Unicode version | Unicode / wcwidth | **partial** -- wide table ~Unicode 12-13, combining table Unicode 5.0 | **partial** -- own compact East Asian Wide table, not full Unicode |
+| East Asian ambiguous-width handling | UAX 11 | **no** -- always narrow; CJK variant compiled out, no option | **no** -- ambiguous characters taken as narrow |
+| Emoji presentation (VS16) as two cells | UTS 51 | **partial** -- VS16 widens only with mode 2027 set | **uses** -- VS16 and flag pairs counted as two cells |
+
+### Lines
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| DECDHL / DECDWL double height and width lines | VT100 | **no** -- half-width row layout only; drawn at normal size | **no** -- not emitted |
+
+### Rectangles
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| DECSCA, DECSED, DECSEL selective erase | VT220 | **yes** | **no** -- not emitted |
+| DECFRA DECERA DECCRA DECCARA rectangle edits | VT420 | **no** -- DECFRA/DECERA/DECCRA/DECCARA unhandled | **no** -- not emitted |
+
+### Text
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| Bidirectional text | UAX 9 | **no** -- no bidi reordering | **uses** -- Qt orders text; sets BDSM explicit (CSI 8 l) |
+
+### Identity
+
+| Feature | Reference | BeerSSH | qtty |
+|---|---|---|---|
+| Own terminfo entry / TERM value | ncurses | **no** -- TERM=xterm-256color, settable per host; ships that entry for local shells | **n/a** -- terminal identity; qtty reads TERM only as fallback |

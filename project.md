@@ -6998,6 +6998,14 @@ it is for selection.
 
 ## 7. Terminal emulation
 
+**What this terminal supports, standard by standard, is
+`doc/terminal-standards.md`**: one table of 91 standards and extensions,
+with BeerSSH's column (as the terminal) and qtty's (as the application),
+measured from the code 2026-12-14. The file is kept byte for byte the same
+in qtty's tree (the holder, 2026-12-14). Each tree edits only its own
+column, and a change is sent whole to the other's inbox. Its `no` and
+`partial` rows are this section's open list.
+
 - Implement/adapt a **VT100/VT220/xterm** emulator: parser (ground/escape/CSI/OSC
   states), screen buffer (primary + alternate), scrollback ring buffer, SGR
   colors (16 / 256 / truecolor), UTF-8, cursor addressing, scroll regions,
