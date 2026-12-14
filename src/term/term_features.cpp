@@ -36,7 +36,7 @@ const entry_t g_features[bssh_term_features_t::FEATURE_COUNT] = {
 	{ "colour-query",
 		"OSC 10 and OSC 11. The terminal's own foreground and background." },
 	{ "window-size",
-		"CSI 14 t and CSI 16 t. The text area and one cell, in pixels." },
+		"CSI 14 t, 16 t and 18 t. The text area and a cell in pixels, the grid in characters." },
 	{ "sixel",
 		"DCS q. Images as a bitmap the terminal decodes." },
 	{ "kitty-graphics",

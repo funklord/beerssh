@@ -389,6 +389,7 @@ bssh_terminal_view *bssh_pane_container::add_pane_view(bssh_session *session,
 		session->emulator()->set_colours(view->terminal_foreground().rgb(),
 		                                  view->terminal_background().rgb());
 		session->emulator()->set_palette(view->terminal_palette());
+		session->emulator()->set_cursor_colour(view->terminal_cursor().rgb());
 		session->resize(view->cols(), view->rows());
 	});
 
@@ -403,6 +404,7 @@ bssh_terminal_view *bssh_pane_container::add_pane_view(bssh_session *session,
 	session->emulator()->set_colours(view->terminal_foreground().rgb(),
 	                                  view->terminal_background().rgb());
 	session->emulator()->set_palette(view->terminal_palette());
+	session->emulator()->set_cursor_colour(view->terminal_cursor().rgb());
 
 	/*
 	 * Per-pane geometry: each pane computes its own cols x rows from

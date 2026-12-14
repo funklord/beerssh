@@ -1,0 +1,23 @@
+# CSI 18 t, the grid in characters, and OSC 12's query, the cursor's colour
+# (project.md sec 7.1, doc/terminal-standards.md): answered, and not set.
+
+[[sabotage]]
+name = "CSI 18 t goes unanswered"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (args[0] == 18) {"
+replace = "\t\tif (args[0] == -18) {"
+expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
+
+[[sabotage]]
+name = "OSC 12 is never heard"
+file = "src/term/emulator_vterm.cpp"
+find = "&& command != 10 && command != 11 && command != 12 && command != 7"
+replace = "&& command != 10 && command != 11 && command != 7"
+expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
+
+[[sabotage]]
+name = "OSC 12 answers with the background"
+file = "src/term/emulator_vterm.cpp"
+find = "\t                    : command == 12 ? self->cursor_rgb : self->background_rgb;"
+replace = "\t                    : self->background_rgb;"
+expect = "the_terminal_answers_the_questions_a_compositing_client_asks"

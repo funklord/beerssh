@@ -119,7 +119,7 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | DECSCUSR cursor shape (block, underline, bar, blinking) | VT520 / xterm | **yes** -- block/underline/bar, blink or steady | **uses** -- block/underline/bar steady; 0 q on exit |
-| OSC 12 cursor colour, OSC 112 reset | xterm | **no** -- OSC 12/112 not handled | **no** -- no OSC 12/112 |
+| OSC 12 cursor colour, OSC 112 reset | xterm | **partial** -- query answered; setting refused, as for 10 and 11 | **no** -- no OSC 12/112 |
 
 ### Queries
 
@@ -133,7 +133,7 @@ qtty asks about first it does without when the answer is no.
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
 | XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |
 | XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc; others 0+r | **uses** -- asks RGB and Tc to decide truecolour |
-| XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **partial** -- 14 t and 16 t answered; 18 t not | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
+| XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **yes** -- 14 t, 16 t and 18 t answered | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
 | XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
 | Title push and pop (CSI 22 t / 23 t) | xterm | **yes** -- window title; ten deep, as xterm | **uses** -- 22;2t on entry, 23;2t on exit |
 | OSC 10 / 11 foreground and background, set and query | xterm | **partial** -- query answered; set ignored on purpose | **uses** -- OSC 10/11 queried for ground; never set |

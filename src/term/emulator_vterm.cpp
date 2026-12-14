@@ -168,9 +168,10 @@ struct bssh_emulator_private {
 	int cell_width;
 	int cell_height;
 
-	/* What OSC 10 and OSC 11 answer with, told by the view. */
+	/* What OSC 10, 11 and 12 answer with, told by the view. */
 	QRgb foreground_rgb;
 	QRgb background_rgb;
+	QRgb cursor_rgb = qRgb(0xd0, 0xd0, 0xd0);
 
 	/* And the host's low sixteen, for OSC 4. */
 	QRgb ansi[16];
@@ -900,10 +901,11 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 	}
 
 	/*
-	 * Window ops, and only the two that REPORT (sec 7.1). CSI 14 t is
-	 * the text area in pixels and CSI 16 t is one cell; the reply gives
-	 * height before width, which is xterm's order and the reverse of how
-	 * everything else here is written, so it is worth reading twice.
+	 * Window ops, and only the three that REPORT (sec 7.1). CSI 14 t is
+	 * the text area in pixels, CSI 16 t one cell and CSI 18 t the grid in
+	 * characters; the reply gives height before width, which is xterm's
+	 * order and the reverse of how everything else here is written, so
+	 * it is worth reading twice.
 	 *
 	 * Everything else under CSI t stays silent, deliberately and
 	 * permanently. The rest of that family MOVES, RESIZES, RAISES and
@@ -954,6 +956,17 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 			             + QByteArray::number(self->screen.rows() * self->cell_height)
 			             + QByteArrayLiteral(";")
 			             + QByteArray::number(self->screen.cols() * self->cell_width)
+			             + QByteArrayLiteral("t"));
+			return 1;
+		}
+		/* CSI 18 t, the text area in characters, rows first: what a
+		 * program asks when it cannot ask the kernel for TIOCGWINSZ --
+		 * a serial line, or a shell script without stty. */
+		if (args[0] == 18) {
+			self->reply(QByteArrayLiteral("\x1b[8;")
+			             + QByteArray::number(self->screen.rows())
+			             + QByteArrayLiteral(";")
+			             + QByteArray::number(self->screen.cols())
 			             + QByteArrayLiteral("t"));
 			return 1;
 		}
@@ -1224,7 +1237,10 @@ int on_osc_colour(int command, const QByteArray &payload, bssh_emulator_private 
 	if (!self->features.enabled(bssh_term_features_t::COLOUR_QUERY)) return 1;
 	if (payload.trimmed() != "?") return 1;
 
-	const QRgb colour = command == 10 ? self->foreground_rgb : self->background_rgb;
+	/* OSC 12 the cursor's, asked as 10 and 11 are -- and like theirs,
+	 * a payload that sets it is not honoured (sec 7.1). */
+	const QRgb colour = command == 10 ? self->foreground_rgb
+	                    : command == 12 ? self->cursor_rgb : self->background_rgb;
 
 	self->reply(QByteArrayLiteral("\x1b]")
 	             + QByteArray::number(command)
@@ -1283,7 +1299,7 @@ int on_osc_notify(int command, const QByteArray &payload, bssh_emulator_private 
 int on_osc(int command, VTermStringFragment frag, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
 	if (command != 1337 && command != 8 && command != 4
-	    && command != 10 && command != 11 && command != 7
+	    && command != 10 && command != 11 && command != 12 && command != 7
 	    && command != 9 && command != 777) {
 		return 0;
 	}
@@ -1314,7 +1330,7 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 	 */
 	if (command == 8) return on_osc_link(self->osc_buffer, self);
 	if (command == 4) return on_osc_palette(self->osc_buffer, self);
-	if (command == 10 || command == 11) {
+	if (command == 10 || command == 11 || command == 12) {
 		return on_osc_colour(command, self->osc_buffer, self);
 	}
 
@@ -2824,6 +2840,10 @@ void bssh_emulator::set_palette(const QRgb *ansi) {
 void bssh_emulator::set_colours(QRgb foreground, QRgb background) {
 	m_private->foreground_rgb = foreground;
 	m_private->background_rgb = background;
+}
+
+void bssh_emulator::set_cursor_colour(QRgb cursor) {
+	m_private->cursor_rgb = cursor;
 }
 
 void bssh_emulator::set_cell_pixels(int width, int height) {

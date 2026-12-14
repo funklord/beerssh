@@ -3041,6 +3041,14 @@ void emulator_test::the_terminal_answers_the_questions_a_compositing_client_asks
 	QCOMPARE(emulator.take_output(),
 	          QByteArrayLiteral("\x1b]11;rgb:1111/2222/3333\x1b\\"));
 
+	/* OSC 12, the cursor's, asked the same way; and set, not honoured,
+	 * as 10 and 11 are not (sec 7.1). */
+	emulator.set_cursor_colour(qRgb(0x44, 0x55, 0x66));
+	emulator.feed(QByteArrayLiteral("\x1b]12;#ff0000\x1b\\\x1b]112\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b]12;?\x1b\\"));
+	QCOMPARE(emulator.take_output(),
+	          QByteArrayLiteral("\x1b]12;rgb:4444/5555/6666\x1b\\"));
+
 	/*
 	 * CSI 16 t, the cell in pixels. Without it an image's aspect ratio
 	 * cannot be preserved: a half-block pixel is one cell wide and half
@@ -3059,6 +3067,10 @@ void emulator_test::the_terminal_answers_the_questions_a_compositing_client_asks
 	/* CSI 14 t, the text area: the grid multiplied by the cell. */
 	emulator.feed(QByteArrayLiteral("\x1b[14t"));
 	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[4;80;180t"));
+
+	/* CSI 18 t, the text area in characters, rows before columns. */
+	emulator.feed(QByteArrayLiteral("\x1b[18t"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[8;4;20t"));
 
 	/*
 	 * And every OTHER window op stays silent, permanently. The rest of
@@ -3104,6 +3116,8 @@ void emulator_test::the_terminal_answers_the_questions_a_compositing_client_asks
 
 	quiet.feed(QByteArrayLiteral("\x1b]11;?\x1b\\"));
 	quiet.feed(QByteArrayLiteral("\x1b[16t"));
+	quiet.feed(QByteArrayLiteral("\x1b[18t"));
+	quiet.feed(QByteArrayLiteral("\x1b]12;?\x1b\\"));
 	QCOMPARE(quiet.take_output(), QByteArray());
 }
 

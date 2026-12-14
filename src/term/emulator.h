@@ -456,6 +456,9 @@ public:
 	 */
 	void set_colours(QRgb foreground, QRgb background);
 
+	/* The cursor's, for OSC 12's query, told the same way. */
+	void set_cursor_colour(QRgb cursor);
+
 	/*
 	 * The host's low sixteen, so OSC 4 can say what an index means
 	 * (sec 7.1). Everything from 16 up is a formula shared with the

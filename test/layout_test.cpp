@@ -12883,6 +12883,18 @@ void layout_test::what_the_terminal_reports_is_what_it_paints() {
 		red.kind = bssh_color_t::INDEXED;
 		red.index = 1;
 
+		/*
+		 * In a scheme whose low sixteen are its own. White on black and
+		 * black on white share the classic ANSI set, so asked after the
+		 * switch above, index 1 came back right whether or not the
+		 * palette had been told again -- the palette's sabotage in
+		 * report-matches-paint.toml stayed MISSED (found 2026-12-14).
+		 */
+		const QColor classic = view->colour_for_test(red);
+		bssh_app_settings().set_default_colour_scheme(QStringLiteral("konsole"));
+		QCoreApplication::processEvents();
+		QTRY_VERIFY(view->colour_for_test(red) != classic);
+
 		const QColor drawn = view->colour_for_test(red);
 
 		const QByteArray reported_red = ask(QByteArrayLiteral("\x1b]4;1;?\x1b\\"));

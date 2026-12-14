@@ -11,7 +11,7 @@
 [[sabotage]]
 name = "the background colour query goes unanswered"
 file = "src/term/emulator_vterm.cpp"
-find = "\tif (command == 10 || command == 11) {\n\t\treturn on_osc_colour(command, self->osc_buffer, self);\n\t}"
+find = "\tif (command == 10 || command == 11 || command == 12) {\n\t\treturn on_osc_colour(command, self->osc_buffer, self);\n\t}"
 replace = "\t(void)0;"
 expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
 

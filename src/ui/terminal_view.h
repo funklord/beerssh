@@ -340,6 +340,8 @@ public:
 	 */
 	QColor terminal_foreground() const { return m_foreground; }
 	QColor terminal_background() const { return m_background; }
+	/* The scheme's cursor colour, for OSC 12's query. */
+	QColor terminal_cursor() const { return QColor(m_scheme.cursor); }
 
 	/*
 	 * DECSCNM reverse video (sec 6.4): the remote flips the whole screen's
