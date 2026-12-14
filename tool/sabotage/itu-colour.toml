@@ -1,0 +1,16 @@
+# Direct colour in ITU T.416's own form, 38:2:id:r:g:b (vterm-patch/0028):
+# the colour space id is skipped, not read as red.
+
+[[sabotage]]
+name = "the colour space id is read as red again"
+file = "vterm/src/pen.c"
+find = "    if(argcount >= 4 && CSI_ARG_HAS_MORE(args[0]) && CSI_ARG_HAS_MORE(args[1]) &&\n"
+replace = "    if(0 && argcount >= 4 && CSI_ARG_HAS_MORE(args[0]) && CSI_ARG_HAS_MORE(args[1]) &&\n"
+expect = "every_spelling_of_a_direct_colour_is_the_same_colour"
+
+[[sabotage]]
+name = "the three-value colon form is taken for the ITU one"
+file = "vterm/src/pen.c"
+find = "        CSI_ARG_HAS_MORE(args[2])) {\n"
+replace = "        1) {\n"
+expect = "every_spelling_of_a_direct_colour_is_the_same_colour"

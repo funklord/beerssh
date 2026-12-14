@@ -68,7 +68,7 @@ qtty asks about first it does without when the answer is no.
 | Overline (SGR 53 / 55) | ECMA-48 | **no** -- SGR 53/55 unhandled | **no** -- no SGR 53 |
 | 16 colours, bright 90-97 / 100-107 | aixterm | **yes** | **uses** -- 30-37/40-47 and aixterm 90-97/100-107; no bold-as-bright |
 | 256 colours (38;5 / 48;5) | xterm | **yes** | **uses** -- 38;5 / 48;5 when depth is 256 |
-| 24-bit colour, semicolon and colon forms (38;2 / 38:2::) | ITU T.416 / xterm | **partial** -- 38;2 and 38:2:r:g:b ok; ITU 38:2::r:g:b misread | **detects** -- XTGETTCAP RGB/Tc, then env; semicolon form only |
+| 24-bit colour, semicolon and colon forms (38;2 / 38:2::) | ITU T.416 / xterm | **yes** -- 38;2, 38:2:r:g:b and ITU 38:2:id:r:g:b | **detects** -- XTGETTCAP RGB/Tc, then env; semicolon form only |
 | COLORTERM=truecolor advertised | convention | **yes** -- truecolor sent as SSH env; sshd AcceptEnv must allow | **uses** -- reads COLORTERM truecolor/24bit as an upward hint |
 
 ### Modes

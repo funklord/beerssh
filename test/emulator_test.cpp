@@ -1279,6 +1279,30 @@ void emulator_test::a_history_line_wider_than_the_terminal_is_wrapped_to_it() {
 	QCOMPARE(history.line(1).size(), 15);
 }
 
+/*
+ * Direct colour has three spellings: xterm's 38;2;r;g;b, the colon form
+ * 38:2:r:g:b, and ITU T.416's own 38:2:id:r:g:b with the colour space id
+ * usually empty. All three are the same colour (vterm-patch/0028; the
+ * last was read with the empty id as red), for the background too, and
+ * what follows the colon group is still read.
+ */
+void emulator_test::every_spelling_of_a_direct_colour_is_the_same_colour() {
+	bssh_emulator emulator(20, 3);
+	emulator.feed(QByteArrayLiteral("\x1b[38;2;10;20;30ma\x1b[0m"
+	                                "\x1b[38:2:10:20:30;1mb\x1b[0m"
+	                                "\x1b[38:2::10:20:30mc\x1b[0m"
+	                                "\x1b[38:2:0:10:20:30;1md\x1b[0m"
+	                                "\x1b[48:2::10:20:30me"));
+	for (int col = 0; col < 5; ++col) {
+		const bssh_cell_t &cell = emulator.screen().cell(0, col);
+		const bssh_color_t &colour = col == 4 ? cell.bg : cell.fg;
+		QCOMPARE(colour.kind, bssh_color_t::RGB);
+		QCOMPARE(colour.rgb & 0xffffff, QRgb(0x0a141e));
+	}
+	QVERIFY(emulator.screen().cell(0, 1).attrs & bssh_cell_t::BOLD);
+	QVERIFY(emulator.screen().cell(0, 3).attrs & bssh_cell_t::BOLD);
+}
+
 void emulator_test::sgr_sets_colour_and_attributes() {
 	bssh_emulator emulator(20, 3);
 

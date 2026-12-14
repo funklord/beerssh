@@ -1,0 +1,29 @@
+Read ITU T.416's colour form, with its colour space id
+
+38:2::r:g:b -- the form T.416 itself gives, an empty colour space id
+before the three values -- was read as 38:2:r:g:b, so the id became red,
+red green and green blue: a wrong colour wherever a program wrote the
+standard's form rather than xterm's shorter one.
+
+Four or more values joined by colons after the 2 are now that form and
+the id is skipped; three keep their meaning, and the semicolon form is
+untouched.
+
+--- a/src/pen.c
++++ b/src/pen.c
+@@ -92,6 +92,15 @@
+ {
+   switch(palette) {
+   case 2: // RGB mode - 3 args contain colour values directly
++    // ITU T.416's own form, 38:2:Pi:Pr:Pg:Pb, puts a colour space id
++    // first, usually left empty. Four or more values joined by colons are
++    // that form, so the id is skipped; three are the common 38:2:r:g:b.
++    if(argcount >= 4 && CSI_ARG_HAS_MORE(args[0]) && CSI_ARG_HAS_MORE(args[1]) &&
++        CSI_ARG_HAS_MORE(args[2])) {
++      vterm_color_rgb(col, CSI_ARG_OR(args[1], 0), CSI_ARG_OR(args[2], 0), CSI_ARG_OR(args[3], 0));
++      return 4;
++    }
++
+     if(argcount < 3)
+       return argcount;
+ 
