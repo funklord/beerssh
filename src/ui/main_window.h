@@ -1242,6 +1242,15 @@ private:
 	bool go_back();
 	bool m_front_door_up;
 	QMenuBar *m_menu_bar;
+	/*
+	 * Whether the menu bar is put in the window. The touch front door
+	 * builds the same menus and never shows them as a bar: they are
+	 * reached from the corner (sec 8.7a), so its Show Menu Bar is greyed.
+	 */
+	bool m_bar_placed = false;
+	/* New Window, New Window Grid, Detach: greyed where there are no
+	 * other windows (bssh_platform::has_windows). */
+	QList<QAction *> m_window_actions;
 	/* One drop overlay per pane while a session drag is up (sec 8.3, 8.4). */
 	QList<QPointer<bssh_tab_drop>> m_tab_drops;
 	QList<QAction *> m_session_actions;
@@ -1347,7 +1356,11 @@ private:
 	/* The corner's maximise for the pane showing `front`, a bssh_pane_corner::maximise_t. */
 	int maximise_state(bssh_session *front) const;
 	void show_corner_tabs(bssh_session *front, const QPoint &global);
-	void show_corner_menu(const QPoint &global);
+	/*
+	 * `terminal` false for a view with none -- the host list's corner:
+	 * the same menus, with what acts on a terminal greyed (sec 8.7a).
+	 */
+	void show_corner_menu(const QPoint &global, bool terminal = true);
 
 	/* A pairing over fuzznet answered: a host beside `asked` that reaches it so (sec 5.6). */
 	void add_fuzznet_twin(bssh_session *asked, const QString &image, const QString &why);

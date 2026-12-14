@@ -25,8 +25,8 @@ expect = "every_touch_surface_names_its_controls"
 # the glyph.
 [[sabotage]]
 name = "the host list's menu button is a picture again"
-file = "src/ui/host_list.cpp"
-find = "\tm_menu->setAccessibleName(QStringLiteral(\"More options\"));"
+file = "src/ui/pane_corner.cpp"
+find = "\tm_menu->setAccessibleName(QStringLiteral(\"Menus\"));"
 replace = "\t(void)0;"
 expect = "every_touch_surface_names_its_controls"
 

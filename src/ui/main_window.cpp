@@ -90,6 +90,7 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "ui/pane_bar.h"
 #include "ui/pane_container.h"
 #include "ui/pane_corner.h"
+#include "ui/ssh_config_import.h"
 #include "input/input_router.h"
 #include "term/emulator.h"
 #include <QCheckBox>
@@ -513,9 +514,28 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 
 	if (front_door_for(bssh_platform::instance()->is_touch_primary())
 	    == FRONT_DOOR_SESSION_DIALOG) {
+		/* Before the bar is built: building it applies the setting. */
+		m_bar_placed = true;
 		build_menu_bar();
 		if (m_menu_bar) outer->addWidget(m_menu_bar, 0);
 	} else {
+		/*
+		 * The same menus as the desktop's, built and never shown as a
+		 * bar -- the holder, 2026-12-14: on touch every top-right menu
+		 * was a different one, and "I want them all to use the same
+		 * desktop widget and just deactivate the features that aren't
+		 * relevant". The corner's menus button shows them (sec 8.7a).
+		 * Not native: Qt on Android would make a menu bar the system's
+		 * options menu.
+		 */
+		build_menu_bar();
+		if (m_menu_bar) {
+			m_menu_bar->setNativeMenuBar(false);
+			m_menu_bar->hide();
+			/* Rows a thumb can hit, every menu of them (sec 6.2). */
+			for (QAction *each : m_menu_bar->actions())
+				if (each->menu()) bssh_fit_menu_to_input(each->menu());
+		}
 		/*
 		 * No minimum size for the window, where the system sizes it.
 		 *
@@ -684,7 +704,7 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	connect(m_panes, &bssh_pane_container::corner_tabs_requested,
 	         this, &bssh_main_window::show_corner_tabs);
 	connect(m_panes, &bssh_pane_container::corner_menu_requested,
-	         this, &bssh_main_window::show_corner_menu);
+	         this, [this](const QPoint &global) { show_corner_menu(global); });
 	/*
 	 * A pane's tmux/screen button: the list over that pane, at its screen
 	 * and tmux rows. Queued, since showing the session may lay the panes
@@ -1317,6 +1337,8 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		connect(m_host_list, &bssh_host_list::settings_requested, this, [this, index] {
 			show_page(index);
 		});
+		connect(m_host_list, &bssh_host_list::menu_requested, this,
+		        [this](const QPoint &global) { show_corner_menu(global, false); });
 
 		/*
 		 * Down to the session tapped, the way up from a terminal reversed
@@ -5890,8 +5912,18 @@ void bssh_main_window::place_terminal_entries(bool in_terminals) {
  * item enabled or disabled there is the same here. With the bar shown over
  * several terminals, the part of each that is this terminal's.
  */
-void bssh_main_window::show_corner_menu(const QPoint &global) {
+void bssh_main_window::show_corner_menu(const QPoint &global, bool terminal) {
 	if (!m_menu_bar) return;
+
+	/* No terminal in the view: what acts on one greyed while it is open,
+	 * and set right again after by what decides it everywhere. */
+	if (!terminal) {
+		for (QAction *each : m_session_actions) each->setEnabled(false);
+		for (QAction *each : m_terminal_entries) each->setEnabled(false);
+	}
+	const auto restore = qScopeGuard([this, terminal] {
+		if (!terminal) refresh_menu_bar();
+	});
 
 	QMenu menu(this);
 	menu.setObjectName(QStringLiteral("corner_menus"));
@@ -5911,11 +5943,18 @@ void bssh_main_window::show_corner_menu(const QPoint &global) {
 		return;
 	}
 	for (QAction *each : m_menu_bar->actions()) menu.addAction(each);
-	if (m_menu_bar_action) {
+	if (m_menu_bar_action && m_bar_placed) {
 		menu.addSeparator();
 		menu.addAction(m_menu_bar_action);
 	}
 	bssh_fit_menu_to_input(&menu);
+	/*
+	 * On touch the popup sized itself narrower than its entries and the
+	 * submenu arrow ran into "Settings" (the bssh_fold emulator,
+	 * 2026-12-14) -- what the host list's own menu met as "Lic...ces" and
+	 * answered with this width.
+	 */
+	if (!m_bar_placed) menu.setMinimumWidth(240);
 	menu.exec(global);
 }
 
@@ -5986,6 +6025,20 @@ void bssh_main_window::finish_bar_side(bssh_session *front, const QPoint &global
 
 void bssh_main_window::apply_menu_bar() {
 	if (!m_menu_bar) return;
+	if (!m_bar_placed) {
+		/* Never a bar where it is not in the window; the corner has it. */
+		m_menu_bar->hide();
+		if (m_menu_bar_action) {
+			/* Unticked without saying so: its toggle stores the
+			 * setting, and a touch window must not hide every desktop
+			 * window's bar after it. */
+			const QSignalBlocker quiet(m_menu_bar_action);
+			m_menu_bar_action->setChecked(false);
+			m_menu_bar_action->setEnabled(false);
+		}
+		sync_corner_buttons();
+		return;
+	}
 
 	const bool shown = bssh_app_settings().menu_bar_shown();
 	if (shown == !m_menu_bar->isHidden()) return;
@@ -6814,11 +6867,35 @@ void bssh_main_window::build_menu_bar() {
 	connect(new_tab, &QAction::triggered, this, [this] { open_another_session(false); });
 
 	QAction *new_window = file->addAction(QStringLiteral("New &Window"));
+	m_window_actions.append(new_window);
 	new_window->setShortcut(chord("new-window"));
 	connect(new_window, &QAction::triggered, this, [this] { open_another_session(true); });
 
 	QAction *new_grid = file->addAction(QStringLiteral("New Window &Grid..."));
+	m_window_actions.append(new_grid);
 	connect(new_grid, &QAction::triggered, this, [this] { open_grid_window(); });
+
+	file->addSeparator();
+
+	/*
+	 * The hosts in and out of an SSH config, which the phone's host list
+	 * had in a menu of its own and the desktop's dialog as buttons: here
+	 * for both, since every view's corner shows these menus (sec 8.7a).
+	 */
+	QAction *import_hosts = file->addAction(QStringLiteral("&Import Hosts from SSH Config..."));
+	import_hosts->setObjectName(QStringLiteral("menu_import_hosts"));
+	connect(import_hosts, &QAction::triggered, this, [this] {
+		const int added = bssh_ssh_config_import::run(m_profile_store, this);
+		if (added < 0) return;
+		if (m_host_list) m_host_list->reload();
+		QMessageBox::information(this, QStringLiteral("Hosts imported"),
+		                         added == 1 ? QStringLiteral("1 host was added.")
+		                                    : QStringLiteral("%1 hosts were added.").arg(added));
+	});
+	QAction *export_hosts = file->addAction(QStringLiteral("Ex&port Hosts..."));
+	export_hosts->setObjectName(QStringLiteral("menu_export_hosts"));
+	connect(export_hosts, &QAction::triggered, this,
+	        [this] { bssh_ssh_config_import::run_export(m_profile_store, this); });
 
 	file->addSeparator();
 
@@ -6962,6 +7039,7 @@ void bssh_main_window::build_menu_bar() {
 	 * gesture.
 	 */
 	m_detach_action = view->addAction(QStringLiteral("&Detach to a Window"));
+	m_window_actions.append(m_detach_action);
 	connect(m_detach_action, &QAction::triggered, this, [this] {
 		if (m_current) tear_out(m_current);
 	});
@@ -7041,7 +7119,20 @@ void bssh_main_window::build_menu_bar() {
 	QMenu *settings = m_menu_bar->addMenu(QStringLiteral("&Settings"));
 
 	QAction *front_door = settings->addAction(QStringLiteral("&Hosts and Settings..."));
-	connect(front_door, &QAction::triggered, this, &bssh_main_window::show_front_door);
+	connect(front_door, &QAction::triggered, this, [this] {
+		/*
+		 * Chosen with the host list already showing, the settings are
+		 * what is left to show: the phone's list and its settings are two
+		 * pages where the desktop's dialog is one. Here and not in
+		 * show_front_door, which opening the app calls with the list
+		 * showing -- and which then opened on the settings.
+		 */
+		if (m_host_list && m_device_settings && m_pages->currentWidget() == m_host_list) {
+			show_page(m_device_settings);
+			return;
+		}
+		show_front_door();
+	});
 
 	QMenu *help = m_menu_bar->addMenu(QStringLiteral("&Help"));
 
@@ -7159,6 +7250,11 @@ void bssh_main_window::refresh_menu_bar() {
 
 	/* Detaching the only tab would leave an empty window behind. */
 	if (m_detach_action) m_detach_action->setEnabled(m_shown.size() > 1);
+
+	/* And none of them where there is no other window to open. */
+	if (bssh_platform::instance() && !bssh_platform::instance()->has_windows()) {
+		for (QAction *each : m_window_actions) each->setEnabled(false);
+	}
 }
 
 QString bssh_main_window::drop_destination(bssh_session *session, const QString &directory) const {
@@ -7640,6 +7736,11 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 
 	QAction *new_grid = session_menu->addAction(QStringLiteral("New Window &Grid..."));
 	new_grid->setObjectName(QStringLiteral("terminal_new_grid"));
+	/* Greyed where no other window can open, as the corner's are. */
+	if (bssh_platform::instance() && !bssh_platform::instance()->has_windows()) {
+		new_window->setEnabled(false);
+		new_grid->setEnabled(false);
+	}
 
 	/*
 	 * Duplicate opens a new session on the same profile through the front
@@ -7726,7 +7827,7 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	 * entry rather than View's action itself, because the touch layout
 	 * rewrites the actions of the menu it is given.
 	 */
-	if (m_menu_bar && m_menu_bar->isHidden() && m_menu_bar_action) {
+	if (m_menu_bar && m_bar_placed && m_menu_bar->isHidden() && m_menu_bar_action) {
 		QAction *show_bar = menu->addAction(QStringLiteral("Show &Menu Bar"));
 		show_bar->setObjectName(QStringLiteral("terminal_show_menu_bar"));
 	}

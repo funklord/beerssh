@@ -141,6 +141,15 @@ public:
 	 * process nobody can reach, so "keep running" is not offered.
 	 */
 	bool has_way_back() const;
+
+	/*
+	 * Whether a window of BeerSSH's own can be opened beside this one: a
+	 * desktop's new window, grid or detached pane. Not on Android, where
+	 * the app is one window the system places. Entries that need one are
+	 * still in the menus there, greyed (sec 8.7a): the menus are the same
+	 * everywhere, what cannot work here is switched off.
+	 */
+	virtual bool has_windows() const { return true; }
 	static void force_way_back(int available);
 
 	/*

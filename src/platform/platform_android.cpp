@@ -321,6 +321,9 @@ public:
 		return QStringLiteral("android");
 	}
 
+	/* One window, the system's to place: no new window, grid or detach. */
+	bool has_windows() const override { return false; }
+
 	void set_keep_alive(bool keep_alive) override {
 		/*
 		 * Only on a real change. The window recomputes this on every

@@ -35,7 +35,7 @@ expect = "every_config_page_sits_on_the_one_index"
 # entry, and a wired one would need a signal this change removed.
 [[sabotage]]
 name = "a config page gets a second road, as Licences had"
-file = "src/ui/host_list.cpp"
-find = "\tconnect(menu->addAction(QStringLiteral(\"Settings\")), &QAction::triggered,"
-replace = "\tmenu->addAction(QStringLiteral(\"Licences\"));\n\tconnect(menu->addAction(QStringLiteral(\"Settings\")), &QAction::triggered,"
+file = "src/ui/main_window.cpp"
+find = "\tQAction *front_door = settings->addAction(QStringLiteral(\"&Hosts and Settings...\"));"
+replace = "\tsettings->addAction(QStringLiteral(\"Licences\"));\n\tQAction *front_door = settings->addAction(QStringLiteral(\"&Hosts and Settings...\"));"
 expect = "every_config_page_sits_on_the_one_index"

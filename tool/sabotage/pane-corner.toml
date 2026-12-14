@@ -27,13 +27,8 @@ find = "\t\tview->set_corner_active(focused);"
 replace = "\t\tview->set_corner_active(true);"
 expect = "only_the_focused_pane_shows_its_corner"
 
-# Touch gets a grip, which hands the window to Android's split-screen.
-[[sabotage]]
-name = "touch gets a grip"
-file = "src/ui/terminal_view.cpp"
-find = "\tm_corner->set_grip_shown(!touch);"
-replace = "\tm_corner->set_grip_shown(true);"
-expect = "touch_gets_no_grip_in_the_corner"
+# "Touch gets a grip" was here: since 2026-12-14 it does, as a handle to
+# hold, and one-corner.toml breaks the new rule instead.
 
 # The tmux button stays with nothing to open.
 [[sabotage]]
@@ -226,9 +221,11 @@ find = """
 		button->setGeometry(PAD, y, inner, high);
 		y += high;
 	}
-	const int drum = m_selector->sizeHint().height();
-	m_selector->setGeometry(PAD, y, inner, drum);
-	y += drum;
+	if (m_selector && !m_selector->isHidden()) {
+		const int drum = m_selector->sizeHint().height();
+		m_selector->setGeometry(PAD, y, inner, drum);
+		y += drum;
+	}
 	/* Under the drum: the tmux picker, then the tab bar's stand-in. */
 	for (QToolButton *button : { m_multiplexer, m_tabs }) {"""
 replace = """
@@ -238,9 +235,11 @@ replace = """
 		button->setGeometry(PAD, y, inner, high);
 		y += high;
 	}
-	const int drum = m_selector->sizeHint().height();
-	m_selector->setGeometry(PAD, y, inner, drum);
-	y += drum;
+	if (m_selector && !m_selector->isHidden()) {
+		const int drum = m_selector->sizeHint().height();
+		m_selector->setGeometry(PAD, y, inner, drum);
+		y += drum;
+	}
 	for (QToolButton *button : { m_multiplexer, m_tabs, m_menu }) {"""
 expect = "hidden_bars_are_reached_from_the_corner"
 

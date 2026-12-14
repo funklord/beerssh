@@ -12437,7 +12437,9 @@ so the corner answers "what will my mouse do here".
 **The grip** is the corner's top slot on the desktop, starting the same
 pane drag as before (sec 8.4). Touch keeps no grip -- a drag there hands
 the whole window to Android's split-screen (sec 8.4, measured) -- and
-reorders with Move instead.
+reorders with Move instead. ~~Touch keeps no grip~~ **Superseded
+2026-12-14:** touch shows it as the handle a hold puts aside, and a drag
+on it still starts nothing (below).
 
 **The multiplexer button** is the bottom slot, there only while sessions
 were found (sec 10.2a); it opens the same drawer.
@@ -12467,6 +12469,47 @@ layout rewrites the actions of the menu it is given.
 menus button should be at the top just below the drag button" -- since
 the top of the corner is where the menu bar it stands in for would be.
 The tabs and tmux buttons stay under the drum; a fifth edit there.
+
+**One corner in every view, the same menus on every platform [BUILT
+2026-12-14].** The holder: "On mobile there are different top right menus,
+all different from the desktop one, I want them all to use the same desktop
+widget and just deactivate the features that aren't relevant for that
+platform or for that view. Otherwise they should work the same way, and we
+need to find a way to hide it on touchscreen too as we don't have right
+click. maybe hold on the handle." Measured on the bssh_fold emulator first.
+On touch the host list had a ⋮ of its own (Import, Export, Settings), the
+terminal's corner had the drum only, with no menus because touch built no
+menu bar, and the terminal's menus were behind a long press.
+- **Touch builds the desktop's menus**, File to Help, and never shows them
+  as a bar (not a native one either, which Qt on Android would make the
+  system's options menu). The terminal's corner shows its menus button
+  there, as on a desktop whose bar is hidden, and every menu has a thumb's
+  rows.
+- **The host list carries the same widget**, `bssh_pane_corner` built with
+  no drum, since there is no terminal for one to steer. Its menus button
+  opens the window's menus. Its own entries moved into them: Import Hosts
+  from SSH Config and Export Hosts in File, for the desktop too, and
+  Settings is Hosts and Settings. From the host list itself that entry
+  goes on to the settings, which are a page of their own on the phone.
+  The button takes focus as the old one did. Without that the list took
+  it and showed a row highlighted.
+- **Greyed, not removed**: what acts on a terminal is greyed in the host
+  list's while they are open. Show Menu Bar is greyed on touch.
+  New Window, New Window Grid and Detach are greyed on Android
+  (`bssh_platform::has_windows`), in the corner's menus and in the long
+  press's too.
+- **The handle**: touch's corner shows the grip at a thumb's height.
+  Holding it puts the corner aside, as holding any of it already did since
+  2026-12-12. That worked on the emulator; nothing showed it was there. A
+  drag on it starts nothing, for sec 8.4's reason.
+- **The tmux button on a phone works as everywhere** (sec 10.2a): it shows
+  only while the host has tmux or screen sessions running, and is gone
+  where it has none. Seen on the Fold on 2026-12-12 ("mux 22"). A host
+  with no sessions shows nothing to start one from. Whether it should
+  is the holder's question (sec 10.2a's "hides if none do").
+`every_view_opens_the_same_menus_from_its_corner`,
+`touch_gets_no_grip_in_the_corner` (its old name, its new rule),
+`tool/sabotage/one-corner.toml`, eight edits.
 
 **What acts on one terminal is in that terminal, once there are several
 [BUILT 2026-12-11].** The holder: the menu bar "has options that only affect

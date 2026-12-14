@@ -3378,51 +3378,44 @@ void layout_test::a_scroll_chord_scrolls_the_focused_terminal() {
 }
 
 void layout_test::the_front_door_overflow_menu_reaches_the_touch_floor() {
-	QTemporaryDir dir;
-	QVERIFY(dir.isValid());
-	bssh_profile_store store(dir.filePath(QStringLiteral("hosts.ini")));
-
 	/*
-	 * The floor is applied at menu-construction time from
-	 * is_touch_primary(), so the host list is built under each forced
-	 * value rather than one list re-read: that is the seam the real
-	 * callers cross, and the arm that could silently pass is the one
-	 * where a pointer keeps its own metrics.
+	 * The front door's menus are the window's since 2026-12-14 -- the
+	 * holder: every top-right menu on touch was a different one, and they
+	 * were to be "the same desktop widget". So the host list carries the
+	 * corner, with its menus button and no drum, and the menus it opens
+	 * are the bar's, each with rows a thumb reaches; a pointer's keep
+	 * their own metrics. Built under each forced value, since the floor is
+	 * applied when the menus are made.
 	 */
-	/* The touch rows' style at all, for the desktop arm below: a literal
-	 * "min-height: 48px" stopped matching when the floor was split into
-	 * content and padding, and absence of it would then prove nothing. */
 	const QString floor = QStringLiteral("QMenu::item");
+	for (int touch = 0; touch <= 1; ++touch) {
+		const forced_touch_t arrangement(touch);
+		bssh_main_window window;
+		QMenuBar *bar = window.findChild<QMenuBar *>();
+		QVERIFY2(bar, "the window's menus must be built on every platform");
+		QMenu *file = bar->actions().value(0) ? bar->actions().first()->menu() : nullptr;
+		QVERIFY(file);
+		if (touch) {
+			bssh_host_list *hosts = window.findChild<bssh_host_list *>();
+			QVERIFY2(hosts, "the touch front door must be a host list");
+			bssh_pane_corner *corner = hosts->findChild<bssh_pane_corner *>();
+			QVERIFY2(corner, "the host list must carry the window's corner");
+			QVERIFY(!corner->selector());
+			QVERIFY(!corner->menu_button()->isHidden());
+			QVERIFY(corner->menu_button()->minimumHeight() >= BSSH_TOUCH_TARGET_DP);
+			QVERIFY2(bar->isHidden(), "touch shows its menus from the corner, never as a bar");
 
-	{
-		const forced_touch_t thumb(1);
-		bssh_host_list list(&store);
-		QMenu *overflow = list.findChild<QMenu *>();
-		QVERIFY2(overflow, "the front door must carry an overflow menu");
-		/*
-		 * The ROW's height, measured, rather than a min-height read out of
-		 * the stylesheet: the floor is the content plus its padding, and
-		 * since 2026-10-22 the two are split so a row is 48dp rather than
-		 * 48 plus padding. Laid out by sizeHint(), which computes the rows.
-		 */
-		overflow->sizeHint();
-		const int row = overflow->actionGeometry(overflow->actions().first()).height();
-		QVERIFY2(row >= BSSH_TOUCH_TARGET_DP,
-		          qPrintable(QStringLiteral("touch rows must reach the %1dp floor, "
-		                                     "a row is %2 (stylesheet \"%3\")")
-		                             .arg(BSSH_TOUCH_TARGET_DP).arg(row)
-		                             .arg(overflow->styleSheet())));
-	}
-
-	{
-		const forced_touch_t pointer(0);
-		bssh_host_list list(&store);
-		QMenu *overflow = list.findChild<QMenu *>();
-		QVERIFY2(overflow, "the front door must carry an overflow menu");
-		QVERIFY2(!overflow->styleSheet().contains(floor),
-		          qPrintable(QStringLiteral("a pointer keeps its own metrics, but the "
-		                                     "menu carries the touch floor: \"%1\"")
-		                             .arg(overflow->styleSheet())));
+			file->sizeHint();
+			const int row = file->actionGeometry(file->actions().first()).height();
+			QVERIFY2(row >= BSSH_TOUCH_TARGET_DP,
+			          qPrintable(QStringLiteral("touch rows must reach the %1dp floor, a row is %2")
+			                             .arg(BSSH_TOUCH_TARGET_DP).arg(row)));
+		} else {
+			QVERIFY2(!file->styleSheet().contains(floor),
+			          qPrintable(QStringLiteral("a pointer keeps its own metrics, but the "
+			                                     "menu carries the touch floor: \"%1\"")
+			                             .arg(file->styleSheet())));
+		}
 	}
 }
 
@@ -3458,14 +3451,25 @@ void layout_test::every_config_page_sits_on_the_one_index() {
 	bssh_host_list *hosts = window.findChild<bssh_host_list *>();
 	QVERIFY2(hosts, "the touch front door must be a host list");
 
-	QMenu *overflow = hosts->findChild<QMenu *>();
-	QVERIFY2(overflow, "the host list must carry an overflow menu");
+	/* Its corner's menus are the window's (sec 8.7a), every entry of them. */
+	QMenuBar *bar = window.findChild<QMenuBar *>();
+	QVERIFY2(bar, "the window's menus must be built on touch too");
+	QList<QAction *> entries;
+	const std::function<void(const QList<QAction *> &)> gather = [&](const QList<QAction *> &actions) {
+		for (QAction *each : actions) {
+			if (each->isSeparator()) continue;
+			if (each->menu()) gather(each->menu()->actions());
+			else entries.append(each);
+		}
+	};
+	gather(bar->actions());
 
 	QStringList both;
 	QAction *into_config = nullptr;
-	for (QAction *entry : overflow->actions()) {
-		if (row_names.contains(entry->text())) both.append(entry->text());
-		if (entry->text() == QStringLiteral("Settings")) into_config = entry;
+	for (QAction *entry : entries) {
+		const QString text = entry->text().remove(QLatin1Char('&'));
+		if (row_names.contains(text)) both.append(text);
+		if (text == QStringLiteral("Hosts and Settings...")) into_config = entry;
 	}
 
 	QVERIFY2(both.isEmpty(),
@@ -3478,7 +3482,9 @@ void layout_test::every_config_page_sits_on_the_one_index() {
 	 * reachable at all: the rows below have no geometry to click until
 	 * the index has been shown.
 	 */
-	QVERIFY2(into_config, "the overflow menu must offer a way into config");
+	/* From the host list itself, the one entry goes on to the settings. */
+	QVERIFY2(into_config, "the corner's menus must offer a way into config");
+	pages->setCurrentWidget(hosts);
 	into_config->trigger();
 	QCoreApplication::processEvents();
 	QCOMPARE(pages->currentWidget(), index);
@@ -9537,6 +9543,104 @@ void layout_test::the_built_in_keyboard_declines_the_system_one_in_every_pane() 
 	}
 
 	settings.set_keyboard(before);
+}
+
+/*
+ * One corner in every view, on touch too (sec 8.7a) -- the holder,
+ * 2026-12-14: "On mobile there are different top right menus, all
+ * different from the desktop one, I want them all to use the same desktop
+ * widget and just deactivate the features that aren't relevant for that
+ * platform or for that view." So a terminal's corner on touch has the
+ * menus button and the handle, the host list's has the menus button, both
+ * open the window's own menus -- the desktop bar's, File to Help -- and in
+ * the host list what acts on a terminal is greyed while they are open.
+ * Show Menu Bar is greyed on touch, which shows no bar.
+ */
+void layout_test::every_view_opens_the_same_menus_from_its_corner() {
+	const forced_touch_t arrangement(1);
+
+	bssh_main_window window;
+	window.resize(BSSH_PHONE_DP, BSSH_PHONE_TALL_DP);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	bssh_session_registry *registry = window.registry();
+	const registry_left_as_found_t tidy(registry);
+
+	/*
+	 * Opened as the app opens it, on the host list -- not on the settings,
+	 * where the menu's way on from the list once took the opening too
+	 * (seen on the bssh_fold emulator, 2026-12-14).
+	 */
+	window.open_default_session();
+	QCoreApplication::processEvents();
+	QVERIFY(window.showing_front_door());
+	QStackedWidget *pages = window.findChild<QStackedWidget *>();
+	QVERIFY(pages);
+	QCOMPARE(pages->currentWidget(), static_cast<QWidget *>(window.findChild<bssh_host_list *>()));
+
+	QMenuBar *bar = window.findChild<QMenuBar *>();
+	QVERIFY(bar);
+	QStringList titles;
+	for (const QAction *each : bar->actions()) titles << each->text().remove(QLatin1Char('&'));
+	QCOMPARE(titles, (QStringList{ QStringLiteral("File"), QStringLiteral("Edit"), QStringLiteral("View"),
+	                               QStringLiteral("Settings"), QStringLiteral("Help") }));
+
+	/* What a popup showed: its titles, and which named entries were on. */
+	struct seen_t {
+		QStringList titles;
+		QHash<QString, bool> enabled;
+	};
+	const auto opened_by = [](QAbstractButton *button) {
+		seen_t seen;
+		QTimer::singleShot(0, [&seen] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			for (QAction *each : menu->actions()) {
+				if (each->isSeparator()) continue;
+				seen.titles << each->text().remove(QLatin1Char('&'));
+				if (!each->menu()) continue;
+				for (QAction *entry : each->menu()->actions())
+					seen.enabled.insert(entry->text().remove(QLatin1Char('&')), entry->isEnabled());
+			}
+			menu->close();
+		});
+		button->click();
+		QCoreApplication::processEvents();
+		return seen;
+	};
+
+	bssh_session *session = registry->create(named(QStringLiteral("box")));
+	window.adopt_session(session);
+	QCoreApplication::processEvents();
+	bssh_terminal_view *view = window.panes()->focused_view();
+	QVERIFY(view);
+	window.activateWindow();
+	QTRY_VERIFY(view->corner() && view->corner()->isVisible());
+	QVERIFY2(view->corner()->grip_shown(), "touch's corner has no handle to hold");
+	QVERIFY2(view->corner()->menu_button()->isVisible(), "touch's terminal corner has no menus");
+
+	const seen_t in_terminal = opened_by(view->corner()->menu_button());
+	QCOMPARE(in_terminal.titles, titles);
+	QVERIFY(in_terminal.enabled.value(QStringLiteral("Close Tab")));
+	QVERIFY2(!in_terminal.enabled.value(QStringLiteral("Show Menu Bar"), true),
+	         "touch offers a menu bar it never shows");
+
+	QKeyEvent back(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+	QApplication::sendEvent(&window, &back);
+	QVERIFY(window.showing_front_door());
+	bssh_pane_corner *corner = window.findChild<bssh_host_list *>()->findChild<bssh_pane_corner *>();
+	QVERIFY(corner);
+	const seen_t in_hosts = opened_by(corner->menu_button());
+	QCOMPARE(in_hosts.titles, titles);
+	QVERIFY2(!in_hosts.enabled.value(QStringLiteral("Close Tab"), true), "the host list offers to close a tab");
+	QVERIFY2(!in_hosts.enabled.value(QStringLiteral("Paste"), true), "the host list offers to paste");
+	QVERIFY(in_hosts.enabled.value(QStringLiteral("Import Hosts from SSH Config...")));
+
+	/* Set right again once closed: the terminal's entries are its own. */
+	QAction *close_tab = nullptr;
+	for (QAction *each : bar->actions().first()->menu()->actions())
+		if (each->text().remove(QLatin1Char('&')) == QStringLiteral("Close Tab")) close_tab = each;
+	QVERIFY(close_tab && close_tab->isEnabled());
 }
 
 /*

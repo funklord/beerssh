@@ -21,13 +21,25 @@ class bssh_pane_corner : public QWidget {
 	Q_OBJECT
 
 public:
-	explicit bssh_pane_corner(QWidget *parent = nullptr);
+	/*
+	 * `with_drum` false for a view with no terminal to steer -- the host
+	 * list's corner: none is built, so a window has one drum, the
+	 * terminal's, and selector() is null.
+	 */
+	explicit bssh_pane_corner(QWidget *parent = nullptr, bool with_drum = true);
 
 	bssh_input_selector *selector() const { return m_selector; }
 
 	/* The drag grip: the desktop's, and only on a pane (sec 8.4). */
 	void set_grip_shown(bool shown);
 	bool grip_shown() const;
+
+	/*
+	 * The mode drum, there on a terminal and not on a view with none --
+	 * the host list's corner (sec 8.7a): the same widget everywhere, what
+	 * means nothing in a view left out of it.
+	 */
+	void set_selector_shown(bool shown);
 
 	/* The drum's rows, three or one (bssh_input_selector::set_rows). */
 	void set_drum_rows(int rows);

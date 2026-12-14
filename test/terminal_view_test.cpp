@@ -4798,9 +4798,12 @@ void terminal_view_test::a_status_note_leaves_the_terminal_working() {
 
 void terminal_view_test::touch_gets_no_grip_in_the_corner() {
 	/*
-	 * A grip on touch hands the whole window to Android's split-screen
-	 * (sec 8.4, measured on a Fold): the corner has the drum and the tmux
-	 * button there, and no grip.
+	 * Touch's grip is a handle and not a drag. A drag hands the whole
+	 * window to Android's split-screen (sec 8.4, measured on a Fold), so it
+	 * starts nothing there; but the holder, 2026-12-14, wanted something to
+	 * hold to put the corner aside -- "maybe hold on the handle" -- so the
+	 * grip is shown, a thumb's height, and holding it puts the corner aside.
+	 * (The name is the old rule's, kept so the sabotage specs still name it.)
 	 */
 	const forced_touch_t touch(1);
 
@@ -4812,9 +4815,25 @@ void terminal_view_test::touch_gets_no_grip_in_the_corner() {
 	QTest::qWait(20);
 	QVERIFY(view.corner());
 	QVERIFY(view.corner()->isVisible());
-	QVERIFY2(!view.corner()->grip_shown(), "touch has a grip");
-	QVERIFY(view.pane_grip_rect().isNull());
-	QVERIFY(!view.grip_visible());
+	QVERIFY2(view.corner()->grip_shown(), "touch has no handle to hold");
+	QVERIFY(view.corner()->grip_rect().height() >= BSSH_TOUCH_TARGET_DP);
+
+	QWidget *grip = view.corner()->findChild<QWidget *>(QStringLiteral("pane_grip"));
+	QVERIFY(grip);
+	QSignalSpy dragged(view.corner(), &bssh_pane_corner::drag_requested);
+	const QPoint middle = grip->rect().center();
+	QTest::mousePress(grip, Qt::LeftButton, Qt::NoModifier, middle);
+	QTest::mouseMove(grip, middle + QPoint(0, 40));
+	QTest::mouseRelease(grip, Qt::LeftButton, Qt::NoModifier, middle + QPoint(0, 40));
+	QVERIFY2(dragged.isEmpty(), "a drag on touch's grip started a pane move");
+
+	/* Held, then lifted: the hold is the long press the rest of the
+	 * corner already had, which acts on the lift. */
+	QVERIFY(!view.corner_aside());
+	QTest::mousePress(grip, Qt::LeftButton, Qt::NoModifier, middle);
+	QTest::qWait(1200);
+	QTest::mouseRelease(grip, Qt::LeftButton, Qt::NoModifier, middle);
+	QTRY_VERIFY_WITH_TIMEOUT(view.corner_aside(), 3000);
 }
 
 void terminal_view_test::alt_drag_asks_for_the_pane_to_be_moved() {

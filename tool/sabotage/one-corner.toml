@@ -1,0 +1,67 @@
+# One corner in every view, the same menus on every platform (project.md
+# sec 8.7a, the holder 2026-12-14): touch builds the desktop's menus and
+# shows them from the corner, the host list carries the corner, what does
+# not apply is greyed, and touch's grip is a handle to hold.
+
+[[sabotage]]
+name = "touch builds no menus for the corner to show"
+file = "src/ui/main_window.cpp"
+find = "\t\tbuild_menu_bar();\n\t\tif (m_menu_bar) {\n\t\t\tm_menu_bar->setNativeMenuBar(false);\n"
+replace = "\t\tif (m_menu_bar) {\n\t\t\tm_menu_bar->setNativeMenuBar(false);\n"
+expect = "every_view_opens_the_same_menus_from_its_corner"
+
+[[sabotage]]
+name = "the host list's menus offer a terminal's entries"
+file = "src/ui/main_window.cpp"
+find = "\tif (!terminal) {\n\t\tfor (QAction *each : m_session_actions) each->setEnabled(false);\n"
+replace = "\tif (false) {\n\t\tfor (QAction *each : m_session_actions) each->setEnabled(false);\n"
+expect = "every_view_opens_the_same_menus_from_its_corner"
+
+[[sabotage]]
+name = "touch offers a menu bar it never shows"
+file = "src/ui/main_window.cpp"
+find = "\t\t\tm_menu_bar_action->setEnabled(false);\n"
+replace = ""
+expect = "every_view_opens_the_same_menus_from_its_corner"
+
+[[sabotage]]
+name = "touch's menus keep a pointer's rows"
+file = "src/ui/main_window.cpp"
+find = "\t\t\t\tif (each->menu()) bssh_fit_menu_to_input(each->menu());\n"
+replace = "\t\t\t\t;\n"
+expect = "the_front_door_overflow_menu_reaches_the_touch_floor"
+
+[[sabotage]]
+name = "the host list's list takes the focus and highlights a row"
+file = "src/ui/host_list.cpp"
+find = "\tm_corner->menu_button()->setFocusPolicy(Qt::StrongFocus);\n"
+replace = ""
+expect = "the_host_list_leads_back_to_open_sessions"
+
+[[sabotage]]
+name = "touch has no handle"
+file = "src/ui/terminal_view.cpp"
+find = "\tm_corner->set_grip_shown(true);\n"
+replace = "\tm_corner->set_grip_shown(!touch);\n"
+expect = "every_view_opens_the_same_menus_from_its_corner"
+
+[[sabotage]]
+name = "a drag on touch's handle hands the window to the system"
+file = "src/ui/pane_corner.cpp"
+find = "\t\tif (platform && platform->is_touch_primary()) return;\n"
+replace = ""
+expect = "touch_gets_no_grip_in_the_corner"
+
+[[sabotage]]
+name = "holding touch's handle does nothing"
+file = "src/ui/pane_corner.cpp"
+find = "{ m_grip, m_selector, m_multiplexer, m_tabs, m_menu, m_maximise }) {"
+replace = "{ m_selector, m_multiplexer, m_tabs, m_menu, m_maximise }) {"
+expect = "touch_gets_no_grip_in_the_corner"
+
+[[sabotage]]
+name = "the app opens on the settings"
+file = "src/ui/main_window.cpp"
+find = "\tif (m_host_list) {\n\t\tm_pages->setCurrentWidget(m_host_list);\n\t\treturn;\n\t}"
+replace = "\tif (m_host_list) {\n\t\tm_pages->setCurrentWidget(m_device_settings ? m_device_settings : m_host_list);\n\t\treturn;\n\t}"
+expect = "every_view_opens_the_same_menus_from_its_corner"

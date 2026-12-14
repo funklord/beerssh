@@ -84,6 +84,9 @@ signals:
 	 */
 	void settings_requested();
 
+	/* The corner's menus button: the window's menus, under it (sec 8.7a). */
+	void menu_requested(const QPoint &global);
+
 	/* An open session's row was tapped: show that one. */
 	void session_picked(bssh_session *session);
 
@@ -108,7 +111,7 @@ private:
 	QStringList m_collapsed;
 	bssh_long_press *m_long_press;
 	QToolButton *m_add;
-	QToolButton *m_menu;
+	class bssh_pane_corner *m_corner;
 };
 
 #endif /* BSSH_HOST_LIST_H */

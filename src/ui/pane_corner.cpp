@@ -75,6 +75,10 @@ protected:
 
 	void mouseMoveEvent(QMouseEvent *event) override {
 		if (!m_armed) return;
+		/* On touch the grip is the handle a hold puts aside, never a
+		 * drag: there a drag hands the window to the system (sec 8.4). */
+		const bssh_platform *platform = bssh_platform::instance();
+		if (platform && platform->is_touch_primary()) return;
 		if ((event->position().toPoint() - m_from).manhattanLength()
 		    < QApplication::startDragDistance())
 			return;
@@ -99,10 +103,10 @@ private:
 
 } /* namespace */
 
-bssh_pane_corner::bssh_pane_corner(QWidget *parent)
+bssh_pane_corner::bssh_pane_corner(QWidget *parent, bool with_drum)
     : QWidget(parent),
       m_grip(new corner_grip(this)),
-      m_selector(new bssh_input_selector(this)),
+      m_selector(with_drum ? new bssh_input_selector(this) : nullptr),
       m_multiplexer(new QToolButton(this)),
       m_tabs(new QToolButton(this)),
       m_menu(new QToolButton(this)),
@@ -157,7 +161,16 @@ bssh_pane_corner::bssh_pane_corner(QWidget *parent)
 		 * hold consumes the release, so the button under the finger is
 		 * not pressed as well; it is let up without a click.
 		 */
-		for (QWidget *part : std::initializer_list<QWidget *>{ m_selector, m_multiplexer, m_tabs, m_menu, m_maximise }) {
+		/*
+		 * And the grip is shown on touch now as the handle for it -- the
+		 * holder, 2026-12-14: "we need to find a way to hide it on
+		 * touchscreen too as we don't have right click. maybe hold on the
+		 * handle." The hold anywhere worked, and nothing said it was there.
+		 */
+		m_grip->setAccessibleName(QStringLiteral("Hold to put this aside"));
+		m_grip->setToolTip(QStringLiteral("Hold to put this aside, so the text under it can be tapped"));
+		for (QWidget *part : std::initializer_list<QWidget *>{ m_grip, m_selector, m_multiplexer, m_tabs, m_menu, m_maximise }) {
+			if (!part) continue;
 			bssh_long_press *hold = new bssh_long_press(part, this);
 			hold->set_enabled(true);
 			connect(hold, &bssh_long_press::triggered, this, [this] {
@@ -218,8 +231,14 @@ bool bssh_pane_corner::grip_shown() const {
 	return !m_grip->isHidden();
 }
 
+void bssh_pane_corner::set_selector_shown(bool shown) {
+	if (!m_selector || shown == !m_selector->isHidden()) return;
+	m_selector->setVisible(shown);
+	relayout();
+}
+
 void bssh_pane_corner::set_drum_rows(int rows) {
-	if (rows == m_selector->rows()) return;
+	if (!m_selector || rows == m_selector->rows()) return;
 	m_selector->set_rows(rows);
 	relayout();
 }
@@ -302,8 +321,9 @@ void bssh_pane_corner::hideEvent(QHideEvent *event) {
 }
 
 QSize bssh_pane_corner::sizeHint() const {
-	int wide = m_selector->sizeHint().width();
-	int high = m_selector->sizeHint().height();
+	const bool drum = m_selector && !m_selector->isHidden();
+	int wide = drum ? m_selector->sizeHint().width() : 0;
+	int high = drum ? m_selector->sizeHint().height() : 0;
 	if (!m_grip->isHidden()) {
 		wide = qMax(wide, m_grip_side);
 		high += m_grip_side;
@@ -334,9 +354,11 @@ void bssh_pane_corner::relayout() {
 		button->setGeometry(PAD, y, inner, high);
 		y += high;
 	}
-	const int drum = m_selector->sizeHint().height();
-	m_selector->setGeometry(PAD, y, inner, drum);
-	y += drum;
+	if (m_selector && !m_selector->isHidden()) {
+		const int drum = m_selector->sizeHint().height();
+		m_selector->setGeometry(PAD, y, inner, drum);
+		y += drum;
+	}
 	/* Under the drum: the tmux picker, then the tab bar's stand-in. */
 	for (QToolButton *button : { m_multiplexer, m_tabs }) {
 		if (button->isHidden()) continue;

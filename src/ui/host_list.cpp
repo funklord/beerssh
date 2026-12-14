@@ -2,6 +2,7 @@
 #include "platform/platform.h"
 #include "ui/host_list.h"
 
+#include "ui/pane_corner.h"
 #include "ui/ssh_config_import.h"
 
 #include <QLabel>
@@ -37,7 +38,7 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
       m_list(nullptr),
       m_long_press(nullptr),
       m_add(nullptr),
-      m_menu(nullptr) {
+      m_corner(nullptr) {
 	/*
 	 * The list is rebuilt from the store rather than edited alongside it,
 	 * which is the rule sec 8.4 already states for the tab bar and the
@@ -72,78 +73,26 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
 	heading_row->addWidget(title, 1);
 
 	/*
-	 * One overflow menu rather than a button per destination. There are
-	 * three app-level pages now, and three buttons across the top of a
-	 * phone leaves the heading fighting the host list for width -- while
-	 * the menu is the gesture this platform already teaches. The
-	 * destinations are the same ones the desktop dialog lists as
-	 * categories; only the shape differs (sec 8.5).
+	 * The window's own corner, as every view has it -- the holder,
+	 * 2026-12-14: on touch every top-right menu was a different one, and
+	 * "I want them all to use the same desktop widget and just deactivate
+	 * the features that aren't relevant for that platform or for that
+	 * view". So this is bssh_pane_corner with only its menus button: no
+	 * terminal here for the mode drum to steer, nothing under it to put
+	 * aside. Its menus are the window's (bssh_main_window::
+	 * show_corner_menu), with what acts on a terminal greyed. What this
+	 * list's own menu had -- importing and exporting hosts, and Settings
+	 * -- is in them: File and Settings.
 	 */
-	m_menu = new QToolButton(heading);
-	/*
-	 * Built from the codepoint rather than written into the source.
-	 * Pasting the character in went through a Latin-1 round trip and
-	 * left three mojibake bytes in the file, which is what the button
-	 * then displayed.
-	 */
-	m_menu->setText(QString(QChar(0x22EE)));
-	/*
-	 * Both controls on this screen are a single glyph, so a screen reader
-	 * had the two of them to work with and announced "vertical ellipsis"
-	 * and "plus" -- which is what they LOOK like and not what they do.
-	 * On the phone front door that was every control on the first screen.
-	 */
-	m_menu->setAccessibleName(QStringLiteral("More options"));
-	m_menu->setMinimumSize(48, 48);
-	m_menu->setPopupMode(QToolButton::InstantPopup);
-
-	QMenu *menu = new QMenu(m_menu);
-	bssh_apply_touch_menu(menu, bssh_platform::instance()
-	                              && bssh_platform::instance()->is_touch_primary());
-	/*
-	 * In the overflow menu rather than beside the add button: importing
-	 * is a once-in-a-while gesture and the floating button belongs to the
-	 * everyday one (sec 8.5).
-	 */
-	connect(menu->addAction(QStringLiteral("Import from SSH config")), &QAction::triggered,
-	         this, [this] {
-		const int added = bssh_ssh_config_import::run(m_store, this);
-		if (added < 0) return;
-
-		reload();
-		QMessageBox::information(
-		        this, QStringLiteral("Hosts imported"),
-		        added == 1 ? QStringLiteral("1 host was added.")
-		                   : QStringLiteral("%1 hosts were added.").arg(added));
-	});
-	connect(menu->addAction(QStringLiteral("Export hosts")), &QAction::triggered,
-	         this, [this] { bssh_ssh_config_import::run_export(m_store, this); });
-	/*
-	 * ONE ROAD INTO CONFIG, and it is this one (sec 8.7).
-	 *
-	 * This menu used to offer Presets, "This device" and Licences as
-	 * three siblings, and "This device" opened an index that offered
-	 * Licences a second time -- so one of the four entries was a
-	 * duplicate of another and two of them were config pages that had
-	 * escaped config. The holder's verdict was "there should be exactly
-	 * one config menu"; Presets and Licences are rows on the index now.
-	 *
-	 * Named for the page it opens, which "This device" was not: the
-	 * index has been titled "Settings" since it was built, so the menu
-	 * entry and its destination disagreed about what they were.
-	 */
-	connect(menu->addAction(QStringLiteral("Settings")), &QAction::triggered,
-	         this, &bssh_host_list::settings_requested);
-
-	/*
-	 * A width, because the popup sized itself narrower than its own
-	 * entries and elided them: the menu read "Lic...ces", which is a menu
-	 * that has to be guessed at.
-	 */
-	menu->setMinimumWidth(240);
-
-	m_menu->setMenu(menu);
-	heading_row->addWidget(m_menu, 0);
+	m_corner = new bssh_pane_corner(heading, false);
+	m_corner->setObjectName(QStringLiteral("host_list_corner"));
+	m_corner->set_grip_shown(false);
+	m_corner->set_menu_shown(true);
+	/* Focusable, as the button it replaced was: the page's first stop,
+	 * and so not the list, which highlights a row on taking focus. */
+	m_corner->menu_button()->setFocusPolicy(Qt::StrongFocus);
+	connect(m_corner, &bssh_pane_corner::menu_clicked, this, &bssh_host_list::menu_requested);
+	heading_row->addWidget(m_corner, 0, Qt::AlignTop);
 
 	layout->addWidget(heading);
 

@@ -1987,8 +1987,8 @@ void bssh_terminal_view::sync_corner() {
 	 * speck on a tiny font nor a slab on a huge one; and none on touch,
 	 * where a drag would hand the window to the platform (sec 8.4).
 	 */
-	m_corner->set_grip_side(qBound(14, int(m_cell_height * 1.1), 26));
-	m_corner->set_grip_shown(!touch);
+	m_corner->set_grip_side(touch ? BSSH_TOUCH_TARGET_DP : qBound(14, int(m_cell_height * 1.1), 26));
+	m_corner->set_grip_shown(true);
 	m_corner->set_faint_when_idle(!touch);
 	m_corner->set_multiplexer_text(m_mux_drawer ? m_mux_drawer->button_text() : QString());
 	m_corner->multiplexer_button()->setToolTip(m_mux_drawer ? m_mux_drawer->handle_text() : QString());
