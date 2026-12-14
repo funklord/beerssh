@@ -72,6 +72,7 @@ private slots:
 	void utf8_split_across_chunks_still_composes();
 	void device_status_report_produces_a_reply();
 	void title_is_reported_from_osc();
+	void in_band_resize_reports_in_the_stream();
 	void a_program_can_ask_for_a_notification();
 	void underline_styles_and_colours_reach_the_cell_and_stay();
 	void every_spelling_of_a_direct_colour_is_the_same_colour();

@@ -90,6 +90,15 @@ struct bssh_emulator_private {
 	bool sync_damage_pending;
 
 	/*
+	 * DEC 2048, in-band resize: the remote asked to be told the size in
+	 * the stream, CSI 48 ; rows ; cols ; height ; width t, when it is set
+	 * and at every change -- which reaches it in order with the output,
+	 * where SIGWINCH arrives whenever the signal does.
+	 */
+	bool in_band_resize = false;
+	void report_size();
+
+	/*
 	 * The rows changed since damage was last announced, for a view that
 	 * repaints only those. Empty while first > last.
 	 */
@@ -592,6 +601,7 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		 * lands on the shell's command line instead.
 		 */
 		self->modify_other_keys = 0;
+		self->in_band_resize = false;
 		for (QList<int> &stack : self->kitty_stacks) {
 			stack.clear();
 			stack.append(0);
@@ -700,6 +710,11 @@ int decrqm_state(const bssh_emulator_private *self, int mode) {
 	if (dec_mode_is_off(self, mode)) return 0;
 
 	switch (mode) {
+	case 2048:
+		/* In-band resize, ours as 2026 is, and part of the window-size
+		 * reports: off, it is not recognised. */
+		if (!self->features.enabled(bssh_term_features_t::WINDOW_SIZE)) return -1;
+		return self->in_band_resize ? 1 : 2;
 	case 2026:
 		/*
 		 * Synchronised output, which this terminal implements and
@@ -990,6 +1005,14 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 		 * decrqm_state, which answers 0 for the same modes.
 		 */
 		if (argcount > 0 && lead == "?" && dec_mode_is_off(self, int(args[0]))) {
+			return 1;
+		}
+
+		/* DEC 2048: in-band resize, reported at once when set. */
+		if (lead == "?" && argcount > 0 && args[0] == 2048) {
+			if (!self->features.enabled(bssh_term_features_t::WINDOW_SIZE)) return 0;
+			self->in_band_resize = command == 'h';
+			if (self->in_band_resize) self->report_size();
 			return 1;
 		}
 
@@ -2214,6 +2237,7 @@ void bssh_emulator_private::settle_cursor_advance() {
 void bssh_emulator::resize(int cols, int rows) {
 	cols = qMax(1, cols);
 	rows = qMax(1, rows);
+	const bool changed = cols != m_private->screen.cols() || rows != m_private->screen.rows();
 
 	/*
 	 * Settle what the old geometry owes before the coordinates it was
@@ -2307,10 +2331,17 @@ void bssh_emulator::resize(int cols, int rows) {
 	m_private->images.trim_to(rows);
 
 	m_private->notify_damaged();
+	if (m_private->in_band_resize && changed) m_private->report_size();
 }
 
 const bssh_screen &bssh_emulator::screen() const {
 	return m_private->screen;
+}
+
+void bssh_emulator_private::report_size() {
+	reply(QByteArrayLiteral("\x1b[48;") + QByteArray::number(screen.rows()) + ';'
+	      + QByteArray::number(screen.cols()) + ';' + QByteArray::number(screen.rows() * cell_height) + ';'
+	      + QByteArray::number(screen.cols() * cell_width) + 't');
 }
 
 void bssh_emulator_private::reply(const QByteArray &bytes) {
@@ -3469,7 +3500,7 @@ QByteArray bssh_emulator::export_state() {
 	out << p->pending_output << p->pending_input << p->title << p->title_stack;
 	out << p->kitty_stacks[0] << p->kitty_stacks[1];
 	out << qint32(p->modify_other_keys) << p->mouse_reporting << qint32(p->mouse_mode)
-	    << p->alt_screen << p->sync_output;
+	    << p->alt_screen << p->sync_output << p->in_band_resize;
 	out << p->graphics.data << p->graphics.controls << p->graphics.abandoned;
 	out << p->apc_buffer << p->osc_buffer << p->apc_oversized << p->osc_oversized
 	    << p->dcs_oversized << p->selection_buffer << p->selection_oversized << p->dcs_buffer;
@@ -3553,7 +3584,8 @@ bool bssh_emulator::import_state(const QByteArray &state) {
 	QStringList title_stack;
 	in >> pending_output >> pending_input >> title >> title_stack >> kitty_stacks[0] >> kitty_stacks[1];
 	if (title_stack.size() > BSSH_MAX_TITLE_STACK) return false;
-	in >> modify_other_keys >> mouse_reporting >> mouse_mode >> alt_screen >> sync_output;
+	bool in_band_resize = false;
+	in >> modify_other_keys >> mouse_reporting >> mouse_mode >> alt_screen >> sync_output >> in_band_resize;
 	in >> graphics_data >> graphics_controls >> graphics_abandoned;
 	in >> apc_buffer >> osc_buffer >> apc_oversized >> osc_oversized >> dcs_oversized
 	   >> selection_buffer >> selection_oversized >> dcs_buffer;
@@ -3652,6 +3684,7 @@ bool bssh_emulator::import_state(const QByteArray &state) {
 	for (const bssh_image_placement_t &placement : pictures) p->images.place(placement);
 
 	/* A synchronised frame in progress keeps its hold, and its timeout. */
+	p->in_band_resize = in_band_resize;
 	if (sync_output) p->begin_sync();
 	else p->sync_output = false;
 

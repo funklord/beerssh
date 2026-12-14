@@ -1,0 +1,52 @@
+# DEC 2048, in-band resize (doc/terminal-standards.md): reported when set
+# and at each change, known to DECRQM, cleared by a reset, switched off
+# with the window-size reports, carried to another process.
+
+[[sabotage]]
+name = "setting it says nothing"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\tif (self->in_band_resize) self->report_size();\n"
+replace = ""
+expect = "in_band_resize_reports_in_the_stream"
+
+[[sabotage]]
+name = "a resize is not reported"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (m_private->in_band_resize && changed) m_private->report_size();\n"
+replace = ""
+expect = "in_band_resize_reports_in_the_stream"
+
+[[sabotage]]
+name = "a resize to the same size is reported"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (m_private->in_band_resize && changed) m_private->report_size();\n"
+replace = "\tif (m_private->in_band_resize) m_private->report_size();\n"
+expect = "in_band_resize_reports_in_the_stream"
+
+[[sabotage]]
+name = "a reset leaves it set"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tself->in_band_resize = false;\n"
+replace = ""
+expect = "in_band_resize_reports_in_the_stream"
+
+[[sabotage]]
+name = "DECRQM does not know it"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\treturn self->in_band_resize ? 1 : 2;\n"
+replace = "\t\treturn -1;\n"
+expect = "in_band_resize_reports_in_the_stream"
+
+[[sabotage]]
+name = "it stays behind in a move"
+file = "src/term/emulator_vterm.cpp"
+find = "\tp->in_band_resize = in_band_resize;\n"
+replace = ""
+expect = "in_band_resize_reports_in_the_stream"
+
+[[sabotage]]
+name = "it ignores the window-size switch"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (!self->features.enabled(bssh_term_features_t::WINDOW_SIZE)) return -1;\n\t\treturn self->in_band_resize ? 1 : 2;\n"
+replace = "\t\treturn self->in_band_resize ? 1 : 2;\n"
+expect = "in_band_resize_reports_in_the_stream"

@@ -90,7 +90,7 @@ qtty asks about first it does without when the answer is no.
 | Focus in/out reports (?1004) | xterm | **yes** -- switchable feature, on by default | **uses** -- ?1004 set unconditionally; CSI I/O parsed |
 | Synchronized output (?2026) | contour / iTerm2 spec | **yes** -- implemented in src, DECRQM answered (patch 0004) | **detects** -- ?2026 brackets frames only if DECRQM says usable |
 | Grapheme cluster mode (?2027) | contour spec | **yes** -- vterm-patch/0027; switchable | **no** -- ?2027 never queried or set |
-| In-band resize notifications (?2048) | contour spec | **no** -- ?2048 not recognised | **no** -- ?2048 not used; SIGWINCH plus CSI 8;r;c t parsed |
+| In-band resize notifications (?2048) | contour spec | **yes** -- reported when set and at each change; window-size switch | **no** -- ?2048 not used; SIGWINCH plus CSI 8;r;c t parsed |
 
 ### Mouse
 

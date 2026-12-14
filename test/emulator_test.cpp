@@ -1413,6 +1413,55 @@ void emulator_test::a_program_can_ask_for_a_notification() {
 	QVERIFY(off_spy.isEmpty());
 }
 
+/*
+ * DEC 2048, in-band resize (doc/terminal-standards.md): set, the size is
+ * reported at once in the stream, CSI 48 ; rows ; cols ; height ; width t,
+ * and at every change of it after -- in order with the output, where
+ * SIGWINCH arrives whenever the signal does. DECRQM knows it; a reset and
+ * the window-size switch take it away; it moves with the terminal.
+ */
+void emulator_test::in_band_resize_reports_in_the_stream() {
+	bssh_emulator emulator(20, 4);
+	emulator.set_cell_pixels(9, 20);
+	emulator.take_output();
+
+	emulator.feed(QByteArrayLiteral("\x1b[?2048$p"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?2048;2$y"));
+
+	emulator.feed(QByteArrayLiteral("\x1b[?2048h"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[48;4;20;80;180t"));
+	emulator.feed(QByteArrayLiteral("\x1b[?2048$p"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?2048;1$y"));
+
+	emulator.resize(30, 5);
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[48;5;30;100;270t"));
+	emulator.resize(30, 5);
+	QCOMPARE(emulator.take_output(), QByteArray());
+
+	bssh_emulator copy(30, 5);
+	copy.set_cell_pixels(9, 20);
+	QVERIFY(copy.import_state(emulator.export_state()));
+	copy.take_output();
+	copy.resize(31, 5);
+	QCOMPARE(copy.take_output(), QByteArrayLiteral("\x1b[48;5;31;100;279t"));
+
+	emulator.feed(QByteArrayLiteral("\x1b[?2048l"));
+	emulator.resize(20, 4);
+	QCOMPARE(emulator.take_output(), QByteArray());
+
+	emulator.feed(QByteArrayLiteral("\x1b[?2048h\x1b" "c"));
+	emulator.take_output();
+	emulator.resize(25, 4);
+	QCOMPARE(emulator.take_output(), QByteArray());
+
+	QString error;
+	bssh_emulator off(20, 4);
+	off.set_features(bssh_term_features_t::from_spec(QStringLiteral("-window-size"), error));
+	off.take_output();
+	off.feed(QByteArrayLiteral("\x1b[?2048h\x1b[?2048$p"));
+	QCOMPARE(off.take_output(), QByteArrayLiteral("\x1b[?2048;0$y"));
+}
+
 void emulator_test::sgr_sets_colour_and_attributes() {
 	bssh_emulator emulator(20, 3);
 
