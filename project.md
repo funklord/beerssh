@@ -7177,6 +7177,31 @@ the text's colour, and drew concealed text (SGR 8) as text.
   cursor's line (0021) with an underline active underlines the blanks.
   The underline bit has always done the same.
 
+### 7.0d A program can say a job is done: OSC 9 and OSC 777 -- **[BUILT 2026-12-14]**
+
+A long build over ssh is the reason a phone terminal is left in the
+background. The two common ways for a program to say "done" are OSC 9 (iTerm2's,
+the payload is the message) and OSC 777 `notify;TITLE;BODY` (urxvt's,
+adopted by VTE). Both reach `bssh_platform::notify`, the same path as a
+reconnect or a bell. The notification is titled with the session, plus the
+remote's title if it gave one.
+
+- **Only to somebody not looking**: the session is off screen, or BeerSSH
+  is not the application in front, which is when kitty and iTerm2 show one
+  too. `bssh_session_registry::shows_notification` is that rule, and it is
+  its own function because a test has no desktop to put an app in front.
+- **A remote's text, so bounded**: control characters (C1 included) become
+  spaces, the title is cut at 120 characters and the body at 500, and one
+  session gets one notification per 3 s. Extras are dropped, not queued,
+  so a loop cannot bury the shade.
+- **OSC 9 is shared with ConEmu**, whose numbered commands (9;4 is its
+  progress bar) are not messages. A payload of digits followed by a
+  semicolon is read as one of those, as kitty and WezTerm read it.
+- A terminal feature, `notifications`, on by default like the rest, so
+  BeerSSH can be run without it (`--term-features=-notifications`).
+- **Not built**: kitty's OSC 99, which has its own identifiers, chunks
+  and query. Nothing asks for it here yet.
+
 ### 7.1 Modern terminal extensions — **[DECIDED to support, tiered]**
 
 VT100/xterm is the floor, not the target. Terminals have moved a long way

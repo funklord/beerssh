@@ -1376,6 +1376,43 @@ void emulator_test::underline_styles_and_colours_reach_the_cell_and_stay() {
 	QVERIFY2(reply.contains("4:3") && reply.contains("58:2:1:2:3") && reply.contains(";8"), reply.constData());
 }
 
+/*
+ * OSC 9 and OSC 777;notify (sec 7.0d). ConEmu's numbered commands under 9
+ * (9;4 is its progress bar) are not messages, nor are 777's other
+ * subcommands; a body may hold semicolons; control characters go and the
+ * length is bounded, since this text reaches the notification shade; and
+ * with the feature off, nothing is asked for.
+ */
+void emulator_test::a_program_can_ask_for_a_notification() {
+	bssh_emulator emulator(20, 3);
+	QSignalSpy spy(&emulator, &bssh_emulator::notification_requested);
+
+	emulator.feed(QByteArrayLiteral("\x1b]9;build finished\x07"));
+	emulator.feed(QByteArrayLiteral("\x1b]9;4;1;50\x07\x1b]9;9;\"C:\\\"\x07\x1b]9;12\x07"));
+	emulator.feed(QByteArrayLiteral("\x1b]777;notify;make;done; 0 errors\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b]777;precmd\x07\x1b]9;\x07"));
+	/* libvterm drops a C0 inside the string itself; a C1 arrives as a
+	 * character and is ours to remove -- CSI here, which, unlike NEL, no
+	 * whitespace rule would take away by accident. */
+	emulator.feed(QByteArrayLiteral("\x1b]9;a\tb\xc2\x9b" "c\x07"));
+	emulator.feed("\x1b]9;" + QByteArray(5000, 'x') + "\x07");
+
+	QCOMPARE(spy.size(), 4);
+	QCOMPARE(spy.at(0).at(0).toString(), QString());
+	QCOMPARE(spy.at(0).at(1).toString(), QStringLiteral("build finished"));
+	QCOMPARE(spy.at(1).at(0).toString(), QStringLiteral("make"));
+	QCOMPARE(spy.at(1).at(1).toString(), QStringLiteral("done; 0 errors"));
+	QCOMPARE(spy.at(2).at(1).toString(), QStringLiteral("ab c"));
+	QCOMPARE(spy.at(3).at(1).toString().size(), 500);
+
+	QString error;
+	bssh_emulator off(20, 3);
+	off.set_features(bssh_term_features_t::from_spec(QStringLiteral("-notifications"), error));
+	QSignalSpy off_spy(&off, &bssh_emulator::notification_requested);
+	off.feed(QByteArrayLiteral("\x1b]9;build finished\x07"));
+	QVERIFY(off_spy.isEmpty());
+}
+
 void emulator_test::sgr_sets_colour_and_attributes() {
 	bssh_emulator emulator(20, 3);
 

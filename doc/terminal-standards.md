@@ -151,7 +151,7 @@ qtty asks about first it does without when the answer is no.
 | OSC 52 clipboard write | xterm | **yes** -- off by default, per-host preset; 64 KB cap | **uses** -- OSC 52 c or p, size-capped |
 | OSC 52 clipboard read | xterm | **no** -- deliberately answered with silence | **no** -- deliberately not queried |
 | OSC 133 prompt and command marks | FinalTerm | **no** -- OSC 133 not handled | **no** -- no OSC 133 |
-| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **no** -- OSC 9/777/99 not handled | **no** -- no OSC 9/777/99 |
+| Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- 9 and 777 notify, when not looked at; no 99 | **no** -- no OSC 9/777/99 |
 | OSC 9;4 progress bar | ConEmu / Windows Terminal | **no** -- OSC 9;4 not handled | **no** -- no OSC 9;4 |
 | OSC 22 mouse pointer shape | xterm / kitty | **no** -- OSC 22 not handled | **no** -- no OSC 22 |
 | OSC 66 text sizing | kitty | **no** -- OSC 66 not handled | **no** -- no OSC 66 |

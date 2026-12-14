@@ -1,5 +1,6 @@
 #include "model/session_registry.h"
 
+#include <QGuiApplication>
 #include <QMetaType>
 #include <QPointer>
 #include <QTimer>
@@ -232,6 +233,21 @@ void bssh_session_registry::attach(bssh_session *session) {
 		bssh_platform::instance()->notify(
 		        QStringLiteral("Waiting for you"),
 		        QStringLiteral("%1 -- %2").arg(session->title()).arg(what));
+	});
+
+	/*
+	 * A notification the remote asked for (OSC 9 or 777, sec 7.0d), shown
+	 * when nobody is looking: the session not on screen, or BeerSSH not
+	 * the application in front -- the person who started a build and went
+	 * to read mail is who the sequence exists for, and kitty and iTerm2
+	 * show one only then too. Titled with the session where the remote
+	 * gave no title, so it says where the job was.
+	 */
+	connect(session, &bssh_session::notification_requested, this,
+	        [session](const QString &title, const QString &body) {
+		if (!shows_notification(session->is_on_screen(), QGuiApplication::applicationState())) return;
+		const QString shown = title.isEmpty() ? session->title() : session->title() + QStringLiteral(" -- ") + title;
+		bssh_platform::instance()->notify(shown, body);
 	});
 
 #ifdef Q_OS_ANDROID

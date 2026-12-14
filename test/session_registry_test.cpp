@@ -1079,6 +1079,37 @@ void session_registry_test::a_bell_rings_whoever_is_looking_unless_silenced() {
 	QCOMPARE(rang.size(), 2);
 }
 
+/*
+ * OSC 9 and OSC 777 (sec 7.0d): a program saying a job is done reaches the
+ * notification shade, titled with the session, when nobody is looking --
+ * and not more than once in BSSH_NOTIFICATION_GAP_MS, however fast a
+ * remote asks. The rule for "looking" is tested on its own, since a test
+ * has no desktop to put an app in front.
+ */
+void session_registry_test::a_notification_reaches_whoever_is_not_looking() {
+	QVERIFY(bssh_session_registry::shows_notification(false, Qt::ApplicationActive));
+	QVERIFY(bssh_session_registry::shows_notification(true, Qt::ApplicationInactive));
+	QVERIFY(bssh_session_registry::shows_notification(true, Qt::ApplicationSuspended));
+	QVERIFY(!bssh_session_registry::shows_notification(true, Qt::ApplicationActive));
+
+	QStringList told;
+	QObject sink;
+	QObject::connect(bssh_platform::instance(), &bssh_platform::notified, &sink,
+	                  [&told](const QString &title, const QString &body) {
+		told.append(title + QStringLiteral(": ") + body);
+	});
+
+	bssh_session_registry registry;
+	bssh_session *session = registry.create(profile_for(QStringLiteral("build box"), QStringLiteral("build.example")));
+	session->set_on_screen(false);
+	session->emulator()->feed(QByteArrayLiteral("\x1b]777;notify;make;done in 4 min\x1b\\"));
+	QCOMPARE(told, QStringList { QStringLiteral("build box -- make: done in 4 min") });
+
+	/* Too soon after the last: dropped, not queued. */
+	session->emulator()->feed(QByteArrayLiteral("\x1b]9;again\x07"));
+	QCOMPARE(told.size(), 1);
+}
+
 void session_registry_test::the_window_title_expands_what_the_session_knows() {
 	bssh_session_registry registry;
 

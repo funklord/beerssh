@@ -43,6 +43,8 @@ const entry_t g_features[bssh_term_features_t::FEATURE_COUNT] = {
 		"APC G. Images as base64 with key=value controls." },
 	{ "iterm2-images",
 		"OSC 1337. Images as base64 with iTerm2's own arguments." },
+	{ "notifications",
+		"OSC 9 and OSC 777. A program saying a job is done, as a notification." },
 };
 
 bool g_override_set = false;

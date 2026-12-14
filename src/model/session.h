@@ -2,6 +2,7 @@
 #define BSSH_SESSION_H
 
 #include <QDateTime>
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QObject>
 #include <QSet>
@@ -492,6 +493,14 @@ signals:
 	 */
 	void bell_rang();
 
+	/*
+	 * The remote asked for a notification (OSC 9 or OSC 777, sec 7.0d),
+	 * no more than one every BSSH_NOTIFICATION_GAP_MS: a loop printing
+	 * them would otherwise bury the phone's shade. Whether it is shown,
+	 * which depends on who is looking, is the registry's.
+	 */
+	void notification_requested(const QString &title, const QString &body);
+
 	/* Asked a person something nobody is looking at; `what` says what. */
 	void asking_while_away(const QString &what);
 
@@ -688,6 +697,9 @@ private:
 	bool m_used_key_auth;
 	bool m_password_requested;
 	bool m_on_screen;
+
+	/* When the last notification went out; invalid before the first. */
+	QElapsedTimer m_last_notification;
 	/* How many windows give it a pane, once one has (count_pane). */
 	int m_panes = 0;
 	bool m_pane_counted = false;

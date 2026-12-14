@@ -553,6 +553,16 @@ signals:
 	void bell();
 
 	/*
+	 * OSC 9 (iTerm2's) or OSC 777;notify (urxvt's and VTE's): a program
+	 * asking for a desktop notification, typically that a job is done.
+	 * `title` is empty for OSC 9, which has none. A REQUEST, as the
+	 * clipboard's is: bounded and stripped of control characters here,
+	 * and whether and when it is shown is decided where the session and
+	 * the screen are known (sec 7.0d).
+	 */
+	void notification_requested(const QString &title, const QString &body);
+
+	/*
 	 * The remote asked to put text on the user's clipboard (OSC 52, sec
 	 * 7.1). A REQUEST, not an instruction: whether it is honoured is the
 	 * host's per-host setting, and the decision is made where the setting

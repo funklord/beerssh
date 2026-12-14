@@ -54,6 +54,9 @@ struct bssh_term_features_t {
 		KITTY_GRAPHICS,      /* APC G */
 		ITERM2_IMAGES,       /* OSC 1337 */
 
+		/* Tier 3, added last so no stored index moves. */
+		NOTIFICATIONS,       /* OSC 9 and OSC 777 notify */
+
 		FEATURE_COUNT
 	};
 

@@ -1,0 +1,52 @@
+# OSC 9 and OSC 777 notifications (project.md sec 7.0d): parsed, bounded,
+# switchable, held to one every few seconds, and shown only to somebody
+# not looking at the session.
+
+[[sabotage]]
+name = "ConEmu's progress bar is taken for a message"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (digits > 0 && (digits == payload.size() || payload.at(digits) == ';')) return 1;\n"
+replace = ""
+expect = "a_program_can_ask_for_a_notification"
+
+[[sabotage]]
+name = "a remote's control characters reach the shade"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (u < 0x20 || u == 0x7f || (u >= 0x80 && u < 0xa0)) c = QLatin1Char(' ');\n"
+replace = "\t\tQ_UNUSED(u);\n"
+expect = "a_program_can_ask_for_a_notification"
+
+[[sabotage]]
+name = "a notification is as long as the remote likes"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (text.size() > limit) text = text.left(limit - 1) + QChar(0x2026);\n"
+replace = ""
+expect = "a_program_can_ask_for_a_notification"
+
+[[sabotage]]
+name = "notifications ignore their switch"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (!self->features.enabled(bssh_term_features_t::NOTIFICATIONS)) return 1;\n"
+replace = ""
+expect = "a_program_can_ask_for_a_notification"
+
+[[sabotage]]
+name = "a remote can send notifications as fast as it likes"
+file = "src/model/session.cpp"
+find = "\t\tif (m_last_notification.isValid() && m_last_notification.elapsed() < BSSH_NOTIFICATION_GAP_MS) return;\n"
+replace = ""
+expect = "a_notification_reaches_whoever_is_not_looking"
+
+[[sabotage]]
+name = "a notification is shown to the person looking at the session"
+file = "src/model/session_registry.h"
+find = "\t\treturn !on_screen || state != Qt::ApplicationActive;\n"
+replace = "\t\treturn true || !on_screen || state != Qt::ApplicationActive;\n"
+expect = "a_notification_reaches_whoever_is_not_looking"
+
+[[sabotage]]
+name = "nothing shows a notification"
+file = "src/model/session_registry.cpp"
+find = "\t\tbssh_platform::instance()->notify(shown, body);\n"
+replace = ""
+expect = "a_notification_reaches_whoever_is_not_looking"

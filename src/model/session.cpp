@@ -41,6 +41,11 @@
 /* Often enough that a faithful log keeps room, and rarely enough to cost nothing. */
 static const uint64_t BSSH_RESUME_ACK_EVERY = 64 * 1024;
 
+/* The least time between two notifications from one session (sec 7.0d):
+ * "the build finished" is one event, and a remote printing them in a
+ * loop is not a reason to bury the phone's notification shade. */
+static const int BSSH_NOTIFICATION_GAP_MS = 3000;
+
 bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
     : QObject(parent),
       m_profile(profile),
@@ -115,6 +120,13 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 		 */
 		if (!m_settings.value(QStringLiteral("bell_enabled")).toBool(true)) return;
 		emit bell_rang();
+	});
+
+	connect(m_emulator, &bssh_emulator::notification_requested, this,
+	        [this](const QString &title, const QString &body) {
+		if (m_last_notification.isValid() && m_last_notification.elapsed() < BSSH_NOTIFICATION_GAP_MS) return;
+		m_last_notification.start();
+		emit notification_requested(title, body);
 	});
 
 	connect(m_emulator, &bssh_emulator::title_changed, this, [this](const QString &title) {

@@ -35,6 +35,16 @@ public:
 	explicit bssh_session_registry(QObject *parent = nullptr);
 
 	/*
+	 * Whether a notification a remote asked for (sec 7.0d) is shown: only
+	 * to somebody not looking at the session, which is a session off
+	 * screen or BeerSSH not the application in front. Its own function so
+	 * the rule can be tested without a desktop to put an app in front.
+	 */
+	static bool shows_notification(bool on_screen, Qt::ApplicationState state) {
+		return !on_screen || state != Qt::ApplicationActive;
+	}
+
+	/*
 	 * The one registry this process has (sec 3, core principle 2; sec
 	 * 8.4).
 	 *

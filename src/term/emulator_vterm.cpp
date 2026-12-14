@@ -1235,14 +1235,62 @@ int on_osc_colour(int command, const QByteArray &payload, bssh_emulator_private 
 }
 
 /* iTerm2 inline images: OSC 1337. */
+/*
+ * A notification asked for (sec 7.0d). OSC 9 is iTerm2's, the whole
+ * payload the message; but ConEmu put numbered commands under the same
+ * number -- 9;4;... is its progress bar, which Windows Terminal speaks --
+ * so a payload of digits and a semicolon is one of those and not a
+ * message, as kitty and WezTerm read it. OSC 777 is urxvt's, whose
+ * notify;TITLE;BODY VTE adopted; its other subcommands are not ours. The
+ * text is a remote's and reaches the phone's notification shade, so it is
+ * cut to a length a notification shows and its control characters go.
+ */
+QString notification_text(const QByteArray &bytes, int limit) {
+	QString text = QString::fromUtf8(bytes);
+	for (QChar &c : text) {
+		const ushort u = c.unicode();
+		if (u < 0x20 || u == 0x7f || (u >= 0x80 && u < 0xa0)) c = QLatin1Char(' ');
+	}
+	text = text.simplified();
+	if (text.size() > limit) text = text.left(limit - 1) + QChar(0x2026);
+	return text;
+}
+
+int on_osc_notify(int command, const QByteArray &payload, bssh_emulator_private *self) {
+	if (!self->features.enabled(bssh_term_features_t::NOTIFICATIONS)) return 1;
+
+	QByteArray title, body;
+	if (command == 9) {
+		int digits = 0;
+		while (digits < payload.size() && payload.at(digits) >= '0' && payload.at(digits) <= '9') ++digits;
+		if (digits > 0 && (digits == payload.size() || payload.at(digits) == ';')) return 1;
+		body = payload;
+	} else {
+		if (!payload.startsWith("notify;")) return 1;
+		const QByteArray rest = payload.mid(int(qstrlen("notify;")));
+		const int split = rest.indexOf(';');
+		title = split < 0 ? rest : rest.left(split);
+		body = split < 0 ? QByteArray() : rest.mid(split + 1);
+	}
+
+	const QString shown_title = notification_text(title, 120);
+	const QString shown_body = notification_text(body, 500);
+	if (shown_title.isEmpty() && shown_body.isEmpty()) return 1;
+	emit self->owner->notification_requested(shown_title, shown_body);
+	return 1;
+}
+
 int on_osc(int command, VTermStringFragment frag, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
 	if (command != 1337 && command != 8 && command != 4
-	    && command != 10 && command != 11 && command != 7) {
+	    && command != 10 && command != 11 && command != 7
+	    && command != 9 && command != 777) {
 		return 0;
 	}
 
 	if (!bssh_accumulate(self->osc_buffer, self->osc_oversized, frag)) return 1;
+
+	if (command == 9 || command == 777) return on_osc_notify(command, self->osc_buffer, self);
 
 	/*
 	 * Where the shell is (sec 6.4): OSC 7, and iTerm2's CurrentDir for the
