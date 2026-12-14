@@ -1,3 +1,23 @@
+beerssh (1.02-011) unstable; urgency=medium
+
+  * One corner in every view on a phone, the same as the desktop's: its
+    menus are the desktop's own, with what does not apply greyed, and a
+    handle that a hold puts aside. The host list's Import and Export are
+    in File.
+  * Back to the previous prompt and on to the next (View, Ctrl+Shift+Up
+    and Down) where the shell marks its prompts (OSC 133).
+  * A program can say a job is done (OSC 9, OSC 777): a notification when
+    nobody is looking at that terminal.
+  * Curly, dotted, dashed and double underlines in their own colour
+    (SGR 4:n, 58), as Neovim marks diagnostics; concealed text hidden.
+  * kitty graphics take zlib-compressed pictures, and a query says OK
+    only where the picture would draw: qtty's pictures now show.
+  * The title stack (CSI 22/23 t), ITU's colon colours, CSI 18 t, OSC 12's
+    query, in-band resize (mode 2048), and kitty's base layout key on
+    Linux and Windows.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 14 Dec 2026 19:09:29 +0100
+
 beerssh (1.02-010) unstable; urgency=medium
 
   * beersshd serves again by itself after it is updated, when it was
