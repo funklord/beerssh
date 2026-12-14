@@ -1305,10 +1305,13 @@ void sshd_test::a_login_tunnels_to_adb_and_nowhere_else() {
 	QCOMPARE(adbd.accepted.load(), 2);
 	{
 		QMutexLocker locked(&log_lock);
+		/* Opened at the port, and closed with what it carried: "hello adbd\n" each way. */
 		const QString opened = QStringLiteral(": a tunnel to adb opened at port %1").arg(connect_port);
-		QVERIFY2(std::any_of(log.cbegin(), log.cend(),
-		                     [&opened](const QString &line) { return line.endsWith(opened); }),
-		         qPrintable(log.join(QLatin1Char('\n'))));
+		const QString closed = QStringLiteral(": the tunnel to adb closed, 11 bytes sent and 11 received");
+		for (const QString &wanted : { opened, closed })
+			QVERIFY2(std::any_of(log.cbegin(), log.cend(),
+			                     [&wanted](const QString &line) { return line.endsWith(wanted); }),
+			         qPrintable(log.join(QLatin1Char('\n'))));
 	}
 	disconnect(logging);
 

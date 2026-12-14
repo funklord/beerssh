@@ -36,3 +36,10 @@ file = "src/sshd/sshd.cpp"
 find = "a tunnel to %2 opened at port %3\")"
 replace = "a tunnel to %2 opened, port %3\")"
 expect = "a_login_tunnels_to_adb_and_nowhere_else"
+
+[[sabotage]]
+name = "a tunnel's end is not logged"
+file = "src/sshd/sshd.cpp"
+find = "\t\t\tlog_tunnel_closed(served);   /* before the close, which ends the client */\n"
+replace = ""
+expect = "a_login_tunnels_to_adb_and_nowhere_else"

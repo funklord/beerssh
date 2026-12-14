@@ -754,6 +754,16 @@ ever opened** before the handset disconnected — while the instance that
 aborted was a menu tap. So the run does not touch the case. It is here so
 nobody repeats it believing it settled something.
 
+**A second instance of ours, on the Fold, 2026-12-12 16:23** (1.02-003,
+Android 15), found 2026-12-14 in Android's dropbox and in `dumpsys activity
+exit-info` read through beersshd (sec 19.8): SIGABRT with the same abort
+message, the main loop in `QRhiBackingStore::flush` -> `QRhi::create` ->
+`QOpenGLContext::makeCurrent` -- a first flush creating its surface, which is
+the surface-creation trigger this entry suspects. The holder line was not
+captured: the dropbox tombstone carries no log section and logcat no longer
+went back that far. Accessibility was off on the Fold when looked at, two
+days later; whether it was on at the time is not known.
+
 **And the sibling comparison cuts the other way, which is worth knowing
 before quoting "same population".** hydra has no accessibility code at all
 — not one `setAccessibleName` anywhere in its `src/`. A screen reader gets
@@ -22552,6 +22562,35 @@ the log line now names the port the tunnel opened at: 5555 is adb tcpip's,
 any other wireless debugging's, found by mDNS -- which is what to read when
 it is first switched on. (`screencap` on the Fold prints a warning about its
 two displays ahead of the PNG, through the tunnel or not; `-d` names one.)
+
+**Discovery seen on the Fold, the same day**, wireless debugging switched
+on for the test and off again after: adbd listened on 39697 beside 5555, and
+the phone's own socket table showed beersshd's tunnel connected to 39697 --
+the port SshdAdb found by mDNS, not the fallback. Through it `adb connect`
+worked and `adb shell` ran as uid 2000. **But about one connect in three
+fails, and it is adb's, not the tunnel's.** Ten connects through the tunnel
+failed three times, ten straight to 10.0.0.107:39697 none; twelve through a
+plain local TCP proxy to the same port, with beersshd nowhere in the path,
+failed five times. The proxy's byte log says why: in every failure the
+computer's adb (platform-tools 37.0.1) sent its TLS ClientHello before its
+own STLS packet, and adbd, reading a TLS record where it waits for a
+packet, hung up ("read failed" in adbd's log, "Handshake failed ...
+invalid library" in adb's); in every success STLS went first. A race in
+adb's client that a connection to a loopback address loses and one across
+the LAN did not, in these counts. So: **retry `adb connect`**, or use 5555
+after an `adb tcpip 5555`, which has no TLS. Rejected: beersshd reordering
+the client's bytes to put STLS first -- a relay that rewrites the stream it
+carries, to work round a client, is the wrong layer. And because the
+failure showed only in adbd's own log, a tunnel's end is now logged too,
+with the bytes each way: a few hundred sent and 24 received is this race,
+megabytes is a session that worked.
+
+**The reading tools on the Fold.** DUMP and PACKAGE_USAGE_STATS were
+granted to beersshd by `pm grant` (2026-12-14, the holder's "edit
+permissions" route); `ssh phone dumpsys activity exit-info se.vibes.beerssh`
+then answered from the computer with no adb, and named the abort of sec
+5.4's EGL entry (2026-12-12) among BeerSSH's exits.
+
 Port forwarding stays a non-goal for BeerSSH itself
 (sec 1); this is beersshd reaching one service of its own phone.
 

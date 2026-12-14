@@ -230,6 +230,11 @@ struct served_channel_t {
 	bool watching_errors = false;
 	int status = -1;
 
+	/* A tunnel's place and what it carried, for the line its end logs. */
+	QString tunnel_to;
+	qint64 tunnel_sent = 0;       /* client to the place */
+	qint64 tunnel_received = 0;   /* the place to the client */
+
 	~served_channel_t() {
 		/* Only where the connection ended before its loop did: the loop reaps its own. */
 		if (helper.pid >= 0) {
@@ -796,6 +801,20 @@ void watch(served_channel_t *served, ssh_event loop, bool stopping) {
 	}
 }
 
+/*
+ * A tunnel's end, with what it carried each way: one that closed after a
+ * few hundred bytes is told from one that worked without the phone's own
+ * log (sec 19.8: adb's client sometimes sends TLS before its STLS, and
+ * adbd hangs up).
+ */
+void log_tunnel_closed(served_channel_t *served) {
+	emit served->connection->owner->logged(
+	        QStringLiteral("%1: the tunnel to %2 closed, %3 bytes sent and %4 received")
+	                .arg(served->connection->peer, served->tunnel_to)
+	                .arg(served->tunnel_sent)
+	                .arg(served->tunnel_received));
+}
+
 /* As much of `bytes` as the client's window takes now; the rest waits. */
 void send_some(ssh_channel channel, QByteArray *bytes, bool errors) {
 	if (bytes->isEmpty()) return;
@@ -832,6 +851,7 @@ bool pump_helper(served_channel_t *served) {
 			                            size_t(served->to_helper.size()), BSSH_MSG_NOSIGNAL);
 			if (sent > 0) {
 				served->to_helper.remove(0, int(sent));
+				served->tunnel_sent += sent;
 			} else if (sent < 0 && errno == EINTR) {
 				continue;
 			} else if (sent < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
@@ -848,13 +868,16 @@ bool pump_helper(served_channel_t *served) {
 		}
 	}
 
+	const qint64 waiting = served->from_helper.size();
 	send_some(channel, &served->from_helper, false);
+	served->tunnel_received += waiting - served->from_helper.size();
 	send_some(channel, &served->errors_out, true);
 
 	if (served->output_ended && served->errors_ended && served->from_helper.isEmpty()
 	    && served->errors_out.isEmpty()) {
 		/* A tunnel ends as a forwarded connection does: EOF and close, no status. */
 		if (served->kind == served_channel_t::TUNNEL) {
+			log_tunnel_closed(served);   /* before the close, which ends the client */
 			if (ssh_channel_is_open(channel)) {
 				ssh_channel_send_eof(channel);
 				ssh_channel_close(channel);
@@ -1000,6 +1023,7 @@ void bssh_sshd::serve_channels(connection_t *connection) {
 		if (served->kind != served_channel_t::HELPER && served->kind != served_channel_t::TUNNEL) continue;
 		watch(served.get(), loop, true);
 		if (served->helper.io >= 0) ::shutdown(served->helper.io, SHUT_RDWR);
+		if (served->kind == served_channel_t::TUNNEL) log_tunnel_closed(served.get());
 	}
 	for (const std::unique_ptr<served_channel_t> &served : connection->channels) {
 		if (served->kind != served_channel_t::HELPER) continue;
@@ -1147,6 +1171,7 @@ int on_message(ssh_session session, ssh_message message, void *userdata) {
 	served->connection = connection;
 	served->channel = channel;
 	served->kind = served_channel_t::TUNNEL;
+	served->tunnel_to = QString::fromUtf8(host);
 	served->helper.io = fd;
 	served->errors_ended = true;   /* a socket has no stderr */
 	connection->channels.push_back(std::move(served));
