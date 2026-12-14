@@ -19,7 +19,7 @@ expect = "underline_styles_and_colours_reach_the_cell_and_stay"
 [[sabotage]]
 name = "the screen does not keep the underline's colour"
 file = "vterm/src/screen.c"
-find = "  cell->ul = intcell->pen.ul;\n"
+find = "  cell->ul = intcell->pen.ul;"
 replace = ""
 expect = "underline_styles_and_colours_reach_the_cell_and_stay"
 
