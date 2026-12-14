@@ -21,8 +21,8 @@ expect = "kitty_event_types_report_repeats_and_releases"
 [[sabotage]]
 name = "the shifted key is never reported"
 file = "src/term/emulator_vterm.cpp"
-find = "\t\talternate = ':' + QByteArray::number(uint(event.shifted));"
-replace = "\t\talternate = QByteArray();"
+find = "\t\tif (shifted) alternate = ':' + QByteArray::number(uint(event.shifted));"
+replace = "\t\tif (shifted) alternate = QByteArray();"
 expect = "kitty_all_keys_as_escapes_with_text_and_alternates"
 
 # The protocol forbids control codes in the associated text; Ctrl+A's

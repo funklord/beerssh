@@ -3165,9 +3165,20 @@ bool bssh_emulator::send_key_event(const key_event_t &event) {
 	const bool ctrl_or_alt = event.modifiers & (MOD_CTRL | MOD_ALT);
 	if (!all && !((flags & 1) && ctrl_or_alt)) return type == EVENT_RELEASE;
 
+	/*
+	 * Flag 4's alternates: the shifted key, with Shift held, and the base
+	 * layout key -- the same physical key on a US PC-101 layout, which a
+	 * program binds by so a shortcut stays on its key under any layout.
+	 * Each only when it says something the code does not; the base alone
+	 * leaves the shifted field empty, code::base, as the protocol writes it.
+	 */
 	QByteArray alternate;
-	if (alternates && (event.modifiers & MOD_SHIFT) && event.shifted && event.shifted != event.code)
-		alternate = ':' + QByteArray::number(uint(event.shifted));
+	if (alternates) {
+		const bool shifted = (event.modifiers & MOD_SHIFT) && event.shifted && event.shifted != event.code;
+		const bool base = event.base && event.base != event.code;
+		if (shifted) alternate = ':' + QByteArray::number(uint(event.shifted));
+		if (base) alternate = (shifted ? alternate : QByteArrayLiteral(":")) + ':' + QByteArray::number(uint(event.base));
+	}
 
 	/* Only what a press or repeat produced, and never a control code. */
 	QByteArray text;

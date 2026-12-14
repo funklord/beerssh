@@ -110,7 +110,7 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| kitty keyboard protocol (CSI > u, CSI ? u, progressive flags) | kitty | **yes** -- push/pop/set/query, all 5 flags; switchable | **detects** -- CSI ? u asked; pushes flag 1 (27 for releases) if answered |
+| kitty keyboard protocol (CSI > u, CSI ? u, progressive flags) | kitty | **yes** -- all 5 flags; flag 4's base key on Linux and Windows only | **detects** -- CSI ? u asked; pushes flag 1 (27 for releases) if answered |
 | xterm modifyOtherKeys (CSI > 4 ; n m) | xterm | **yes** -- level 3 clamped to 2; XTQMODKEYS answered | **no** -- not set; CSI 27;m;k ~ not decoded |
 | Modified cursor and function keys (CSI 1;5A etc.) | xterm | **yes** -- xterm-style CSI 1;mod X | **parses** -- xterm modifier parameter decoded on CSI A-D, ~, P-S |
 

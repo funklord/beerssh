@@ -7284,7 +7284,8 @@ best one it can:
     resets the flags -- including a base entry set with `CSI = u`.
   - **Limits, stated rather than hidden**: Qt gives no physical key for a
     shifted symbol, so Shift+1 reports `!` with Shift spent rather than the 1
-    key with Shift held; the base-layout alternate key is not sent; and
+    key with Shift held; ~~the base-layout alternate key is not sent~~ (sent
+    since 2026-12-14, below); and
     modifiers are reported as the LEFT keys, since Qt does not say which
     side. ~~Keypad keys are not told from the main block; Super is a key but
     not a modifier bit.~~ **Both closed 2026-10-01.** Super is our
@@ -7298,6 +7299,16 @@ best one it can:
     every-key-as-escape each committed character is its own press with a
     release straight after -- which is also all Android's soft keyboard can
     give.
+  - **The base-layout key, 2026-12-14**, which qtty asked for: flag 4's
+    third field, the same physical key on a US PC-101 layout, so a program
+    can bind a shortcut that stays on its key under any layout. It comes
+    from the native scan code (`us_layout_key` in `input/input_router.cpp`).
+    On Linux, X and Wayland give evdev's code plus 8, and on Windows set 1,
+    whose main-block numbers are evdev's. It is sent only when it differs
+    from the key's own code (`CSI 1092::97u`, the A key typing ef under a
+    Russian layout). **Not on macOS or Android**: macOS numbers its keys
+    otherwise, and Qt on Android passes no scan code. There the field is
+    left out, not guessed. `tool/sabotage/kitty-base-key.toml`.
   - Guarded by `tool/sabotage/kitty-keyboard.toml`, sixteen edits.
   - **And checked by kitty itself, 2026-10-01**, because the router's tests
     compare against sequences written from the specification, and a

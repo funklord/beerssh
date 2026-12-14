@@ -36,6 +36,36 @@ bool chord_matches(const bssh_input_router::chord_t &chord, int key, Qt::Keyboar
 	return key == chord.key && (modifiers & meaningful) == chord.modifiers;
 }
 
+/*
+ * The key a native scan code names on a US PC-101 layout, unshifted, or 0
+ * (kitty's base layout key, flag 4). On Linux, X and Wayland both give the
+ * kernel's evdev code plus 8; on Windows the PC's set-1 code, whose main
+ * block numbers are evdev's, the kernel having taken them from it. macOS
+ * numbers its keys otherwise, and Qt on Android passes no scan code, so
+ * there the field is left out rather than guessed.
+ */
+char32_t us_layout_key(quint32 native) {
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+	if (native < 8) return 0;
+	const quint32 code = native - 8;
+#elif defined(Q_OS_WIN)
+	const quint32 code = native & 0xff;
+#else
+	const quint32 code = 0;
+	Q_UNUSED(native);
+#endif
+	static const char row_digits[] = "1234567890-=";     /* 2-13 */
+	static const char row_top[] = "qwertyuiop[]";        /* 16-27 */
+	static const char row_home[] = "asdfghjkl;'`";       /* 30-41 */
+	static const char row_bottom[] = "\\zxcvbnm,./";    /* 43-53 */
+	if (code >= 2 && code <= 13) return char32_t(row_digits[code - 2]);
+	if (code >= 16 && code <= 27) return char32_t(row_top[code - 16]);
+	if (code >= 30 && code <= 41) return char32_t(row_home[code - 30]);
+	if (code >= 43 && code <= 53) return char32_t(row_bottom[code - 43]);
+	if (code == 57) return U' ';
+	return 0;
+}
+
 int emulator_key_for(int qt_key) {
 	switch (qt_key) {
 	case Qt::Key_Return:
@@ -807,6 +837,7 @@ bool bssh_input_router::kitty_event_for(QKeyEvent *event,
 	 * the physical key.
 	 */
 	for (uint c : event->text().toUcs4()) out.text.append(c);
+	out.base = us_layout_key(event->nativeScanCode());
 
 	const int qt_key = event->key();
 	if (qt_key >= Qt::Key_A && qt_key <= Qt::Key_Z) {

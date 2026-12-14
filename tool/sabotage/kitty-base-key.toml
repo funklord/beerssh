@@ -1,0 +1,23 @@
+# kitty keyboard flag 4's base layout key (project.md sec 7, doc/terminal-
+# standards.md): the physical key on a US layout, from the scan code.
+
+[[sabotage]]
+name = "the scan code is read without X's offset"
+file = "src/input/input_router.cpp"
+find = "\tconst quint32 code = native - 8;\n"
+replace = "\tconst quint32 code = native;\n"
+expect = "kitty_all_keys_as_escapes_with_text_and_alternates"
+
+[[sabotage]]
+name = "the base layout key is never sent"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tconst bool base = event.base && event.base != event.code;\n"
+replace = "\t\tconst bool base = false;\n"
+expect = "kitty_all_keys_as_escapes_with_text_and_alternates"
+
+[[sabotage]]
+name = "the base layout key is sent even when it is the key"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tconst bool base = event.base && event.base != event.code;\n"
+replace = "\t\tconst bool base = event.base;\n"
+expect = "kitty_all_keys_as_escapes_with_text_and_alternates"

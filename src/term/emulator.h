@@ -245,6 +245,7 @@ public:
 		int key = KEY_NONE;             /* a functional key, or KEY_NONE */
 		char32_t code = 0;              /* the UNSHIFTED key, for a text key */
 		char32_t shifted = 0;           /* what shift made of it, when held */
+		char32_t base = 0;              /* the key on a US PC-101 layout, 0 unknown */
 		QList<uint> text;               /* the text the key produced */
 		quint8 modifiers = 0;
 		int type = EVENT_PRESS;

@@ -1879,6 +1879,27 @@ void input_router_test::kitty_all_keys_as_escapes_with_text_and_alternates() {
 	QCOMPARE(press(router, emulator, Qt::Key_A, Qt::NoModifier, QStringLiteral("a")),
 	          QByteArrayLiteral("\x1b[97u"));
 
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+	/*
+	 * And the base layout key, the physical key on a US layout, from the
+	 * scan code (X's and Wayland's are evdev's plus 8): the A key under a
+	 * Russian layout types ef and is bound as a, while a key that is what
+	 * the US layout has there says nothing more. Both fields, when Shift
+	 * is held too; the base alone leaves the shifted one empty.
+	 */
+	const auto at = [&](quint32 scan, int key, Qt::KeyboardModifiers modifiers, const QString &text) {
+		QKeyEvent event(QEvent::KeyPress, key, modifiers, scan, 0, 0, text);
+		router.handle_key(&event);
+		return emulator.take_output();
+	};
+	QCOMPARE(at(30 + 8, Qt::Key_A, Qt::NoModifier, QStringLiteral("a")), QByteArrayLiteral("\x1b[97u"));
+	QCOMPARE(at(30 + 8, 0x0444, Qt::NoModifier, QStringLiteral("\u0444")), QByteArrayLiteral("\x1b[1092::97u"));
+	QCOMPARE(at(30 + 8, 0x0424, Qt::ShiftModifier, QStringLiteral("\u0424")),
+	         QByteArrayLiteral("\x1b[1092:1060:97;2u"));
+	QCOMPARE(at(43 + 8, 0x0451, Qt::NoModifier, QStringLiteral("\u0451")), QByteArrayLiteral("\x1b[1105::92u"));
+	QCOMPARE(at(2 + 8, Qt::Key_Ampersand, Qt::NoModifier, QStringLiteral("&")), QByteArrayLiteral("\x1b[38::49u"));
+#endif
+
 	/* With event types, a text key's release, and no text on it. */
 	emulator.feed(QByteArrayLiteral("\x1b[=27u"));
 	QCOMPARE(press(router, emulator, Qt::Key_A, Qt::NoModifier, QStringLiteral("a")),
