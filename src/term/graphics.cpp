@@ -245,6 +245,10 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	 * pictures arrived compressed, decoded as raw pixels, and were never
 	 * drawn (doc/terminal-standards.md, 2026-12-14).
 	 */
+	result.controls = controls;
+	result.quiet = controls.value(QStringLiteral("q")).toInt();
+	result.move_cursor = controls.value(QStringLiteral("C")) != QStringLiteral("1");
+
 	if (action == QStringLiteral("q")) {
 		result.action = bssh_graphics_result_t::ACKNOWLEDGE;
 		result.id = controls.value(QStringLiteral("i")).toInt();
@@ -256,6 +260,21 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	if (action == QStringLiteral("d")) {
 		result.action = bssh_graphics_result_t::DELETE_IMAGES;
 		result.id = controls.value(QStringLiteral("i")).toInt();
+		return result;
+	}
+
+	/*
+	 * a=p shows an image kept by an earlier a=t or a=T. It carries no
+	 * data, so it never touches the transmission in progress: qtty's
+	 * raster example re-places its last frame whenever nothing moved,
+	 * and that frame came out blank because this was not understood.
+	 */
+	if (action == QStringLiteral("p")) {
+		result.action = bssh_graphics_result_t::PLACE_STORED;
+		result.id = chunk_controls.value(QStringLiteral("i")).toInt();
+		result.controls = chunk_controls;
+		result.quiet = chunk_controls.value(QStringLiteral("q")).toInt();
+		result.move_cursor = chunk_controls.value(QStringLiteral("C")) != QStringLiteral("1");
 		return result;
 	}
 
@@ -303,12 +322,55 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	transmission.data.clear();
 	transmission.controls.clear();
 
-	if (image.isNull()) return result;
+	result.id = controls.value(QStringLiteral("i")).toInt();
+
+	/*
+	 * A transmission that will not decode is answered, as kitty answers
+	 * it, where the client gave an id to answer to and did not ask for
+	 * quiet. Silence here left a client unable to tell a picture the
+	 * terminal refused from one still on its way.
+	 */
+	if (image.isNull()) {
+		if (result.id > 0) {
+			result.action = bssh_graphics_result_t::ACKNOWLEDGE;
+			result.error = QByteArrayLiteral("EINVAL:could not load that image");
+		}
+		return result;
+	}
+
+	result.kept = image;
+	if (action == QStringLiteral("t")) {
+		result.action = bssh_graphics_result_t::TRANSMIT;
+		return result;
+	}
 
 	result.action = bssh_graphics_result_t::PLACE;
-	result.placement.id = controls.value(QStringLiteral("i")).toInt();
-	result.placement.image = image;
-	result.placement.z = controls.value(QStringLiteral("z")).toInt();
+	result.placement = bssh_kitty_placement(image, controls, cell_width, cell_height);
+	return result;
+}
+
+bssh_image_placement_t bssh_kitty_placement(const QImage &image,
+                                            const QMap<QString, QString> &controls,
+                                            int cell_width, int cell_height) {
+	bssh_image_placement_t placement;
+	placement.id = controls.value(QStringLiteral("i")).toInt();
+	placement.placement_id = controls.value(QStringLiteral("p")).toInt();
+	placement.z = controls.value(QStringLiteral("z")).toInt();
+
+	/*
+	 * x, y, w, h: the part of the image to show, in its pixels; 0 for w
+	 * or h means to the edge. Clipped to the image, so a rectangle the
+	 * client got wrong shows less rather than reading outside it.
+	 */
+	const int x = qMax(0, controls.value(QStringLiteral("x")).toInt());
+	const int y = qMax(0, controls.value(QStringLiteral("y")).toInt());
+	const int w = controls.value(QStringLiteral("w")).toInt();
+	const int h = controls.value(QStringLiteral("h")).toInt();
+	const QRect whole = image.rect();
+	const QRect wanted = QRect(x, y, w > 0 ? w : whole.width() - x,
+	                           h > 0 ? h : whole.height() - y).intersected(whole);
+	if (wanted.isEmpty()) return placement;
+	placement.image = wanted == whole ? image : image.copy(wanted);
 
 	/*
 	 * c/r are the footprint the remote asked for, in cells. Without them
@@ -318,14 +380,13 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	 */
 	const int cols = controls.value(QStringLiteral("c")).toInt();
 	const int rows = controls.value(QStringLiteral("r")).toInt();
-	result.placement.cols = qMin(cols > 0 ? cols
-	                                       : (image.width() + cell_width - 1) / qMax(1, cell_width),
-	                             BSSH_MAX_IMAGE_CELLS);
-	result.placement.rows = qMin(rows > 0 ? rows
-	                                       : (image.height() + cell_height - 1) / qMax(1, cell_height),
-	                             BSSH_MAX_IMAGE_CELLS);
-
-	return result;
+	placement.cols = qMin(cols > 0 ? cols
+	                                : (placement.image.width() + cell_width - 1) / qMax(1, cell_width),
+	                      BSSH_MAX_IMAGE_CELLS);
+	placement.rows = qMin(rows > 0 ? rows
+	                                : (placement.image.height() + cell_height - 1) / qMax(1, cell_height),
+	                      BSSH_MAX_IMAGE_CELLS);
+	return placement;
 }
 
 bssh_graphics_result_t bssh_parse_iterm2(const QByteArray &payload,
@@ -492,4 +553,32 @@ bssh_graphics_result_t bssh_parse_sixel(const QByteArray &payload,
 
 	return result;
 #endif
+}
+
+void bssh_kitty_kept_t::keep(int id, const QImage &image) {
+	forget(id);
+	if (image.isNull()) return;
+
+	m_images.insert(id, image);
+	m_order.append(id);
+	m_bytes += image.sizeInBytes();
+
+	while (m_order.size() > 1 &&
+	       (m_bytes > BSSH_MAX_KEPT_IMAGE_BYTES || m_order.size() > BSSH_MAX_KEPT_IMAGES)) {
+		forget(m_order.first());
+	}
+}
+
+void bssh_kitty_kept_t::forget(int id) {
+	const auto found = m_images.constFind(id);
+	if (found == m_images.constEnd()) return;
+	m_bytes -= found->sizeInBytes();
+	m_images.erase(found);
+	m_order.removeOne(id);
+}
+
+void bssh_kitty_kept_t::clear() {
+	m_images.clear();
+	m_order.clear();
+	m_bytes = 0;
 }

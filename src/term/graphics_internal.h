@@ -1,6 +1,9 @@
 #ifndef BSSH_GRAPHICS_INTERNAL_H
 #define BSSH_GRAPHICS_INTERNAL_H
 
+#include <QHash>
+#include <QImage>
+#include <QList>
 #include <QMap>
 #include <QString>
 
@@ -27,7 +30,13 @@ struct bssh_graphics_result_t {
 		 * no image is stored and nothing is drawn. It carries an id so
 		 * the answer can be matched to the question.
 		 */
-		ACKNOWLEDGE
+		ACKNOWLEDGE,
+
+		/* kitty a=t: decoded and kept under its id, not shown. */
+		TRANSMIT,
+
+		/* kitty a=p: show an image kept earlier, by its id. */
+		PLACE_STORED
 	};
 
 	action_t action;
@@ -36,8 +45,37 @@ struct bssh_graphics_result_t {
 	QByteArray error;
 	bssh_image_placement_t placement;
 
-	bssh_graphics_result_t() : action(NOTHING), id(0) {}
+	/*
+	 * kitty only. The image as sent, before any source rectangle: what
+	 * a=t and a=T keep under the id, so a later a=p can show a
+	 * different part of it.
+	 */
+	QImage kept;
+
+	/*
+	 * kitty only: the controls of the whole transmission, for what the
+	 * emulator decides -- delete selectors, a=p's footprint -- and q=,
+	 * which says which answers the client wants (0 all, 1 errors only,
+	 * 2 none).
+	 */
+	QMap<QString, QString> controls;
+	int quiet;
+
+	/* C=1: the cursor stays where it was. */
+	bool move_cursor;
+
+	bssh_graphics_result_t() : action(NOTHING), id(0), quiet(0), move_cursor(true) {}
 };
+
+/*
+ * A kitty placement of `image` as the controls ask: the source rectangle
+ * (x, y, w, h) cut from it, the footprint in cells (c, r, else from the
+ * pixel size), z and the placement id. Shared by a=T, which places what
+ * it has just decoded, and a=p, which places what a=t kept.
+ */
+bssh_image_placement_t bssh_kitty_placement(const QImage &image,
+                                            const QMap<QString, QString> &controls,
+                                            int cell_width, int cell_height);
 
 /*
  * State for a chunked transmission -- a large image does not arrive in one
@@ -80,6 +118,30 @@ struct bssh_graphics_transmission_t {
 	 * reads as the terminal having stopped accepting images.
 	 */
 	bool abandoned = false;
+};
+
+/*
+ * The images kitty's a=t and a=T keep under their ids, for a=p to show
+ * again. Bounded by bytes and by count, oldest kept dropped first: a
+ * program numbering every frame afresh would otherwise keep every frame
+ * it ever sent. Pictures on screen share their pixels with this, so
+ * keeping one costs nothing more while it is shown.
+ */
+const qint64 BSSH_MAX_KEPT_IMAGE_BYTES = 64 * 1024 * 1024;
+const int BSSH_MAX_KEPT_IMAGES = 512;
+
+struct bssh_kitty_kept_t {
+	void keep(int id, const QImage &image);
+	QImage find(int id) const { return m_images.value(id); }
+	void forget(int id);
+	void clear();
+	QList<int> ids() const { return m_order; }
+	qint64 bytes() const { return m_bytes; }
+
+private:
+	QHash<int, QImage> m_images;
+	QList<int> m_order;      /* oldest first */
+	qint64 m_bytes = 0;
 };
 
 bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,

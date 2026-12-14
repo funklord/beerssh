@@ -88,6 +88,8 @@ struct bssh_emulator_private {
 	QString term_name;
 	bool sync_output;
 	bool sync_damage_pending;
+	/* A picture placed, moved or deleted while 2026 holds the frame. */
+	bool sync_images_pending;
 
 	/*
 	 * DEC 2048, in-band resize: the remote asked to be told the size in
@@ -134,6 +136,7 @@ struct bssh_emulator_private {
 	 */
 	bool resizing = false;
 	bssh_graphics_transmission_t graphics;   /* chunked kitty transmissions */
+	bssh_kitty_kept_t kitty_kept;            /* a=t's images, for a=p */
 	bssh_term_features_t features;
 	QByteArray apc_buffer;        /* an APC split across reads */
 	QByteArray osc_buffer;
@@ -206,6 +209,10 @@ struct bssh_emulator_private {
 	int cursor_blink = -1;
 
 	void apply_graphics(const bssh_graphics_result_t &result);
+	void place_image(bssh_image_placement_t placement, bool move_cursor);
+	void kitty_answer(const bssh_graphics_result_t &result, const QByteArray &error);
+	void delete_kitty_images(const bssh_graphics_result_t &result);
+	void retransmit(int id, const QImage &image);
 
 	/* Feeds the owed cursor-down, if there is one. */
 	void settle_cursor_advance();
@@ -227,6 +234,7 @@ struct bssh_emulator_private {
 	void emit_damage();
 	void begin_sync();
 	void end_sync();
+	void announce_images();
 
 	void begin_link(const QString &uri);
 	void end_link();
@@ -237,7 +245,7 @@ struct bssh_emulator_private {
 	    : vt(nullptr), vts(nullptr), screen(cols, rows), owner(owner),
 	      modify_other_keys(0), mouse_reporting(false), mouse_mode(0), alt_screen(false),
 	    term_name(QStringLiteral("xterm-256color")), sync_output(false),
-	      sync_damage_pending(false), sync_timeout(nullptr),
+	      sync_damage_pending(false), sync_images_pending(false), sync_timeout(nullptr),
 	      next_link_id(0), open_link_id(0), link_start_row(0), link_start_col(0), cell_width(8), cell_height(16),
 	      foreground_rgb(qRgb(0xdc, 0xdc, 0xdc)),
 	      background_rgb(qRgb(0x1c, 0x1c, 0x1c)),
@@ -437,7 +445,7 @@ int on_move_rect(VTermRect dest, VTermRect src, void *user) {
 		 * the rows agree only once both have moved.
 		 */
 		self->images.forget_beyond(self->scrollback.count());
-		emit self->owner->images_changed();
+		self->announce_images();
 	}
 
 	/*
@@ -1762,7 +1770,7 @@ void push_top_line(bssh_emulator_private *self, int cols, bool continuation,
 	 * hundred more lines scrolling back found it beside the wrong text.
 	 */
 	if (!self->resizing && self->images.pushed_into_history(1))
-		emit self->owner->images_changed();
+		self->announce_images();
 
 	emit self->owner->scrollback_changed();
 }
@@ -2544,6 +2552,26 @@ void bssh_emulator_private::end_sync() {
 		sync_damage_pending = false;
 		emit_damage();
 	}
+	if (sync_images_pending) {
+		sync_images_pending = false;
+		emit owner->images_changed();
+	}
+}
+
+/*
+ * Pictures wait for the frame as text does. The view repaints from the
+ * live screen and the live store, so a picture announced mid-frame drew
+ * that frame half-done: qtty's raster example clears its pictures and
+ * places the next inside one ?2026 bracket, and a repaint between the two
+ * showed nothing at all -- a flicker per frame on a slow link, where the
+ * bracket spans several reads.
+ */
+void bssh_emulator_private::announce_images() {
+	if (sync_output) {
+		sync_images_pending = true;
+		return;
+	}
+	emit owner->images_changed();
 }
 
 void bssh_emulator_private::apply_pending_links() {
@@ -2675,32 +2703,81 @@ void bssh_emulator_private::end_link() {
 	open_link_id = 0;
 }
 
+void bssh_emulator_private::place_image(bssh_image_placement_t placement, bool move_cursor) {
+	/*
+	 * Placed at the cursor, which is where every one of the three
+	 * protocols puts an image, and the cursor then advances past it
+	 * the way a wide glyph advances past its cells -- unless kitty's C=1
+	 * asked it to stay, which a program drawing a whole screen of
+	 * pictures does so that nothing scrolls under them.
+	 */
+	placement.row = screen.cursor_row();
+	placement.col = screen.cursor_col();
+	images.place(placement);
+	if (move_cursor) pending_cursor_advance = qMax(pending_cursor_advance, placement.rows);
+
+	announce_images();
+	notify_damaged();
+}
+
+/*
+ * kitty's answer to a transmission or a placement: only where the client
+ * gave an id to answer to, and not where q= asked for quiet -- q=1 keeps
+ * the errors, q=2 drops them too. The OK is what a sender paces itself
+ * by (doc/terminal-standards.md, "Pace by the answers").
+ */
+void bssh_emulator_private::kitty_answer(const bssh_graphics_result_t &result,
+                                         const QByteArray &error) {
+	if (result.id <= 0) return;
+	if (error.isEmpty() ? result.quiet >= 1 : result.quiet >= 2) return;
+
+	QByteArray answer = QByteArrayLiteral("\x1b_Gi=") + QByteArray::number(result.id);
+	const int placement_id = result.controls.value(QStringLiteral("p")).toInt();
+	if (placement_id > 0) answer += ",p=" + QByteArray::number(placement_id);
+	reply(answer + ';' + (error.isEmpty() ? QByteArrayLiteral("OK") : error)
+	      + QByteArrayLiteral("\x1b\\"));
+}
+
+/*
+ * New data under an id kitty already has: "the existing image and all its
+ * placements must be deleted" (the protocol's own note). The new data is
+ * shown only where it is placed again -- by a=T at once, by a=p later.
+ */
+void bssh_emulator_private::retransmit(int id, const QImage &image) {
+	if (images.remove_matching([id](const bssh_image_placement_t &p) { return p.id == id; }) > 0)
+		announce_images();
+	kitty_kept.keep(id, image);
+}
+
 void bssh_emulator_private::apply_graphics(const bssh_graphics_result_t &result) {
 	switch (result.action) {
-	case bssh_graphics_result_t::PLACE: {
-		/*
-		 * Placed at the cursor, which is where every one of the three
-		 * protocols puts an image, and the cursor then advances past it
-		 * the way a wide glyph advances past its cells.
-		 */
-		bssh_image_placement_t placement = result.placement;
-		placement.row = screen.cursor_row();
-		placement.col = screen.cursor_col();
-		images.place(placement);
-		pending_cursor_advance = qMax(pending_cursor_advance, placement.rows);
-
-		emit owner->images_changed();
-		notify_damaged();
+	case bssh_graphics_result_t::PLACE:
+		if (result.id > 0 && !result.kept.isNull()) retransmit(result.id, result.kept);
+		place_image(result.placement, result.move_cursor);
+		kitty_answer(result, QByteArray());
+		break;
+	case bssh_graphics_result_t::TRANSMIT:
+		if (result.id > 0) retransmit(result.id, result.kept);
+		kitty_answer(result, QByteArray());
+		break;
+	case bssh_graphics_result_t::PLACE_STORED: {
+		const QImage kept = kitty_kept.find(result.id);
+		if (kept.isNull()) {
+			kitty_answer(result, QByteArrayLiteral("ENOENT:no image with that id"));
+			break;
+		}
+		const bssh_image_placement_t placement =
+		        bssh_kitty_placement(kept, result.controls, cell_width, cell_height);
+		if (placement.image.isNull()) {
+			kitty_answer(result, QByteArrayLiteral("EINVAL:that part of the image is empty"));
+			break;
+		}
+		place_image(placement, result.move_cursor);
+		kitty_answer(result, QByteArray());
 		break;
 	}
 	case bssh_graphics_result_t::DELETE_IMAGES:
-		if (result.id > 0) {
-			images.remove(result.id);
-		} else {
-			images.clear();
-		}
-		emit owner->images_changed();
-		notify_damaged();
+		delete_kitty_images(result);
 		break;
 	case bssh_graphics_result_t::ACKNOWLEDGE:
 		/*
@@ -2716,12 +2793,123 @@ void bssh_emulator_private::apply_graphics(const bssh_graphics_result_t &result)
 		 * this one can, because the query is answered from the same
 		 * parser that does the transmitting.
 		 */
+		if (result.error.isEmpty() ? result.quiet >= 1 : result.quiet >= 2) break;
 		reply(QByteArrayLiteral("\x1b_Gi=") + QByteArray::number(result.id) + ';'
 		  + (result.error.isEmpty() ? QByteArrayLiteral("OK") : result.error) + QByteArrayLiteral("\x1b\\"));
 		break;
 	case bssh_graphics_result_t::CONTINUE:
 	case bssh_graphics_result_t::NOTHING:
 		break;
+	}
+}
+
+/*
+ * kitty's a=d, by its d= selector (lower case removes placements, upper
+ * case frees the image data with them). With no d= it means a -- every
+ * placement on the screen -- except that an i= alone means that image,
+ * which is what this did before it knew the selectors and what every
+ * client sending a=d,i=N means.
+ *
+ * d=a removes only what is ON the screen, as kitty does: a picture in the
+ * scrollback stays with its text. Lower case keeps the data, so the
+ * a=d,d=a / a=p pair qtty sends for an unchanged frame shows it again.
+ */
+void bssh_emulator_private::delete_kitty_images(const bssh_graphics_result_t &result) {
+	const QMap<QString, QString> &c = result.controls;
+	QString what = c.value(QStringLiteral("d"));
+	if (what.isEmpty()) what = result.id > 0 ? QStringLiteral("i") : QStringLiteral("a");
+	const QChar selector = what.at(0).toLower();
+	const bool free_data = what.at(0).isUpper();
+
+	const int id = result.id;
+	const int placement_id = c.value(QStringLiteral("p")).toInt();
+	const int x = c.value(QStringLiteral("x")).toInt();
+	const int y = c.value(QStringLiteral("y")).toInt();
+	const int z = c.value(QStringLiteral("z")).toInt();
+	const int rows = screen.rows();
+	const int cursor_row = screen.cursor_row();
+	const int cursor_col = screen.cursor_col();
+
+	auto covers = [](const bssh_image_placement_t &p, int row, int col) {
+		return row >= p.row && row < p.row + p.rows && col >= p.col && col < p.col + p.cols;
+	};
+
+	std::function<bool(const bssh_image_placement_t &)> match;
+	switch (selector.unicode()) {
+	case 'a':
+		match = [rows](const bssh_image_placement_t &p) {
+			return p.id >= 0 && p.row + p.rows > 0 && p.row < rows;
+		};
+		break;
+	case 'i':
+		if (id <= 0) return;
+		match = [id, placement_id](const bssh_image_placement_t &p) {
+			return p.id == id && (placement_id == 0 || p.placement_id == placement_id);
+		};
+		break;
+	case 'p':
+	case 'q':
+		match = [&covers, x, y, z, selector](const bssh_image_placement_t &p) {
+			return covers(p, y - 1, x - 1) && (selector != 'q' || p.z == z);
+		};
+		break;
+	case 'c':
+		match = [&covers, cursor_row, cursor_col](const bssh_image_placement_t &p) {
+			return covers(p, cursor_row, cursor_col);
+		};
+		break;
+	case 'x':
+		match = [x](const bssh_image_placement_t &p) {
+			return x - 1 >= p.col && x - 1 < p.col + p.cols;
+		};
+		break;
+	case 'y':
+		match = [y](const bssh_image_placement_t &p) {
+			return y - 1 >= p.row && y - 1 < p.row + p.rows;
+		};
+		break;
+	case 'z':
+		match = [z](const bssh_image_placement_t &p) { return p.z == z; };
+		break;
+	case 'r':
+		match = [x, y](const bssh_image_placement_t &p) {
+			return p.id > 0 && p.id >= x && p.id <= y;
+		};
+		break;
+	default:
+		return;
+	}
+
+	/*
+	 * Which images lost placements, so upper case can free those no
+	 * placement shows any more. Anonymous (sixel, iTerm2) pictures have
+	 * no data kept apart from their placement.
+	 */
+	QSet<int> touched;
+	for (const bssh_image_placement_t &p : images.placements()) {
+		if (p.id > 0 && match(p)) touched.insert(p.id);
+	}
+	const int removed = images.remove_matching(match);
+
+	if (free_data) {
+		if (selector == 'i') touched.insert(id);
+		if (selector == 'r') {
+			for (int kept : kitty_kept.ids()) {
+				if (kept >= x && kept <= y) touched.insert(kept);
+			}
+		}
+		for (int gone : touched) {
+			bool shown = false;
+			for (const bssh_image_placement_t &p : images.placements()) {
+				if (p.id == gone) shown = true;
+			}
+			if (!shown) kitty_kept.forget(gone);
+		}
+	}
+
+	if (removed > 0) {
+		announce_images();
+		notify_damaged();
 	}
 }
 
@@ -2961,6 +3149,7 @@ void bssh_emulator::reset_modes() {
 	 * alone would leave a reset terminal refusing the next image.
 	 */
 	m_private->graphics = bssh_graphics_transmission_t();
+	m_private->kitty_kept.clear();
 
 	m_private->notify_damaged();
 }

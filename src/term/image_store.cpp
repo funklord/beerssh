@@ -79,7 +79,8 @@ int bssh_image_store::place(const bssh_image_placement_t &given) {
 		 * rather than to add a second copy of it.
 		 */
 		for (int i = 0; i < m_placements.size(); ++i) {
-			if (m_placements.at(i).id == placement.id) {
+			if (m_placements.at(i).id == placement.id &&
+			    m_placements.at(i).placement_id == placement.placement_id) {
 				/* The picture it replaces may have been spilled. */
 				const quint64 replaced = m_placements.at(i).serial;
 				if (m_spill) m_spill->remove(replaced);
@@ -156,6 +157,16 @@ void bssh_image_store::remove(int id) {
 	for (int i = m_placements.size() - 1; i >= 0; --i) {
 		if (m_placements.at(i).id == id) discard(i);
 	}
+}
+
+int bssh_image_store::remove_matching(const std::function<bool(const bssh_image_placement_t &)> &match) {
+	int removed = 0;
+	for (int i = m_placements.size() - 1; i >= 0; --i) {
+		if (!match(m_placements.at(i))) continue;
+		discard(i);
+		++removed;
+	}
+	return removed;
 }
 
 void bssh_image_store::clear() {

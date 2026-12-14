@@ -1635,3 +1635,161 @@ void graphics_test::a_spilled_picture_is_read_back_off_the_thread() {
 	QVERIFY(store.image(store.placements().last()).isNull());
 	QCOMPARE(restored, 1);
 }
+
+/*
+ * DEC 2026 holds pictures as it holds text: the view repaints from the
+ * live screen, so a picture announced mid-frame drew the frame half-done.
+ * qtty's raster example deletes its pictures and places the next inside
+ * one bracket; a repaint between the two showed an empty screen.
+ */
+void graphics_test::a_picture_waits_for_the_frame_it_was_sent_in() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+	QSignalSpy announced(&emulator, &bssh_emulator::images_changed);
+
+	emulator.feed(QByteArrayLiteral("\x1b[?2026h"));
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=100,q=2"), png_of(16, 16, qRgb(0, 0, 255))));
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=a,q=2\x1b\\"));
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=100,q=2"), png_of(16, 16, qRgb(0, 255, 0))));
+	QCOMPARE(announced.count(), 0);
+	QCOMPARE(emulator.images().count(), 1);
+
+	emulator.feed(QByteArrayLiteral("\x1b[?2026l"));
+	QCOMPARE(announced.count(), 1);
+
+	/* And outside a frame it is announced at once. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=a,q=2\x1b\\"));
+	QCOMPARE(announced.count(), 2);
+}
+
+/*
+ * kitty's store-and-place (doc/terminal-standards.md, "Store once, place
+ * often"). qtty's raster example clears with a=d,d=a and re-places its
+ * last frame with a=p whenever nothing moved; both were misread -- d=a
+ * threw the data away and a=p was not understood -- so a still scene was
+ * a blank screen.
+ */
+void graphics_test::a_kept_image_is_shown_again_after_its_placements_go() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=100,i=5"), png_of(16, 16, qRgb(0, 0, 255))));
+	QCOMPARE(emulator.images().count(), 0);
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=5;OK\x1b\\"));
+
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=p,i=5,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 1);
+	QCOMPARE(emulator.images().placements().first().image.size(), QSize(16, 16));
+
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=a,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 0);
+
+	emulator.feed(QByteArrayLiteral("\x1b[H\x1b_Ga=p,i=5\x1b\\"));
+	QCOMPARE(emulator.images().count(), 1);
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=5;OK\x1b\\"));
+
+	/* New data under the id takes its placements with it, as kitty's note says. */
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=100,i=5,q=2"), png_of(8, 8, qRgb(9, 9, 9))));
+	QCOMPARE(emulator.images().count(), 0);
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=p,i=5,q=2\x1b\\"));
+	QCOMPARE(emulator.images().placements().first().image.size(), QSize(8, 8));
+
+	/* Upper case frees the data: nothing is left to place. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=A,q=2\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=p,i=5\x1b\\"));
+	QCOMPARE(emulator.images().count(), 0);
+	QVERIFY(emulator.take_output().startsWith("\x1b_Gi=5;ENOENT"));
+}
+
+void graphics_test::the_same_placement_id_replaces_in_one_step() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=100,i=3,q=2"), png_of(16, 16, qRgb(0, 255, 0))));
+	emulator.feed(QByteArrayLiteral("\x1b[1;1H\x1b_Ga=p,i=3,p=1,q=2\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b[5;1H\x1b_Ga=p,i=3,p=1,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 1);
+	QCOMPARE(emulator.images().placements().first().row, 4);
+
+	/* Another placement id is another place. */
+	emulator.feed(QByteArrayLiteral("\x1b[1;20H\x1b_Ga=p,i=3,p=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 2);
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=3,p=2;OK\x1b\\"));
+
+	/* And a=d,i=3,p=2 removes that one only. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=i,i=3,p=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 1);
+	QCOMPARE(emulator.images().placements().first().placement_id, 1);
+}
+
+void graphics_test::a_placement_can_show_part_of_its_image_and_leave_the_cursor() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=100,i=4,q=2"), png_of(32, 32, qRgb(255, 0, 0))));
+	emulator.feed(QByteArrayLiteral("\x1b[2;3H\x1b_Ga=p,i=4,x=8,y=16,w=8,h=16,C=1,q=2\x1b\\X"));
+	QCOMPARE(emulator.images().count(), 1);
+	const bssh_image_placement_t placement = emulator.images().placements().first();
+	QCOMPARE(placement.image.size(), QSize(8, 16));
+	QCOMPARE(placement.cols, 1);
+	QCOMPARE(placement.rows, 1);
+
+	/* C=1: the X went where the cursor was, on the picture's own cell. */
+	QCOMPARE(emulator.screen().cell(1, 2).ch, char32_t('X'));
+
+	/* Without C=1 it moves down past the picture, as before. */
+	emulator.feed(QByteArrayLiteral("\x1b[5;1H\x1b_Ga=p,i=4,c=2,r=3,q=2\x1b\\"));
+	QCOMPARE(emulator.screen().cursor_row(), 7);
+}
+
+void graphics_test::deletes_take_only_what_their_selector_names() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=100,i=1,q=2"), png_of(16, 16, qRgb(0, 0, 255))));
+	/* Three placements: (row 0, col 0) z=0, (row 3, col 10) z=5, (row 6, col 20) z=-1. */
+	emulator.feed(QByteArrayLiteral("\x1b[1;1H\x1b_Ga=p,i=1,p=1,C=1,q=2\x1b\\"
+	                                "\x1b[4;11H\x1b_Ga=p,i=1,p=2,z=5,C=1,q=2\x1b\\"
+	                                "\x1b[7;21H\x1b_Ga=p,i=1,p=3,z=-1,C=1,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 3);
+
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=z,z=5,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 2);
+
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=x,x=22,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 1);
+	QCOMPARE(emulator.images().placements().first().placement_id, 1);
+
+	/* The cursor's cell, and a cell the picture does not cover. */
+	emulator.feed(QByteArrayLiteral("\x1b[2;3H\x1b_Ga=d,d=c,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 1);
+	emulator.feed(QByteArrayLiteral("\x1b[1;2H\x1b_Ga=d,d=c,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 0);
+
+	/* d=a leaves a picture in the scrollback beside its text. */
+	emulator.feed(QByteArrayLiteral("\x1b[1;1H\x1b_Ga=p,i=1,q=2\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b[10;1H") + QByteArray(12, '\n'));
+	QCOMPARE(emulator.images().count(), 1);
+	QVERIFY(emulator.images().placements().first().row < 0);
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=a,q=2\x1b\\"));
+	QCOMPARE(emulator.images().count(), 1);
+}
+
+void graphics_test::a_transmission_is_answered_as_q_asks() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=T,f=100,i=9;AAAA\x1b\\"));
+	QVERIFY(emulator.take_output().startsWith("\x1b_Gi=9;EINVAL"));
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=T,f=100,i=9,q=1;AAAA\x1b\\"));
+	QVERIFY(emulator.take_output().startsWith("\x1b_Gi=9;EINVAL"));
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=T,f=100,i=9,q=2;AAAA\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArray());
+
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=100,i=9,q=1"), png_of(8, 8, qRgb(1, 2, 3))));
+	QCOMPARE(emulator.take_output(), QByteArray());
+
+	/* No id, nothing to answer to. */
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=100"), png_of(8, 8, qRgb(1, 2, 3))));
+	QCOMPARE(emulator.take_output(), QByteArray());
+}

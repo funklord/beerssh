@@ -8085,6 +8085,13 @@ fallback declines. Worth sending upstream together.
 
 **Tier 4 — images. [DECIDED: support all three]**
 
+**Pictures wait for a 2026 frame as text does** (2026-12-14). The view
+repaints from the live screen and the live store, and a picture placed or
+deleted announced itself at once, so inside a synchronised frame that spans
+several reads a repaint drew it half-done: qtty's raster example deletes its
+pictures and places the next inside one bracket, and the moment between was
+an empty screen. Now held, and announced at the frame's end.
+
 **Sixel**, the **kitty graphics protocol** and **iTerm2's inline images**
 all put pixels in a character grid, and no two agree on transport,
 encoding or placement. They agree only on the *result* — an image anchored
@@ -8094,7 +8101,7 @@ producing one of them.
 
 | Protocol | Transport | Payload | Status |
 |---|---|---|---|
-| **kitty** | APC `_G…` | base64 PNG (`f=100`) or raw RGB/RGBA (`f=24/32`), chunked with `m=1` | **Done** — transmit, display, delete, chunked; zlib (`o=z`) since 2026-12-14, and a query loads its pixel to answer, so qtty's compressed pictures, sent where its `i=32` query is answered OK, are drawn rather than lost |
+| **kitty** | APC `_G…` | base64 PNG (`f=100`) or raw RGB/RGBA (`f=24/32`), chunked with `m=1` | **Done** — transmit, display, delete, chunked; zlib (`o=z`) since 2026-12-14, and a query loads its pixel to answer, so qtty's compressed pictures, sent where its `i=32` query is answered OK, are drawn rather than lost; store and place (`a=t`, `a=p`, placement ids `p`, source rectangles `x y w h`, `C=1`), every `d=` selector but image numbers, and the `OK`/error answers as `q=` asks, since 2026-12-14 -- qtty's raster example cleared with `d=a` and re-placed an unchanged frame with `a=p`, and both were misread, so a still scene was blank |
 | **iTerm2** | OSC 1337 | base64 PNG/JPEG | **Done** |
 | **sixel** | DCS `q` | a 1974 pixel encoding with its own palette handling | **Done** — decoded by `libsixel` |
 

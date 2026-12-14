@@ -36,6 +36,14 @@ struct bssh_image_placement_t {
 	int id;
 
 	/*
+	 * kitty's placement id (p=), 0 when none was given. One image may be
+	 * shown in several places at once; the same id and placement id
+	 * replace the earlier placement in one step, which is how a frame is
+	 * swapped without a moment of nothing in between.
+	 */
+	int placement_id;
+
+	/*
 	 * Null once the picture has been spilled (see set_memory_budget);
 	 * bssh_image_store::image() is how a reader gets it either way.
 	 */
@@ -55,7 +63,7 @@ struct bssh_image_placement_t {
 	 */
 	int z;
 
-	bssh_image_placement_t() : id(0), serial(0), row(0), col(0), cols(0), rows(0), z(0) {}
+	bssh_image_placement_t() : id(0), placement_id(0), serial(0), row(0), col(0), cols(0), rows(0), z(0) {}
 };
 
 class bssh_image_store {
@@ -67,6 +75,9 @@ public:
 
 	void remove(int id);
 	void clear();
+
+	/* Removes every placement `match` says yes to; returns how many. */
+	int remove_matching(const std::function<bool(const bssh_image_placement_t &)> &match);
 
 	/*
 	 * Follows the text when the screen scrolls. Without this an image

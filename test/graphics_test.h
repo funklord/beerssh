@@ -56,6 +56,12 @@ private slots:
 	void an_image_that_arrived_as_bytes_reaches_the_screen();
 	void dropping_the_history_drops_the_pictures_in_it();
 	void resetting_the_terminal_drops_a_half_sent_image();
+	void a_picture_waits_for_the_frame_it_was_sent_in();
+	void a_kept_image_is_shown_again_after_its_placements_go();
+	void the_same_placement_id_replaces_in_one_step();
+	void a_placement_can_show_part_of_its_image_and_leave_the_cursor();
+	void deletes_take_only_what_their_selector_names();
+	void a_transmission_is_answered_as_q_asks();
 };
 
 #endif /* BSSH_GRAPHICS_TEST_H */

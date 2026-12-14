@@ -1,0 +1,87 @@
+# kitty's store-and-place (doc/terminal-standards.md): a=t keeps, a=p
+# shows, d= selectors with lower case keeping the data, placement ids
+# replacing in one step, C=1, source rectangles, and answers as q= asks.
+
+[[sabotage]]
+name = "a=t keeps nothing"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (result.id > 0) retransmit(result.id, result.kept);\n"
+replace = ""
+expect = "a_kept_image_is_shown_again_after_its_placements_go"
+
+[[sabotage]]
+name = "d=a frees the data"
+file = "src/term/emulator_vterm.cpp"
+find = "\tconst bool free_data = what.at(0).isUpper();\n"
+replace = "\tconst bool free_data = true;\n"
+expect = "a_kept_image_is_shown_again_after_its_placements_go"
+
+[[sabotage]]
+name = "d=A keeps the data"
+file = "src/term/emulator_vterm.cpp"
+find = "\tconst bool free_data = what.at(0).isUpper();\n"
+replace = "\tconst bool free_data = false;\n"
+expect = "a_kept_image_is_shown_again_after_its_placements_go"
+
+[[sabotage]]
+name = "a placement id does not replace"
+file = "src/term/image_store.cpp"
+find = "\t\t\tif (m_placements.at(i).id == placement.id &&\n\t\t\t    m_placements.at(i).placement_id == placement.placement_id) {"
+replace = "\t\t\tif (m_placements.at(i).id == placement.id && false) {"
+expect = "the_same_placement_id_replaces_in_one_step"
+
+[[sabotage]]
+name = "placement ids are ignored"
+file = "src/term/image_store.cpp"
+find = "\t\t\tif (m_placements.at(i).id == placement.id &&\n\t\t\t    m_placements.at(i).placement_id == placement.placement_id) {"
+replace = "\t\t\tif (m_placements.at(i).id == placement.id) {"
+expect = "the_same_placement_id_replaces_in_one_step"
+
+[[sabotage]]
+name = "C=1 moves the cursor anyway"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (move_cursor) pending_cursor_advance = qMax(pending_cursor_advance, placement.rows);\n"
+replace = "\tpending_cursor_advance = qMax(pending_cursor_advance, placement.rows);\n"
+expect = "a_placement_can_show_part_of_its_image_and_leave_the_cursor"
+
+[[sabotage]]
+name = "the source rectangle is ignored"
+file = "src/term/graphics.cpp"
+find = "\tplacement.image = wanted == whole ? image : image.copy(wanted);\n"
+replace = "\tplacement.image = image;\n"
+expect = "a_placement_can_show_part_of_its_image_and_leave_the_cursor"
+
+[[sabotage]]
+name = "d=a reaches into the scrollback"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\treturn p.id >= 0 && p.row + p.rows > 0 && p.row < rows;\n"
+replace = "\t\t\treturn true;\n"
+expect = "deletes_take_only_what_their_selector_names"
+
+[[sabotage]]
+name = "d=c misses the cursor's cell"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\treturn covers(p, cursor_row, cursor_col);\n"
+replace = "\t\t\treturn covers(p, cursor_row + 1, cursor_col);\n"
+expect = "deletes_take_only_what_their_selector_names"
+
+[[sabotage]]
+name = "q=1 keeps the OK"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (error.isEmpty() ? result.quiet >= 1 : result.quiet >= 2) return;\n"
+replace = "\tif (result.quiet >= 2) return;\n"
+expect = "a_transmission_is_answered_as_q_asks"
+
+[[sabotage]]
+name = "a broken transmission is not answered"
+file = "src/term/graphics.cpp"
+find = "\t\tif (result.id > 0) {\n\t\t\tresult.action = bssh_graphics_result_t::ACKNOWLEDGE;\n"
+replace = "\t\tif (false) {\n\t\t\tresult.action = bssh_graphics_result_t::ACKNOWLEDGE;\n"
+expect = "a_transmission_is_answered_as_q_asks"
+
+[[sabotage]]
+name = "new data leaves the old placements"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (images.remove_matching([id](const bssh_image_placement_t &p) { return p.id == id; }) > 0)\n\t\tannounce_images();\n"
+replace = ""
+expect = "a_kept_image_is_shown_again_after_its_placements_go"

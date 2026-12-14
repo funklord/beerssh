@@ -167,9 +167,9 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
-| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z); no a=p, file/shm, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
+| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks; no file/shm, animation | **detects** -- APC G query i=31 (and zlib i=32) before use |
 | kitty graphics query (a=q) | kitty | **yes** -- loads the pixel; OK where a transmit would draw, else EINVAL | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
-| kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK |
+| kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK and i=33, a payload that will not inflate, did not |
 | kitty Unicode placeholders (U+10EEEE) | kitty | **no** -- U+10EEEE not handled | **detects** -- only inside tmux, with kitty and truecolour proven |
 | iTerm2 inline images (OSC 1337 File=) | iTerm2 | **yes** -- File= inline, width/height in cells | **partial** -- only via TERM_PROGRAM/QTTY_GRAPHICS when nothing answers |
 
@@ -206,3 +206,67 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | Own terminfo entry / TERM value | ncurses | **no** -- TERM=xterm-256color, settable per host; ships that entry for local shells | **n/a** -- terminal identity; qtty reads TERM only as fallback |
 
+
+## Proposed: video and audio between qtty and BeerSSH
+
+Status: proposed by BeerSSH 2026-12-14, on the holder's direction ("extend
+kitty; audio on its own SSH channel, multiplexed in-band where only one
+stream exists"). Nothing here is settled until both trees have said so in
+this section. Each part says which tree builds it.
+
+**Video is kitty's graphics protocol, the standard parts first.** No new
+picture format:
+
+- **Store once, place often.** `a=t` stores an image under `i`; `a=p`
+  shows it; the same `i` and `p` replaces the earlier placement in one
+  step. `a=d,d=a` (lower case) removes placements and keeps the data, so
+  an unchanged frame is a re-place, never a re-send.
+- **Send only what changed.** `a=f,r=1,x=X,y=Y,s=W,v=H,X=1` writes a
+  rectangle into frame 1, the one shown, in place; inside a `?2026`
+  bracket nothing shows until the bracket closes, so one image is a
+  double buffer without a second frame to keep. A moving sprite on a
+  still background is a few hundred bytes, not a screen. (`a=f` without
+  `r` adds a frame each time, and `a=a,c=N` shows frame N: right for an
+  animation played by the terminal, unbounded for a video.)
+- **Pace by the answers.** Without `q`, the terminal answers each
+  transmission `OK` once it has decoded it. The sender keeps at most two
+  frames unanswered and drops, rather than queues, the frames it cannot
+  send. The link and the terminal's decoder then set the frame rate, and
+  latency stays one or two frames however slow either is.
+- **One frame, one bracket.** Each frame inside `?2026h` ... `?2026l`, so
+  a terminal never paints half of one.
+
+**The extension: a clock.** Kitty frames carry no time. A new APC,
+`ESC _ media ; <key=value,...> [; payload] ESC \`, answered only by a
+terminal that implements it (qtty asks, fenced by DA1, as for kitty):
+
+| Command | Meaning |
+|---|---|
+| `a=q` | Query. Reply `ESC _ media;a=q;v=1,pcm=s16le,rates=48000:44100,ch=1:2[,socket=...] ESC \`. |
+| `a=open,s=S,rate=R,ch=C,fmt=s16le` | Open audio stream S. Its sample count is the media clock. |
+| `a=pcm,s=S;<base64>` | In-band audio for S, at most 4096 bytes of base64 a piece. |
+| `a=close,s=S` | End stream S; what is buffered still plays. |
+| `a=at,s=S,t=T` | Sent right after `?2026h`: the frame that bracket closes is shown when stream S has played T samples. Late by more than one frame, it is shown at once. |
+
+**Audio goes outside the terminal stream where it can.** Its own SSH
+channel can be shaped and buffered apart from the screen, and a large
+frame cannot hold up the sound behind it. BeerSSH, as the SSH client,
+asks the server for a remote forward of a Unix socket under the user's
+runtime directory and names it in the `a=q` reply with a one-time token
+(`socket=PATH,token=HEX`). No `AcceptEnv` is needed. On the socket, the
+same commands as above, binary: a 12-byte header (`u8 type`, `u8 stream`,
+`u16 reserved`, `u32 length`, `u32 sample position`) and the payload,
+with the token as the first message. Where no forward exists (the server
+refuses it, or the stream passes through tmux, mosh or a serial line),
+audio is sent in-band in small pieces between the video's pieces, and the
+sender keeps about 100 ms of audio ahead of the picture.
+
+**Sending efficiently, which is qtty's half.** Pictures as above. Text as
+any good TUI library does: write only cells that changed, move with
+relative and short forms (CUF, CHA, CR), clear with EL and ECH, repeat
+with REP, scroll with a region and SU/SD rather than a repaint, and
+bracket each update in `?2026`.
+
+Who builds what: BeerSSH the kitty parts above (store, place, frames,
+replies), the `media` APC with playback, and the forward; qtty the
+sending side and the query.
