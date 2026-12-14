@@ -8,7 +8,6 @@
 #include <QtTest>
 
 #ifndef _WIN32
-#include "model/size_hold.h"
 #include "pty_host.h"
 #endif
 
@@ -27,6 +26,7 @@
 
 #include "model/app_settings.h"
 #include "model/profile_store.h"
+#include "model/size_hold.h"
 #include "platform/headless.h"
 #include "platform/platform.h"
 #include "platform/secret_store.h"
