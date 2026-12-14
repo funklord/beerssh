@@ -1361,6 +1361,45 @@ void emulator_test::title_is_reported_from_osc() {
 }
 
 /*
+ * CSI 22 t pushes the title and CSI 23 t puts it back: what qtty does on
+ * entry and exit, so the tab is labelled as before once the program has
+ * gone. Ps 1 is the icon title alone, which is not kept here, so it must
+ * pop nothing; a pop with nothing pushed changes nothing; the stack keeps
+ * ten, as xterm's; and a pushed title survives a move to another process.
+ */
+void emulator_test::a_pushed_title_comes_back_when_popped() {
+	bssh_emulator emulator(20, 5);
+	QSignalSpy spy(&emulator, &bssh_emulator::title_changed);
+
+	emulator.feed(QByteArrayLiteral("\x1b]2;shell\x07\x1b[22;2t\x1b]2;program\x07"));
+	QCOMPARE(spy.last().first().toString(), QStringLiteral("program"));
+
+	bssh_emulator copy(20, 5);
+	QVERIFY(copy.import_state(emulator.export_state()));
+	QSignalSpy copy_spy(&copy, &bssh_emulator::title_changed);
+
+	emulator.feed(QByteArrayLiteral("\x1b[23;1t"));
+	QCOMPARE(spy.last().first().toString(), QStringLiteral("program"));
+	emulator.feed(QByteArrayLiteral("\x1b[23;2t"));
+	QCOMPARE(spy.last().first().toString(), QStringLiteral("shell"));
+	const int count = spy.count();
+	emulator.feed(QByteArrayLiteral("\x1b[23t"));
+	QCOMPARE(spy.count(), count);
+
+	copy.feed(QByteArrayLiteral("\x1b[23t"));
+	QVERIFY(!copy_spy.isEmpty());
+	QCOMPARE(copy_spy.last().first().toString(), QStringLiteral("shell"));
+
+	bssh_emulator deep(20, 5);
+	QSignalSpy deep_spy(&deep, &bssh_emulator::title_changed);
+	for (int i = 0; i < 12; ++i) {
+		deep.feed(QByteArrayLiteral("\x1b]2;t") + QByteArray::number(i) + QByteArrayLiteral("\x07\x1b[22t"));
+	}
+	for (int i = 0; i < 12; ++i) deep.feed(QByteArrayLiteral("\x1b[23t"));
+	QCOMPARE(deep_spy.last().first().toString(), QStringLiteral("t2"));
+}
+
+/*
  * A glyph in the LAST column survives the canonical erase, and that is
  * correct rather than a defect. Pinned because it looks exactly like a
  * bug on screen and the obvious fix would break conformance.

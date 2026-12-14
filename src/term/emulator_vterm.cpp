@@ -45,6 +45,9 @@ struct bssh_emulator_private {
 	QByteArray pending_output;
 	QByteArray pending_input;
 	QString title;
+	/* CSI 22 t / CSI 23 t: titles pushed by a program, to put back when
+	 * it pops them. At most BSSH_MAX_TITLE_STACK, as xterm's. */
+	QStringList title_stack;
 	QString reported_directory;
 
 	/*
@@ -451,6 +454,7 @@ int on_move_rect(VTermRect dest, VTermRect src, void *user) {
  * A tab label, not a document. See the cap's use in on_set_term_prop.
  */
 const int BSSH_MAX_TITLE_CHARS = 1024;
+const int BSSH_MAX_TITLE_STACK = 10;
 
 /*
  * The longest OSC 8 URI this terminal will hold. The convention's own
@@ -914,6 +918,34 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 	 * terminal whose cells are not that shape. Without an answer it has
 	 * to guess, and a guess about the display is one nobody can check.
 	 */
+	/*
+	 * The title stack, CSI 22 ; Ps t to push and CSI 23 ; Ps t to pop,
+	 * which a full-screen program uses to give the tab back the title it
+	 * found: qtty pushes on entry and pops on exit, so without it the tab
+	 * kept the program's title after the program had gone. Ps 0 is both
+	 * titles and 2 the window's; 1, the icon's alone, is a title this
+	 * terminal does not keep (OSC 1 is ignored), so it is consumed and
+	 * changes nothing. Not under the window-size switch: it changes no
+	 * window, only a label the remote could set by OSC 2 anyway.
+	 *
+	 * Bounded as xterm's is, at ten, the oldest dropped: a remote pushing
+	 * in a loop would otherwise decide how much memory this costs. A pop
+	 * with nothing pushed does nothing, as in xterm.
+	 */
+	if (command == 't' && lead.isEmpty() && inter.isEmpty() && argcount > 0 &&
+	    (args[0] == 22 || args[0] == 23)) {
+		const long which = argcount > 1 ? CSI_ARG_OR(args[1], 0) : 0;
+		if (which != 0 && which != 2) return 1;
+		if (args[0] == 22) {
+			self->title_stack.append(self->title);
+			if (self->title_stack.size() > BSSH_MAX_TITLE_STACK) self->title_stack.removeFirst();
+		} else if (!self->title_stack.isEmpty()) {
+			self->title = self->title_stack.takeLast();
+			emit self->owner->title_changed(self->title);
+		}
+		return 1;
+	}
+
 	if (command == 't' && lead.isEmpty() && inter.isEmpty() && argcount > 0) {
 		if (!self->features.enabled(bssh_term_features_t::WINDOW_SIZE)) return 0;
 
@@ -3345,7 +3377,7 @@ QByteArray bssh_emulator::export_state() {
 		out << p->scrollback.is_continuation(i);
 	}
 
-	out << p->pending_output << p->pending_input << p->title;
+	out << p->pending_output << p->pending_input << p->title << p->title_stack;
 	out << p->kitty_stacks[0] << p->kitty_stacks[1];
 	out << qint32(p->modify_other_keys) << p->mouse_reporting << qint32(p->mouse_mode)
 	    << p->alt_screen << p->sync_output;
@@ -3429,7 +3461,9 @@ bool bssh_emulator::import_state(const QByteArray &state) {
 	bool graphics_abandoned = false, apc_oversized = false, osc_oversized = false;
 	bool dcs_oversized = false, selection_oversized = false;
 	QMap<QString, QString> graphics_controls;
-	in >> pending_output >> pending_input >> title >> kitty_stacks[0] >> kitty_stacks[1];
+	QStringList title_stack;
+	in >> pending_output >> pending_input >> title >> title_stack >> kitty_stacks[0] >> kitty_stacks[1];
+	if (title_stack.size() > BSSH_MAX_TITLE_STACK) return false;
 	in >> modify_other_keys >> mouse_reporting >> mouse_mode >> alt_screen >> sync_output;
 	in >> graphics_data >> graphics_controls >> graphics_abandoned;
 	in >> apc_buffer >> osc_buffer >> apc_oversized >> osc_oversized >> dcs_oversized
@@ -3493,6 +3527,7 @@ bool bssh_emulator::import_state(const QByteArray &state) {
 	p->pending_output = pending_output;
 	p->pending_input = pending_input;
 	p->title = title;
+	p->title_stack = title_stack;
 	p->kitty_stacks[0] = kitty_stacks[0];
 	p->kitty_stacks[1] = kitty_stacks[1];
 	p->modify_other_keys = modify_other_keys;

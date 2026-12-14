@@ -72,6 +72,7 @@ private slots:
 	void utf8_split_across_chunks_still_composes();
 	void device_status_report_produces_a_reply();
 	void title_is_reported_from_osc();
+	void a_pushed_title_comes_back_when_popped();
 	void the_last_column_survives_the_canonical_erase();
 	void resize_keeps_existing_text();
 	void a_rotation_and_back_keeps_the_prompt();

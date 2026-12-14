@@ -27,11 +27,9 @@ a cell against the code before relying on it. A cell that has gone stale
 is put right in the tree that owns the column.
 
 **Where the two meet.** When qtty runs inside BeerSSH, what it gets is
-what both columns allow. Today the only mismatch is the title stack:
-qtty pushes the title on entry and pops it on exit, and BeerSSH ignores
-both, so the title qtty set stays after it exits. A copy from qtty (OSC 52) reaches
-the clipboard only on a host where the person allowed it, which is BeerSSH's
-default on purpose. The rest of what qtty uses, BeerSSH supports, and what
+what both columns allow. Today the only gap is the clipboard: a copy from
+qtty (OSC 52) reaches the clipboard only on a host where the person allowed
+it, which is BeerSSH's default on purpose. The rest of what qtty uses, BeerSSH supports, and what
 qtty asks about first it does without when the answer is no.
 
 ### Basics
@@ -137,7 +135,7 @@ qtty asks about first it does without when the answer is no.
 | XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc; others 0+r | **uses** -- asks RGB and Tc to decide truecolour |
 | XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **partial** -- 14 t and 16 t answered; 18 t not | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
 | XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
-| Title push and pop (CSI 22 t / 23 t) | xterm | **no** -- CSI 22/23 t ignored | **uses** -- 22;2t on entry, 23;2t on exit |
+| Title push and pop (CSI 22 t / 23 t) | xterm | **yes** -- window title; ten deep, as xterm | **uses** -- 22;2t on entry, 23;2t on exit |
 | OSC 10 / 11 foreground and background, set and query | xterm | **partial** -- query answered; set ignored on purpose | **uses** -- OSC 10/11 queried for ground; never set |
 | OSC 4 palette set and query, OSC 104 reset | xterm | **partial** -- OSC 4 query only; set and OSC 104 ignored | **partial** -- OSC 4 queried for 0-15; never set or reset |
 | DECRQCRA rectangle checksum | VT420 | **no** -- deliberately not answered (screen read-back) | **no** -- not sent |

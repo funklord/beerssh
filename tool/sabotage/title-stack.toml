@@ -1,0 +1,31 @@
+# The title stack (project.md sec 7, doc/terminal-standards.md): CSI 22 t
+# pushes the title, CSI 23 t puts it back, bounded at ten, and it moves
+# with the terminal to another process.
+
+[[sabotage]]
+name = "a popped title is not given back"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\tself->title = self->title_stack.takeLast();\n\t\t\temit self->owner->title_changed(self->title);\n"
+replace = "\t\t\tself->title_stack.removeLast();\n"
+expect = "a_pushed_title_comes_back_when_popped"
+
+[[sabotage]]
+name = "the icon title alone pops the window's"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (which != 0 && which != 2) return 1;\n"
+replace = ""
+expect = "a_pushed_title_comes_back_when_popped"
+
+[[sabotage]]
+name = "the stack keeps the newest out instead of the oldest"
+file = "src/term/emulator_vterm.cpp"
+find = "self->title_stack.removeFirst();"
+replace = "self->title_stack.removeLast();"
+expect = "a_pushed_title_comes_back_when_popped"
+
+[[sabotage]]
+name = "the stack is not carried to another process"
+file = "src/term/emulator_vterm.cpp"
+find = "\tp->title_stack = title_stack;\n"
+replace = ""
+expect = "a_pushed_title_comes_back_when_popped"
