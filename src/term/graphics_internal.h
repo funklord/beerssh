@@ -36,7 +36,16 @@ struct bssh_graphics_result_t {
 		TRANSMIT,
 
 		/* kitty a=p: show an image kept earlier, by its id. */
-		PLACE_STORED
+		PLACE_STORED,
+
+		/* kitty a=f: a frame's pixels, added or edited (kept: the data). */
+		FRAME,
+
+		/* kitty a=a: which frame is shown, and the playing. */
+		ANIMATE,
+
+		/* kitty a=c: a rectangle copied from one frame to another. */
+		COMPOSE
 	};
 
 	action_t action;
@@ -130,18 +139,45 @@ struct bssh_graphics_transmission_t {
 const qint64 BSSH_MAX_KEPT_IMAGE_BYTES = 64 * 1024 * 1024;
 const int BSSH_MAX_KEPT_IMAGES = 512;
 
+/*
+ * One kept kitty image and its animation frames. Frame 1, the root, is
+ * the image as transmitted; a=f adds frames or edits one in place, a=a
+ * chooses which is shown and plays them, a=c copies between them.
+ */
+const int BSSH_MAX_KITTY_FRAMES = 1000;
+const int BSSH_KITTY_DEFAULT_GAP_MS = 40;
+
+struct bssh_kitty_animation_t {
+	QList<QImage> frames;    /* [0] is the root */
+	QList<int> gaps;         /* ms; negative is gapless */
+	int current = 0;         /* index into frames */
+	int state = 1;           /* 1 stopped, 2 loading, 3 running */
+	int loops = 0;           /* v=: 0 or 1 for ever, N plays N-1 times more */
+	int loops_done = 0;
+	qint64 next_at = -1;     /* on the emulator's clock; -1 not due */
+
+	qint64 bytes() const;
+};
+
 struct bssh_kitty_kept_t {
 	void keep(int id, const QImage &image);
-	QImage find(int id) const { return m_images.value(id); }
+	/* The frame shown now; null if there is no such image. */
+	QImage find(int id) const;
+	bssh_kitty_animation_t *animation(int id);
 	void forget(int id);
 	void clear();
 	QList<int> ids() const { return m_order; }
-	qint64 bytes() const { return m_bytes; }
+	qint64 bytes() const;
+
+	/*
+	 * Whether `extra` more bytes fit the bound, the oldest images other
+	 * than `id` dropped first to make room.
+	 */
+	bool make_room(int id, qint64 extra);
 
 private:
-	QHash<int, QImage> m_images;
+	QHash<int, bssh_kitty_animation_t> m_images;
 	QList<int> m_order;      /* oldest first */
-	qint64 m_bytes = 0;
 };
 
 bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,

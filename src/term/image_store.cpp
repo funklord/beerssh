@@ -159,6 +159,34 @@ void bssh_image_store::remove(int id) {
 	}
 }
 
+int bssh_image_store::reimage(int id, const std::function<QImage(const bssh_image_placement_t &)> &make) {
+	if (id == 0) return 0;
+
+	int changed = 0;
+	for (int i = 0; i < m_placements.size(); ++i) {
+		bssh_image_placement_t &placement = m_placements[i];
+		if (placement.id != id) continue;
+
+		const QImage image = make(placement);
+		if (image.isNull()) continue;
+
+		const quint64 old = placement.serial;
+		if (m_spill) m_spill->remove(old);
+		m_spilling.remove(old);
+		m_loading.remove(old);
+		m_unreadable.remove(old);
+		m_restored.remove(old);
+		m_restored_order.removeAll(old);
+		m_drawn_in.remove(old);
+
+		placement.serial = ++m_next_serial;
+		placement.image = image;
+		++changed;
+	}
+	if (changed > 0) enforce_budget();
+	return changed;
+}
+
 int bssh_image_store::remove_matching(const std::function<bool(const bssh_image_placement_t &)> &match) {
 	int removed = 0;
 	for (int i = m_placements.size() - 1; i >= 0; --i) {

@@ -30,8 +30,9 @@
 [[sabotage]]
 name = "an anonymous image is given a number kitty can name"
 file = "src/term/image_store.cpp"
-find = "\tplacement.serial = ++m_next_serial;"
-replace = '''	placement.serial = ++m_next_serial;
+find = "placement = given;\n\tplacement.serial = ++m_next_serial;"
+replace = '''placement = given;
+	placement.serial = ++m_next_serial;
 
 	/*
 	 * The counter place() used to keep, kept beside the store rather than

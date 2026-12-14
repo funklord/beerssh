@@ -1,0 +1,73 @@
+# kitty's animation frames (doc/terminal-standards.md, "Send only what
+# changed"): a=f adds or edits a frame, a=a shows and plays them, a=c
+# copies between them, d=f drops them, and all of it is bounded.
+
+[[sabotage]]
+name = "an edit of the shown frame is not shown"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (edit - 1 == animation->current) show_kitty_frame(result.id);\n"
+replace = ""
+expect = "a_rectangle_written_into_the_shown_frame_changes_only_that"
+
+[[sabotage]]
+name = "the rectangle lands at the origin"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tconst QPoint at(c.value(QStringLiteral(\"x\")).toInt(), c.value(QStringLiteral(\"y\")).toInt());\n"
+replace = "\t\tconst QPoint at(0, 0);\n"
+expect = "a_rectangle_written_into_the_shown_frame_changes_only_that"
+
+[[sabotage]]
+name = "a new frame ignores its base"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tcanvas = paintable(animation->frames.at(base - 1));\n"
+replace = "\t\tcanvas = QImage(size, QImage::Format_ARGB32_Premultiplied);\n\t\tcanvas.fill(Qt::transparent);\n"
+expect = "frames_are_added_shown_and_composed"
+
+[[sabotage]]
+name = "a=a,c= does not change the frame"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tanimation->current = show - 1;\n\t\tshow_kitty_frame(result.id);\n"
+replace = "\t\tshow_kitty_frame(result.id);\n"
+expect = "frames_are_added_shown_and_composed"
+
+[[sabotage]]
+name = "a=c copies nothing"
+file = "src/term/emulator_vterm.cpp"
+find = "\tpaint_onto(canvas, animation->frames.at(from - 1), target.topLeft(), source,\n"
+replace = "\tif (false) paint_onto(canvas, animation->frames.at(from - 1), target.topLeft(), source,\n"
+expect = "frames_are_added_shown_and_composed"
+
+[[sabotage]]
+name = "a running animation never steps"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tanimation->current = next;\n\t\tanimation->next_at = now + qMax(0, animation->gaps.value(next));\n"
+replace = "\t\tanimation->next_at = now + qMax(0, animation->gaps.value(next));\n"
+expect = "a_running_animation_steps_and_stops_after_its_loops"
+
+[[sabotage]]
+name = "loops never end"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\tif (animation->loops > 1 && ++animation->loops_done >= animation->loops - 1) {\n"
+replace = "\t\t\tif (false) {\n"
+expect = "a_running_animation_steps_and_stops_after_its_loops"
+
+[[sabotage]]
+name = "a stop does not stop"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tanimation->state = state;\n\t\tif (state == 1) {\n\t\t\tanimation->loops_done = 0;\n\t\t\tanimation->next_at = -1;\n"
+replace = "\t\tif (state != 1) animation->state = state;\n\t\tif (state == 1) {\n\t\t\tanimation->loops_done = 0;\n"
+expect = "a_running_animation_steps_and_stops_after_its_loops"
+
+[[sabotage]]
+name = "frames are unbounded"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (edit == 0 && !kitty_kept.make_room(result.id, canvas.sizeInBytes())) {\n"
+replace = "\tif (false) {\n"
+expect = "frames_are_bounded_and_d_f_drops_them"
+
+[[sabotage]]
+name = "d=f keeps the frames"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tanimation->frames = animation->frames.mid(0, 1);\n"
+replace = ""
+expect = "frames_are_bounded_and_d_f_drops_them"

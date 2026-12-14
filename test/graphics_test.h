@@ -62,6 +62,10 @@ private slots:
 	void a_placement_can_show_part_of_its_image_and_leave_the_cursor();
 	void deletes_take_only_what_their_selector_names();
 	void a_transmission_is_answered_as_q_asks();
+	void a_rectangle_written_into_the_shown_frame_changes_only_that();
+	void frames_are_added_shown_and_composed();
+	void a_running_animation_steps_and_stops_after_its_loops();
+	void frames_are_bounded_and_d_f_drops_them();
 };
 
 #endif /* BSSH_GRAPHICS_TEST_H */

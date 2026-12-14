@@ -269,8 +269,11 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	 * raster example re-places its last frame whenever nothing moved,
 	 * and that frame came out blank because this was not understood.
 	 */
-	if (action == QStringLiteral("p")) {
-		result.action = bssh_graphics_result_t::PLACE_STORED;
+	if (action == QStringLiteral("p") || action == QStringLiteral("a") ||
+	    action == QStringLiteral("c")) {
+		result.action = action == QStringLiteral("p") ? bssh_graphics_result_t::PLACE_STORED
+		              : action == QStringLiteral("a") ? bssh_graphics_result_t::ANIMATE
+		                                              : bssh_graphics_result_t::COMPOSE;
 		result.id = chunk_controls.value(QStringLiteral("i")).toInt();
 		result.controls = chunk_controls;
 		result.quiet = chunk_controls.value(QStringLiteral("q")).toInt();
@@ -318,11 +321,22 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 		return result;
 	}
 
-	const QImage image = decode_kitty_image(transmission.data, controls);
+	const bool had_data = !transmission.data.isEmpty();
+	const QImage image = had_data ? decode_kitty_image(transmission.data, controls) : QImage();
 	transmission.data.clear();
 	transmission.controls.clear();
 
 	result.id = controls.value(QStringLiteral("i")).toInt();
+
+	/*
+	 * a=f: a frame. Its data may be absent -- a new frame made only from
+	 * a base frame (c=) and a background (Y=) -- which is not a failure.
+	 */
+	if (action == QStringLiteral("f") && (!had_data || !image.isNull())) {
+		result.action = bssh_graphics_result_t::FRAME;
+		result.kept = image;
+		return result;
+	}
 
 	/*
 	 * A transmission that will not decode is answered, as kitty answers
@@ -370,6 +384,7 @@ bssh_image_placement_t bssh_kitty_placement(const QImage &image,
 	const QRect wanted = QRect(x, y, w > 0 ? w : whole.width() - x,
 	                           h > 0 ? h : whole.height() - y).intersected(whole);
 	if (wanted.isEmpty()) return placement;
+	placement.source = wanted;
 	placement.image = wanted == whole ? image : image.copy(wanted);
 
 	/*
@@ -555,30 +570,65 @@ bssh_graphics_result_t bssh_parse_sixel(const QByteArray &payload,
 #endif
 }
 
+qint64 bssh_kitty_animation_t::bytes() const {
+	qint64 total = 0;
+	for (const QImage &frame : frames) total += frame.sizeInBytes();
+	return total;
+}
+
 void bssh_kitty_kept_t::keep(int id, const QImage &image) {
 	forget(id);
 	if (image.isNull()) return;
 
-	m_images.insert(id, image);
+	bssh_kitty_animation_t animation;
+	animation.frames.append(image);
+	animation.gaps.append(0);
+	m_images.insert(id, animation);
 	m_order.append(id);
-	m_bytes += image.sizeInBytes();
 
 	while (m_order.size() > 1 &&
-	       (m_bytes > BSSH_MAX_KEPT_IMAGE_BYTES || m_order.size() > BSSH_MAX_KEPT_IMAGES)) {
+	       (bytes() > BSSH_MAX_KEPT_IMAGE_BYTES || m_order.size() > BSSH_MAX_KEPT_IMAGES)) {
 		forget(m_order.first());
 	}
 }
 
-void bssh_kitty_kept_t::forget(int id) {
+QImage bssh_kitty_kept_t::find(int id) const {
 	const auto found = m_images.constFind(id);
-	if (found == m_images.constEnd()) return;
-	m_bytes -= found->sizeInBytes();
-	m_images.erase(found);
-	m_order.removeOne(id);
+	if (found == m_images.constEnd()) return QImage();
+	return found->frames.value(found->current);
+}
+
+bssh_kitty_animation_t *bssh_kitty_kept_t::animation(int id) {
+	const auto found = m_images.find(id);
+	return found == m_images.end() ? nullptr : &found.value();
+}
+
+qint64 bssh_kitty_kept_t::bytes() const {
+	qint64 total = 0;
+	for (const bssh_kitty_animation_t &animation : m_images) total += animation.bytes();
+	return total;
+}
+
+bool bssh_kitty_kept_t::make_room(int id, qint64 extra) {
+	while (bytes() + extra > BSSH_MAX_KEPT_IMAGE_BYTES) {
+		int oldest = 0;
+		for (int candidate : m_order) {
+			if (candidate != id) {
+				oldest = candidate;
+				break;
+			}
+		}
+		if (oldest == 0) return false;
+		forget(oldest);
+	}
+	return true;
+}
+
+void bssh_kitty_kept_t::forget(int id) {
+	if (m_images.remove(id) > 0) m_order.removeOne(id);
 }
 
 void bssh_kitty_kept_t::clear() {
 	m_images.clear();
 	m_order.clear();
-	m_bytes = 0;
 }

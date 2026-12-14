@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QImage>
 #include <QList>
+#include <QRect>
 #include <QSet>
 
 #include <functional>
@@ -44,6 +45,13 @@ struct bssh_image_placement_t {
 	int placement_id;
 
 	/*
+	 * kitty only: the part of the image shown (x y w h), in its pixels,
+	 * so a frame that changes under the placement can be cut the same
+	 * way again. Null means the whole image.
+	 */
+	QRect source;
+
+	/*
 	 * Null once the picture has been spilled (see set_memory_budget);
 	 * bssh_image_store::image() is how a reader gets it either way.
 	 */
@@ -75,6 +83,14 @@ public:
 
 	void remove(int id);
 	void clear();
+
+	/*
+	 * New pixels for every placement of kitty image `id`, made from the
+	 * placement by `make` -- an animation frame shown in place of the
+	 * last. The placement stays where it is; what was spilled of the old
+	 * pixels is forgotten. Returns how many changed.
+	 */
+	int reimage(int id, const std::function<QImage(const bssh_image_placement_t &)> &make);
 
 	/* Removes every placement `match` says yes to; returns how many. */
 	int remove_matching(const std::function<bool(const bssh_image_placement_t &)> &match);

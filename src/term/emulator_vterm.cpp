@@ -7,6 +7,8 @@
 #include <QHash>
 #include <QIODevice>
 #include <QTimer>
+#include <QElapsedTimer>
+#include <QPainter>
 
 #include <vterm.h>
 
@@ -213,6 +215,16 @@ struct bssh_emulator_private {
 	void kitty_answer(const bssh_graphics_result_t &result, const QByteArray &error);
 	void delete_kitty_images(const bssh_graphics_result_t &result);
 	void retransmit(int id, const QImage &image);
+	void kitty_frame(const bssh_graphics_result_t &result);
+	void kitty_animate(const bssh_graphics_result_t &result);
+	void kitty_compose(const bssh_graphics_result_t &result);
+	void show_kitty_frame(int id);
+	void schedule_animation();
+	void step_animations();
+
+	/* kitty animations played by the terminal (a=a,s=3). */
+	QTimer *animation_timer = nullptr;
+	QElapsedTimer animation_clock;
 
 	/* Feeds the owed cursor-down, if there is one. */
 	void settle_cursor_advance();
@@ -2063,6 +2075,7 @@ bssh_emulator::bssh_emulator(int cols, int rows, QObject *parent)
       m_private(new bssh_emulator_private(cols, rows, this)) {
 	/* A picture read back from its spill is drawable now (sec 7.1). */
 	m_private->images.set_restored_callback([this] { emit images_changed(); });
+	m_private->animation_clock.start();
 
 	m_private->vt = vterm_new(qMax(1, rows), qMax(1, cols));
 	vterm_set_utf8(m_private->vt, 1);
@@ -2749,6 +2762,239 @@ void bssh_emulator_private::retransmit(int id, const QImage &image) {
 	kitty_kept.keep(id, image);
 }
 
+/*
+ * kitty's animation frames (a=f, a=a, a=c), which are also how a program
+ * changes part of a picture without sending it again: a=f,r=1 writes a
+ * rectangle into the frame shown, and inside a ?2026 bracket nothing of
+ * it is seen until the bracket closes (doc/terminal-standards.md, "Send
+ * only what changed").
+ */
+namespace {
+
+QImage paintable(const QImage &image) {
+	return image.format() == QImage::Format_ARGB32_Premultiplied
+	               ? image
+	               : image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+
+/* Y=: 0xRRGGBBAA, as kitty writes a colour. */
+QColor kitty_colour(quint32 rgba) {
+	return QColor(int(rgba >> 24), int((rgba >> 16) & 0xff), int((rgba >> 8) & 0xff), int(rgba & 0xff));
+}
+
+void paint_onto(QImage &canvas, const QImage &source, const QPoint &at, const QRect &from,
+                bool overwrite) {
+	QPainter painter(&canvas);
+	painter.setCompositionMode(overwrite ? QPainter::CompositionMode_Source
+	                                     : QPainter::CompositionMode_SourceOver);
+	painter.drawImage(at, source, from);
+}
+
+} /* namespace */
+
+void bssh_emulator_private::show_kitty_frame(int id) {
+	const QImage frame = kitty_kept.find(id);
+	if (frame.isNull()) return;
+	const int changed = images.reimage(id, [&frame](const bssh_image_placement_t &p) {
+		if (p.source.isNull() || p.source == frame.rect()) return frame;
+		return frame.copy(p.source.intersected(frame.rect()));
+	});
+	if (changed > 0) {
+		announce_images();
+		notify_damaged();
+	}
+}
+
+void bssh_emulator_private::kitty_frame(const bssh_graphics_result_t &result) {
+	const QMap<QString, QString> &c = result.controls;
+	bssh_kitty_animation_t *animation = kitty_kept.animation(result.id);
+	if (!animation) {
+		kitty_answer(result, QByteArrayLiteral("ENOENT:no image with that id"));
+		return;
+	}
+
+	const int edit = c.value(QStringLiteral("r")).toInt();
+	const int base = c.value(QStringLiteral("c")).toInt();
+	if (edit > animation->frames.size() || base > animation->frames.size() || edit < 0 || base < 0) {
+		kitty_answer(result, QByteArrayLiteral("ENOENT:no such frame"));
+		return;
+	}
+	if (edit == 0 && animation->frames.size() >= BSSH_MAX_KITTY_FRAMES) {
+		kitty_answer(result, QByteArrayLiteral("ENOSPC:too many frames"));
+		return;
+	}
+
+	const QSize size = animation->frames.first().size();
+	QImage canvas;
+	if (edit > 0) {
+		canvas = paintable(animation->frames.at(edit - 1));
+	} else if (base > 0) {
+		canvas = paintable(animation->frames.at(base - 1));
+	} else {
+		canvas = QImage(size, QImage::Format_ARGB32_Premultiplied);
+		canvas.fill(kitty_colour(c.value(QStringLiteral("Y")).toUInt()));
+	}
+	if (canvas.isNull()) {
+		kitty_answer(result, QByteArrayLiteral("ENOSPC:no memory for the frame"));
+		return;
+	}
+
+	if (!result.kept.isNull()) {
+		const QPoint at(c.value(QStringLiteral("x")).toInt(), c.value(QStringLiteral("y")).toInt());
+		paint_onto(canvas, result.kept, at, result.kept.rect(),
+		           c.value(QStringLiteral("X")) == QStringLiteral("1"));
+	}
+
+	if (edit == 0 && !kitty_kept.make_room(result.id, canvas.sizeInBytes())) {
+		kitty_answer(result, QByteArrayLiteral("ENOSPC:no room for another frame"));
+		return;
+	}
+	/* make_room may have dropped other images, never this one. */
+	animation = kitty_kept.animation(result.id);
+
+	const int gap = c.value(QStringLiteral("z")).toInt();
+	if (edit > 0) {
+		animation->frames[edit - 1] = canvas;
+		if (gap != 0) animation->gaps[edit - 1] = gap;
+		if (edit - 1 == animation->current) show_kitty_frame(result.id);
+	} else {
+		animation->frames.append(canvas);
+		animation->gaps.append(gap != 0 ? gap : BSSH_KITTY_DEFAULT_GAP_MS);
+		/* A loading animation waiting at its last frame goes on. */
+		if (animation->state == 2 && animation->next_at < 0) {
+			animation->next_at = animation_clock.elapsed();
+			schedule_animation();
+		}
+	}
+	kitty_answer(result, QByteArray());
+}
+
+void bssh_emulator_private::kitty_animate(const bssh_graphics_result_t &result) {
+	const QMap<QString, QString> &c = result.controls;
+	bssh_kitty_animation_t *animation = kitty_kept.animation(result.id);
+	if (!animation) {
+		if (result.quiet < 2) kitty_answer(result, QByteArrayLiteral("ENOENT:no image with that id"));
+		return;
+	}
+
+	const int frame = c.value(QStringLiteral("r")).toInt();
+	const int gap = c.value(QStringLiteral("z")).toInt();
+	if (frame > 0 && frame <= animation->gaps.size() && gap != 0) animation->gaps[frame - 1] = gap;
+
+	const int loops = c.value(QStringLiteral("v")).toInt();
+	if (loops > 0) {
+		animation->loops = loops;
+		animation->loops_done = 0;
+	}
+
+	const int show = c.value(QStringLiteral("c")).toInt();
+	if (show > 0 && show <= animation->frames.size() && show - 1 != animation->current) {
+		animation->current = show - 1;
+		show_kitty_frame(result.id);
+	}
+
+	const int state = c.value(QStringLiteral("s")).toInt();
+	if (state >= 1 && state <= 3) {
+		animation->state = state;
+		if (state == 1) {
+			animation->loops_done = 0;
+			animation->next_at = -1;
+		} else if (animation->next_at < 0) {
+			animation->next_at = animation_clock.elapsed() + qMax(0, animation->gaps.value(animation->current));
+		}
+	}
+	schedule_animation();
+}
+
+void bssh_emulator_private::kitty_compose(const bssh_graphics_result_t &result) {
+	const QMap<QString, QString> &c = result.controls;
+	bssh_kitty_animation_t *animation = kitty_kept.animation(result.id);
+	if (!animation) {
+		kitty_answer(result, QByteArrayLiteral("ENOENT:no image with that id"));
+		return;
+	}
+	const int from = c.value(QStringLiteral("r")).toInt();
+	const int to = c.value(QStringLiteral("c")).toInt();
+	if (from < 1 || to < 1 || from > animation->frames.size() || to > animation->frames.size()) {
+		kitty_answer(result, QByteArrayLiteral("ENOENT:no such frame"));
+		return;
+	}
+
+	const QRect whole = animation->frames.first().rect();
+	const int w = c.value(QStringLiteral("w")).toInt();
+	const int h = c.value(QStringLiteral("h")).toInt();
+	const QRect source(c.value(QStringLiteral("X")).toInt(), c.value(QStringLiteral("Y")).toInt(),
+	                   w > 0 ? w : whole.width(), h > 0 ? h : whole.height());
+	const QRect target(QPoint(c.value(QStringLiteral("x")).toInt(), c.value(QStringLiteral("y")).toInt()),
+	                   source.size());
+	if (!whole.contains(source) || !whole.contains(target) ||
+	    (from == to && source.intersects(target))) {
+		kitty_answer(result, QByteArrayLiteral("EINVAL:that rectangle does not fit"));
+		return;
+	}
+
+	QImage canvas = paintable(animation->frames.at(to - 1));
+	paint_onto(canvas, animation->frames.at(from - 1), target.topLeft(), source,
+	           c.value(QStringLiteral("C")) == QStringLiteral("1"));
+	animation->frames[to - 1] = canvas;
+	if (to - 1 == animation->current) show_kitty_frame(result.id);
+}
+
+/*
+ * One timer for every playing animation, set for the soonest frame due.
+ * Not below 10 ms: a run of gapless or zero-gap frames would otherwise
+ * spin the thread that draws everything else.
+ */
+void bssh_emulator_private::schedule_animation() {
+	qint64 soonest = -1;
+	for (int id : kitty_kept.ids()) {
+		const bssh_kitty_animation_t *animation = kitty_kept.animation(id);
+		if (!animation || animation->state < 2 || animation->next_at < 0 ||
+		    animation->frames.size() < 2)
+			continue;
+		if (soonest < 0 || animation->next_at < soonest) soonest = animation->next_at;
+	}
+	if (soonest < 0) {
+		if (animation_timer) animation_timer->stop();
+		return;
+	}
+	if (!animation_timer) {
+		animation_timer = new QTimer(owner);
+		animation_timer->setSingleShot(true);
+		QObject::connect(animation_timer, &QTimer::timeout, owner, [this] { step_animations(); });
+	}
+	animation_timer->start(int(qBound(qint64(10), soonest - animation_clock.elapsed(), qint64(60000))));
+}
+
+void bssh_emulator_private::step_animations() {
+	const qint64 now = animation_clock.elapsed();
+	for (int id : kitty_kept.ids()) {
+		bssh_kitty_animation_t *animation = kitty_kept.animation(id);
+		if (!animation || animation->state < 2 || animation->next_at < 0 || animation->next_at > now ||
+		    animation->frames.size() < 2)
+			continue;
+
+		int next = animation->current + 1;
+		if (next >= animation->frames.size()) {
+			if (animation->state == 2) {
+				/* Loading: wait at the last frame for the next to arrive. */
+				animation->next_at = -1;
+				continue;
+			}
+			if (animation->loops > 1 && ++animation->loops_done >= animation->loops - 1) {
+				animation->state = 1;
+				animation->next_at = -1;
+				continue;
+			}
+			next = 0;
+		}
+		animation->current = next;
+		animation->next_at = now + qMax(0, animation->gaps.value(next));
+		show_kitty_frame(id);
+	}
+	schedule_animation();
+}
+
 void bssh_emulator_private::apply_graphics(const bssh_graphics_result_t &result) {
 	switch (result.action) {
 	case bssh_graphics_result_t::PLACE:
@@ -2778,6 +3024,15 @@ void bssh_emulator_private::apply_graphics(const bssh_graphics_result_t &result)
 	}
 	case bssh_graphics_result_t::DELETE_IMAGES:
 		delete_kitty_images(result);
+		break;
+	case bssh_graphics_result_t::FRAME:
+		kitty_frame(result);
+		break;
+	case bssh_graphics_result_t::ANIMATE:
+		kitty_animate(result);
+		break;
+	case bssh_graphics_result_t::COMPOSE:
+		kitty_compose(result);
 		break;
 	case bssh_graphics_result_t::ACKNOWLEDGE:
 		/*
@@ -2876,6 +3131,18 @@ void bssh_emulator_private::delete_kitty_images(const bssh_graphics_result_t &re
 			return p.id > 0 && p.id >= x && p.id <= y;
 		};
 		break;
+	case 'f': {
+		/* The animation frames of image i: back to the root alone. */
+		bssh_kitty_animation_t *animation = kitty_kept.animation(id);
+		if (!animation) return;
+		animation->frames = animation->frames.mid(0, 1);
+		animation->gaps = animation->gaps.mid(0, 1);
+		animation->current = 0;
+		animation->state = 1;
+		animation->next_at = -1;
+		show_kitty_frame(id);
+		return;
+	}
 	default:
 		return;
 	}
@@ -3150,6 +3417,7 @@ void bssh_emulator::reset_modes() {
 	 */
 	m_private->graphics = bssh_graphics_transmission_t();
 	m_private->kitty_kept.clear();
+	m_private->schedule_animation();
 
 	m_private->notify_damaged();
 }

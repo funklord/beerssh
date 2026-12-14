@@ -1793,3 +1793,131 @@ void graphics_test::a_transmission_is_answered_as_q_asks() {
 	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=100"), png_of(8, 8, qRgb(1, 2, 3))));
 	QCOMPARE(emulator.take_output(), QByteArray());
 }
+
+/* Raw RGBA pixels, kitty's f=32, all one colour. */
+static QByteArray rgba_of(int width, int height, QRgb colour) {
+	QByteArray bytes;
+	for (int i = 0; i < width * height; ++i) {
+		bytes.append(char(qRed(colour)));
+		bytes.append(char(qGreen(colour)));
+		bytes.append(char(qBlue(colour)));
+		bytes.append(char(qAlpha(colour)));
+	}
+	return bytes;
+}
+
+static QRgb shown_pixel(const bssh_emulator &emulator, int x, int y) {
+	return emulator.images().placements().first().image.pixel(x, y) | 0xff000000u;
+}
+
+/*
+ * a=f,r=1 writes a rectangle into the frame on screen: what a video sends
+ * in place of the whole picture (doc/terminal-standards.md, "Send only
+ * what changed").
+ */
+void graphics_test::a_rectangle_written_into_the_shown_frame_changes_only_that() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+	QSignalSpy announced(&emulator, &bssh_emulator::images_changed);
+
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=32,s=8,v=8,i=1,q=2"), rgba_of(8, 8, qRgb(255, 0, 0))));
+	const int before = announced.count();
+
+	emulator.feed(QByteArrayLiteral("\x1b[?2026h")
+	              + kitty_escape(QByteArrayLiteral("Ga=f,i=1,r=1,x=2,y=3,s=2,v=2,X=1,f=32"),
+	                             rgba_of(2, 2, qRgb(0, 255, 0))));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=1;OK\x1b\\"));
+	QCOMPARE(announced.count(), before);
+	emulator.feed(QByteArrayLiteral("\x1b[?2026l"));
+	QCOMPARE(announced.count(), before + 1);
+
+	QCOMPARE(emulator.images().count(), 1);
+	QCOMPARE(shown_pixel(emulator, 2, 3), qRgb(0, 255, 0));
+	QCOMPARE(shown_pixel(emulator, 3, 4), qRgb(0, 255, 0));
+	QCOMPARE(shown_pixel(emulator, 1, 3), qRgb(255, 0, 0));
+	QCOMPARE(shown_pixel(emulator, 4, 4), qRgb(255, 0, 0));
+
+	/* A frame that does not exist is refused, not invented. */
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=f,i=1,r=5,s=1,v=1,f=32"), rgba_of(1, 1, 0)));
+	QVERIFY(emulator.take_output().startsWith("\x1b_Gi=1;ENOENT"));
+}
+
+void graphics_test::frames_are_added_shown_and_composed() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=32,s=8,v=8,i=2,q=2"), rgba_of(8, 8, qRgb(255, 0, 0))));
+
+	/* Frame 2: frame 1 as its base, a blue square at (0,0). */
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=f,i=2,c=1,s=4,v=4,f=32,q=2"), rgba_of(4, 4, qRgb(0, 0, 255))));
+	QCOMPARE(shown_pixel(emulator, 0, 0), qRgb(255, 0, 0));
+
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=a,i=2,c=2\x1b\\"));
+	QCOMPARE(shown_pixel(emulator, 0, 0), qRgb(0, 0, 255));
+	QCOMPARE(shown_pixel(emulator, 6, 6), qRgb(255, 0, 0));
+
+	/* Frame 3 with no base: Y's colour, here opaque green. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=f,i=2,Y=16711935,q=2\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=a,i=2,c=3\x1b\\"));
+	QCOMPARE(shown_pixel(emulator, 6, 6), qRgb(0, 255, 0));
+
+	/* a=c: frame 2's blue corner onto frame 3, at (4,4). */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=c,i=2,r=2,c=3,X=0,Y=0,w=4,h=4,x=4,y=4\x1b\\"));
+	QCOMPARE(shown_pixel(emulator, 5, 5), qRgb(0, 0, 255));
+	QCOMPARE(shown_pixel(emulator, 1, 1), qRgb(0, 255, 0));
+
+	/* One that does not fit is refused. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=c,i=2,r=2,c=3,w=4,h=4,x=6,y=6\x1b\\"));
+	QVERIFY(emulator.take_output().startsWith("\x1b_Gi=2;EINVAL"));
+
+	/* And back to the root. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=a,i=2,c=1\x1b\\"));
+	QCOMPARE(shown_pixel(emulator, 0, 0), qRgb(255, 0, 0));
+}
+
+void graphics_test::a_running_animation_steps_and_stops_after_its_loops() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=32,s=2,v=2,i=3,q=2"), rgba_of(2, 2, qRgb(255, 0, 0))));
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=f,i=3,s=2,v=2,z=20,f=32,q=2"), rgba_of(2, 2, qRgb(0, 255, 0))));
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=f,i=3,s=2,v=2,z=20,f=32,q=2"), rgba_of(2, 2, qRgb(0, 0, 255))));
+
+	/* v=2: once through, then stopped on the last frame. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=a,i=3,r=1,z=20,v=2,s=3\x1b\\"));
+	QTRY_COMPARE_WITH_TIMEOUT(shown_pixel(emulator, 0, 0), qRgb(0, 0, 255), 2000);
+	QTest::qWait(150);
+	QCOMPARE(shown_pixel(emulator, 0, 0), qRgb(0, 0, 255));
+
+	/* Stopped by hand, it stays where it is. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=a,i=3,c=1,v=1,s=3\x1b\\"));
+	QTRY_COMPARE_WITH_TIMEOUT(shown_pixel(emulator, 0, 0), qRgb(0, 255, 0), 2000);
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=a,i=3,s=1\x1b\\"));
+	const QRgb held = shown_pixel(emulator, 0, 0);
+	QTest::qWait(150);
+	QCOMPARE(shown_pixel(emulator, 0, 0), held);
+}
+
+void graphics_test::frames_are_bounded_and_d_f_drops_them() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+
+	/* 1024x1024 is 4 MB a frame: the 64 MB bound stops it near sixteen. */
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=100,i=4,q=2"), png_of(1024, 1024, qRgb(1, 2, 3))));
+	bool refused = false;
+	for (int i = 0; i < 40 && !refused; ++i) {
+		emulator.feed(QByteArrayLiteral("\x1b_Ga=f,i=4,c=1,q=1\x1b\\"));
+		refused = emulator.take_output().contains("ENOSPC");
+	}
+	QVERIFY(refused);
+
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=a,i=4,c=3\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=f,i=4\x1b\\"));
+	QCOMPARE(emulator.images().count(), 1);
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=a,i=4,c=2\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArray());
+
+	/* With the frames gone a new one fits again. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=f,i=4,c=1\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=4;OK\x1b\\"));
+}

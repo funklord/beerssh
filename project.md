@@ -8110,7 +8110,7 @@ producing one of them.
 
 | Protocol | Transport | Payload | Status |
 |---|---|---|---|
-| **kitty** | APC `_G…` | base64 PNG (`f=100`) or raw RGB/RGBA (`f=24/32`), chunked with `m=1` | **Done** — transmit, display, delete, chunked; zlib (`o=z`) since 2026-12-14, and a query loads its pixel to answer, so qtty's compressed pictures, sent where its `i=32` query is answered OK, are drawn rather than lost; store and place (`a=t`, `a=p`, placement ids `p`, source rectangles `x y w h`, `C=1`), every `d=` selector but image numbers, and the `OK`/error answers as `q=` asks, since 2026-12-14 -- qtty's raster example cleared with `d=a` and re-placed an unchanged frame with `a=p`, and both were misread, so a still scene was blank |
+| **kitty** | APC `_G…` | base64 PNG (`f=100`) or raw RGB/RGBA (`f=24/32`), chunked with `m=1` | **Done** — transmit, display, delete, chunked; zlib (`o=z`) since 2026-12-14, and a query loads its pixel to answer, so qtty's compressed pictures, sent where its `i=32` query is answered OK, are drawn rather than lost; store and place (`a=t`, `a=p`, placement ids `p`, source rectangles `x y w h`, `C=1`), every `d=` selector but image numbers, and the `OK`/error answers as `q=` asks, since 2026-12-14; animation frames (`a=f` added or edited in place, `a=a` shown and played on one timer no faster than 10 ms, `a=c`, `d=f`) since 2026-12-15, bounded at 1000 frames an image inside the 64 MB of kept images -- qtty's raster example cleared with `d=a` and re-placed an unchanged frame with `a=p`, and both were misread, so a still scene was blank |
 | **iTerm2** | OSC 1337 | base64 PNG/JPEG | **Done** |
 | **sixel** | DCS `q` | a 1974 pixel encoding with its own palette handling | **Done** — decoded by `libsixel` |
 

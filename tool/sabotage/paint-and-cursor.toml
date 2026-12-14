@@ -35,8 +35,8 @@ expect = "damage_names_the_rows_it_touched"
 [[sabotage]]
 name = "a reset names no rows"
 file = "src/term/emulator_vterm.cpp"
-find = "\tm_private->kitty_kept.clear();\n\n\tm_private->notify_damaged();\n"
-replace = "\tm_private->kitty_kept.clear();\n\n\temit damaged();\n"
+find = "\tm_private->schedule_animation();\n\n\tm_private->notify_damaged();\n"
+replace = "\tm_private->schedule_animation();\n\n\temit damaged();\n"
 expect = "damage_names_the_rows_it_touched"
 
 # Scrolled back, the screen's rows repainted where the screen has them:
