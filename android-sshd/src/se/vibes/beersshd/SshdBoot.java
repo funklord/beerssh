@@ -100,10 +100,29 @@ public class SshdBoot extends BroadcastReceiver {
 
 	@Override
 	public void onReceive(Context context, Intent intent) {
-		if (!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || !switchedOn(context)
-				|| serverRunning(context)) {
+		final String action = intent.getAction();
+		if (!switchedOn(context) || serverRunning(context)) return;
+
+		/*
+		 * Updated while serving: Android ends the old process, and nothing
+		 * started the server again until the app was opened -- seen on the
+		 * Fold, 2026-12-14, 1.02-008 to -009 by adb: refused at port 8022,
+		 * with server.status still saying serving. An update is ours, not
+		 * the user's Stop, and an update through beersshd's own `install`
+		 * would otherwise cut off the computer that asked for it. So it
+		 * serves again whatever "after the phone restarts" says; this
+		 * broadcast is one Android lets start a foreground service from
+		 * the background, as it does BOOT_COMPLETED.
+		 */
+		if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+			try {
+				SshdService.start(context, "Waiting for Wi-Fi");
+			} catch (RuntimeException refused) {
+				/* Nothing to say it with that the app's next opening does not. */
+			}
 			return;
 		}
+		if (!Intent.ACTION_BOOT_COMPLETED.equals(action)) return;
 
 		/*
 		 * Configured to: serve again with no tap. A BOOT_COMPLETED

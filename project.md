@@ -22171,6 +22171,16 @@ caught.
   update at night" leaves the server down until the morning's unlock, and
   the window says so under the tick box. **What the rest of that reads as
   "no tap" means no tap in the app.**
+  **An update serves again too -- BUILT 2026-12-14.** Seen on the Fold that
+  morning: 1.02-008 to -009 by `adb install`, and beersshd was gone, 8022
+  refused, until the app would next be opened -- with `server.status` still
+  saying serving, its pid dead. Fatal to the holder's use of it with
+  debugging off: an update through beersshd's own `install` (sec 19.8) cuts
+  off the computer that asked for it. `SshdBoot` now takes
+  `MY_PACKAGE_REPLACED` as well and starts the server whenever it is
+  switched on, tick or no tick, since the update and not the user stopped
+  it; Android lets that broadcast start a foreground service from the
+  background, as it does `BOOT_COMPLETED`.
 - **Stop in the notification -- BUILT 2026-11-03.** Play asks that a
   foreground service can be stopped by the user, and §19.7's declaration
   says it can, "Stop in the notification and the app"; the notification
