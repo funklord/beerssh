@@ -507,6 +507,14 @@ public:
 	void scroll_to_live();
 
 	/*
+	 * Scrolls to the prompt before the top row (direction < 0) or after
+	 * it, a shell having marked its prompts with OSC 133 (sec 7.0e), and
+	 * says whether there was one. A prompt starts on a line holding
+	 * prompt cells under one that holds none.
+	 */
+	bool jump_to_prompt(int direction);
+
+	/*
 	 * What a drag or a click does here (sec 8.7, 8.7a). The window's one
 	 * mode, the same for every pane, shown in the focused pane's corner.
 	 * On touch it is the override Shift is on a desktop; on the desktop

@@ -1462,6 +1462,38 @@ void emulator_test::in_band_resize_reports_in_the_stream() {
 	QCOMPARE(off.take_output(), QByteArrayLiteral("\x1b[?2048;0$y"));
 }
 
+/*
+ * OSC 133 (sec 7.0e): what a shell writes between A and B is marked as
+ * prompt in its cells -- not the command typed after B, not the output
+ * after C -- and SGR 0 inside a prompt does not end the mark, since
+ * prompts reset their colours all the time. The marks go where the cells
+ * go: through a reflow and the history and back, and to another process.
+ * A reset ends a prompt left open.
+ */
+void emulator_test::a_shells_prompt_is_marked_in_its_cells() {
+	bssh_emulator emulator(20, 3);
+	emulator.feed(QByteArrayLiteral("\x1b]133;A\x07\x1b[32mme\x1b[0m$ \x1b]133;B\x07ls\r\n"
+	                                "\x1b]133;C\x07out\r\n\x1b]133;D;0\x07"));
+	const auto prompt = [](const bssh_emulator &e, int row, int col) {
+		return bool(e.screen().cell(row, col).style & bssh_cell_t::PROMPT);
+	};
+	QVERIFY(prompt(emulator, 0, 0) && prompt(emulator, 0, 1));
+	QVERIFY2(prompt(emulator, 0, 2), "SGR 0 ended the prompt");
+	QVERIFY(!prompt(emulator, 0, 4));
+	QVERIFY(!prompt(emulator, 1, 0));
+
+	emulator.resize(2, 3);
+	emulator.resize(20, 3);
+	QVERIFY2(prompt(emulator, 0, 0) && !prompt(emulator, 0, 4), "the mark did not survive a reflow");
+
+	bssh_emulator copy(20, 3);
+	QVERIFY(copy.import_state(emulator.export_state()));
+	QVERIFY(prompt(copy, 0, 0) && !prompt(copy, 0, 4));
+
+	emulator.feed(QByteArrayLiteral("\x1b]133;A\x07\x1b" "cx"));
+	QVERIFY2(!prompt(emulator, 0, 0), "a reset left the prompt open");
+}
+
 void emulator_test::sgr_sets_colour_and_attributes() {
 	bssh_emulator emulator(20, 3);
 

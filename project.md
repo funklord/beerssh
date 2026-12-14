@@ -7202,6 +7202,30 @@ remote's title if it gave one.
 - **Not built**: kitty's OSC 99, which has its own identifiers, chunks
   and query. Nothing asks for it here yet.
 
+### 7.0e Back to the last prompt: OSC 133 -- **[BUILT 2026-12-14]**
+
+Long output pushes the command that made it out of sight, and on a phone
+the way back to it was scrolling by hand. Shell integrations (bash, zsh,
+fish, and kitty's and VTE's scripts) mark their prompt with OSC 133: A
+where it starts, B where the typed command begins, C and D around the
+output. View has Previous Prompt and Next Prompt (Ctrl+Shift+Up and
+Down, set in Shortcuts), so the touch corner's menus have them too
+(sec 8.7a). Each puts the line a prompt starts on at the top.
+
+- **The mark is in the cells, not in a list of lines**
+  (`vterm-patch/0030`): a pen bit, prompt, written into every cell drawn
+  between A and B. A list of line numbers was the option rejected: a
+  reflow renumbers every line it rewraps, and turning a phone reflows.
+  In the cell it goes wherever the text goes, through the history, a
+  reflow and a move to another process, like any other attribute.
+- **SGR 0 does not end it**, since prompts reset their colours all the
+  time, and a DECRC does not bring back what it was at DECSC. A reset
+  ends it. kitty's P counts as A.
+- **A prompt starts** on a line holding prompt cells under one holding
+  none, so a prompt that wrapped is one prompt.
+- **Not carried by a kept shell's history wire or its repaint**, for
+  sec 7.0c's reason: lines fetched from a helper have no marks.
+
 ### 7.1 Modern terminal extensions — **[DECIDED to support, tiered]**
 
 VT100/xterm is the floor, not the target. Terminals have moved a long way

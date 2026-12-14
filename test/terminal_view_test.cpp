@@ -872,6 +872,69 @@ void terminal_view_test::shrinking_the_scrollback_brings_the_view_back_with_it()
 	                      .arg(emulator.scrollback().count())));
 }
 
+/*
+ * Previous and next prompt (sec 7.0e): each jump puts the line a marked
+ * prompt starts on at the top, back through the history and forward again
+ * to the live screen, and says when there is none further. A prompt that
+ * wrapped onto a second line is one prompt, not two.
+ */
+void terminal_view_test::a_jump_lands_on_the_prompt_before_or_after() {
+	bssh_terminal_view view;
+	show_and_resize(view, 640, 320);
+
+	bssh_emulator emulator(view.cols(), view.rows());
+	emulator.set_scrollback_lines(500);
+	view.attach_screen(&emulator.screen());
+	view.attach_scrollback(&emulator.scrollback());
+	view.attach_emulator(&emulator);
+
+	const QByteArray long_prompt = "\x1b]133;A\x07" + QByteArray(view.cols() + 5, 'p') + "$ \x1b]133;B\x07";
+	for (int n = 0; n < 4; ++n) {
+		emulator.feed((n == 2 ? long_prompt : QByteArrayLiteral("\x1b]133;A\x07$ \x1b]133;B\x07"))
+		              + "cmd" + QByteArray::number(n) + "\r\n\x1b]133;C\x07");
+		for (int i = 0; i < view.rows(); ++i) emulator.feed("output " + QByteArray::number(n) + "\r\n");
+		emulator.feed(QByteArrayLiteral("\x1b]133;D;0\x07"));
+	}
+	emulator.feed(QByteArrayLiteral("\x1b]133;A\x07$ \x1b]133;B\x07"));
+
+	/* The top row's text, read from the history or the screen it is in. */
+	const auto top_text = [&view, &emulator]() {
+		const int history = emulator.scrollback().count();
+		const int index = history - view.scroll_offset();
+		QString text;
+		for (int col = 0; col < 12; ++col) {
+			char32_t ch = U' ';
+			if (index < history) {
+				const QList<bssh_cell_t> line = emulator.scrollback().line(index);
+				if (col < line.size()) ch = line.at(col).ch;
+			} else {
+				ch = emulator.screen().cell(index - history, col).ch;
+			}
+			text += QChar(char16_t(ch ? ch : U' '));
+		}
+		return text.trimmed();
+	};
+
+	QCOMPARE(view.scroll_offset(), 0);
+	QVERIFY(view.jump_to_prompt(-1));
+	QVERIFY2(top_text().startsWith(QStringLiteral("$ cmd3")), qPrintable(top_text()));
+	QVERIFY(view.jump_to_prompt(-1));
+	QVERIFY2(top_text().startsWith(QStringLiteral("pppp")), qPrintable(top_text()));
+	QVERIFY(view.jump_to_prompt(-1));
+	QVERIFY2(top_text().startsWith(QStringLiteral("$ cmd1")), qPrintable(top_text()));
+	QVERIFY(view.jump_to_prompt(-1));
+	QVERIFY2(top_text().startsWith(QStringLiteral("$ cmd0")), qPrintable(top_text()));
+	QVERIFY2(!view.jump_to_prompt(-1), "a prompt before the first");
+
+	QVERIFY(view.jump_to_prompt(1));
+	QVERIFY2(top_text().startsWith(QStringLiteral("$ cmd1")), qPrintable(top_text()));
+	QVERIFY(view.jump_to_prompt(1));
+	QVERIFY2(top_text().startsWith(QStringLiteral("pppp")), qPrintable(top_text()));
+	QVERIFY(view.jump_to_prompt(1));
+	QVERIFY(view.jump_to_prompt(1));
+	QCOMPARE(view.scroll_offset(), 0);
+}
+
 void terminal_view_test::a_selection_stays_on_its_text_when_the_scrollback_evicts() {
 	bssh_terminal_view view;
 	show_and_resize(view, 640, 320);

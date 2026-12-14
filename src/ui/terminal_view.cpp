@@ -717,6 +717,32 @@ int bssh_terminal_view::available_history() const {
 	return m_scrollback ? m_scrollback->count() : 0;
 }
 
+bool bssh_terminal_view::jump_to_prompt(int direction) {
+	if (!m_screen) return false;
+	const int cols = m_screen->cols();
+	const auto prompt_on = [this, cols](qint64 line) {
+		for (int col = 0; col < cols; ++col)
+			if (cell_for_line(line, col).style & bssh_cell_t::PROMPT) return true;
+		return false;
+	};
+	const qint64 history = m_scrollback ? m_scrollback->count() : 0;
+	const qint64 first = history_base() + history - available_history();
+	const qint64 last = history_base() + history + m_screen->rows() - 1;
+	const qint64 top = line_for_row(0);
+	const auto starts = [&](qint64 line) {
+		return prompt_on(line) && (line == first || !prompt_on(line - 1));
+	};
+
+	for (qint64 line = top + (direction < 0 ? -1 : 1); line >= first && line <= last;
+	     line += direction < 0 ? -1 : 1) {
+		if (!starts(line)) continue;
+		/* That line at the top, or the live screen where it is on it. */
+		set_scroll_offset(int(qMax<qint64>(0, history_base() + history - line)));
+		return true;
+	}
+	return false;
+}
+
 void bssh_terminal_view::set_scroll_offset(int lines) {
 	const int clamped = qBound(0, lines, available_history());
 

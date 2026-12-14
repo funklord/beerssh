@@ -334,6 +334,12 @@ const QList<bssh_input_router::chord_t> &bssh_input_router::default_chords() {
 		{ SHORTCUT_PREVIOUS_WORKSPACE, Qt::ControlModifier | Qt::AltModifier, Qt::Key_PageUp,
 			chord_label(Qt::ControlModifier | Qt::AltModifier, Qt::Key_PageUp),
 			"previous-workspace", "Show the previous workspace" },
+		{ SHORTCUT_PREVIOUS_PROMPT, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_Up,
+			chord_label(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_Up),
+			"previous-prompt", "Scroll to the previous prompt" },
+		{ SHORTCUT_NEXT_PROMPT, Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_Down,
+			chord_label(Qt::ControlModifier | Qt::ShiftModifier, Qt::Key_Down),
+			"next-prompt", "Scroll to the next prompt" },
 	};
 	return chords;
 }

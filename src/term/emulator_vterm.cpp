@@ -1323,8 +1323,28 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
 	if (command != 1337 && command != 8 && command != 4
 	    && command != 10 && command != 11 && command != 12 && command != 7
-	    && command != 9 && command != 777) {
+	    && command != 9 && command != 777 && command != 133) {
 		return 0;
+	}
+
+	/*
+	 * OSC 133, a shell marking its prompt (FinalTerm's, which bash, zsh
+	 * and fish integrations send): A where the prompt starts, B where it
+	 * ends and the command begins, C and D around the output. What is
+	 * written between A and B is marked as prompt in its cells, so a
+	 * jump to the previous prompt finds it wherever a reflow or the
+	 * history has put it (sec 7.0e). kitty's P is a prompt start too.
+	 * Acted on at the first fragment: the letter is all that matters.
+	 */
+	if (command == 133) {
+		if (frag.initial && frag.len > 0) {
+			const char kind = frag.str[0];
+			if (kind == 'A' || kind == 'P')
+				vterm_state_set_prompt(vterm_obtain_state(self->vt), 1);
+			else if (kind == 'B' || kind == 'C' || kind == 'D')
+				vterm_state_set_prompt(vterm_obtain_state(self->vt), 0);
+		}
+		return 1;
 	}
 
 	if (!bssh_accumulate(self->osc_buffer, self->osc_oversized, frag)) return 1;
@@ -1862,6 +1882,7 @@ int pop_line(bssh_emulator_private *self, int cols, VTermScreenCell *cells, bool
 		cells[col].attrs.underline = (source.attrs & bssh_cell_t::UNDERLINE)
 		                             ? (source.underline() ? source.underline() : 1) : 0;
 		cells[col].attrs.conceal = (source.style & bssh_cell_t::CONCEAL) ? 1 : 0;
+		cells[col].attrs.prompt = (source.style & bssh_cell_t::PROMPT) ? 1 : 0;
 		cells[col].ul = colour(source.underline_colour(), default_fg);
 		cells[col].attrs.reverse = (source.attrs & bssh_cell_t::INVERSE) ? 1 : 0;
 		cells[col].attrs.blink = (source.attrs & bssh_cell_t::BLINK) ? 1 : 0;
@@ -1977,6 +1998,7 @@ bssh_cell_t bssh_emulator_private::convert_cell(const VTermScreenCell &source) c
 		cell.set_underline_colour(to_bssh_color(source.ul, true));
 	}
 	if (source.attrs.conceal) cell.style |= bssh_cell_t::CONCEAL;
+	if (source.attrs.prompt) cell.style |= bssh_cell_t::PROMPT;
 	return cell;
 }
 

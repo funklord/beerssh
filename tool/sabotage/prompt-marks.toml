@@ -1,0 +1,52 @@
+# OSC 133 prompt marks (project.md sec 7.0e, vterm-patch/0030): a pen bit
+# carried into the cells, kept by SGR 0, cleared by a reset, surviving a
+# reflow; and the view jumps prompt to prompt, a wrapped one counted once.
+
+[[sabotage]]
+name = "SGR 0 ends the prompt"
+file = "vterm/src/pen.c"
+find = "  state->pen.ul = state->default_fg;  setpenattr_col(state, VTERM_ATTR_UNDERLINE_COLOR, state->default_fg);"
+replace = "  state->pen.ul = state->default_fg;  setpenattr_col(state, VTERM_ATTR_UNDERLINE_COLOR, state->default_fg);\n  state->pen.prompt = 0;  setpenattr_bool(state, VTERM_ATTR_PROMPT, 0);"
+expect = "a_shells_prompt_is_marked_in_its_cells"
+
+[[sabotage]]
+name = "the screen does not keep the mark"
+file = "vterm/src/screen.c"
+find = "    screen->pen.prompt = val->boolean;"
+replace = "    (void)val;"
+expect = "a_shells_prompt_is_marked_in_its_cells"
+
+[[sabotage]]
+name = "a reset leaves a prompt open"
+file = "vterm/src/state.c"
+find = "  vterm_state_set_prompt(state, 0);"
+replace = ""
+expect = "a_shells_prompt_is_marked_in_its_cells"
+
+[[sabotage]]
+name = "OSC 133 A is not heard"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t\tif (kind == 'A' || kind == 'P')"
+replace = "\t\t\tif (kind == 'Q')"
+expect = "a_shells_prompt_is_marked_in_its_cells"
+
+[[sabotage]]
+name = "a reflow hands the cells back unmarked"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tcells[col].attrs.prompt = (source.style & bssh_cell_t::PROMPT) ? 1 : 0;\n"
+replace = ""
+expect = "a_shells_prompt_is_marked_in_its_cells"
+
+[[sabotage]]
+name = "a wrapped prompt is two prompts"
+file = "src/ui/terminal_view.cpp"
+find = "\t\treturn prompt_on(line) && (line == first || !prompt_on(line - 1));\n"
+replace = "\t\treturn prompt_on(line);\n"
+expect = "a_jump_lands_on_the_prompt_before_or_after"
+
+[[sabotage]]
+name = "a jump lands a line off"
+file = "src/ui/terminal_view.cpp"
+find = "\t\tset_scroll_offset(int(qMax<qint64>(0, history_base() + history - line)));\n"
+replace = "\t\tset_scroll_offset(int(qMax<qint64>(0, history_base() + history - line - 1)));\n"
+expect = "a_jump_lands_on_the_prompt_before_or_after"

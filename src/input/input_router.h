@@ -322,7 +322,17 @@ public:
 		 * Ctrl+PgUp/PgDown, which editors do use, are untouched.
 		 */
 		SHORTCUT_NEXT_WORKSPACE,
-		SHORTCUT_PREVIOUS_WORKSPACE
+		SHORTCUT_PREVIOUS_WORKSPACE,
+
+		/*
+		 * The previous and next prompt a shell marked (OSC 133, sec
+		 * 7.0e), Ctrl+Shift+Up and Down: the scroll chords' Shift with
+		 * Ctrl for the bigger step. kitty spends Ctrl+Shift+Z and X on
+		 * it, and X is the maximise here. What the remote loses is a
+		 * Ctrl+Shift arrow, which few programs ask for.
+		 */
+		SHORTCUT_PREVIOUS_PROMPT,
+		SHORTCUT_NEXT_PROMPT
 	};
 
 	/*

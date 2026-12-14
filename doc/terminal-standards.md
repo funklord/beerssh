@@ -150,7 +150,7 @@ qtty asks about first it does without when the answer is no.
 | OSC 8 hyperlinks | egmontkob spec | **yes** -- switchable feature | **no** -- no OSC 8 |
 | OSC 52 clipboard write | xterm | **yes** -- off by default, per-host preset; 64 KB cap | **uses** -- OSC 52 c or p, size-capped |
 | OSC 52 clipboard read | xterm | **no** -- deliberately answered with silence | **no** -- deliberately not queried |
-| OSC 133 prompt and command marks | FinalTerm | **no** -- OSC 133 not handled | **no** -- no OSC 133 |
+| OSC 133 prompt and command marks | FinalTerm | **partial** -- A/B mark prompts, jumped to; C/D exit status unused | **no** -- no OSC 133 |
 | Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- 9 and 777 notify, when not looked at; no 99 | **no** -- no OSC 9/777/99 |
 | OSC 9;4 progress bar | ConEmu / Windows Terminal | **no** -- OSC 9;4 not handled | **no** -- no OSC 9;4 |
 | OSC 22 mouse pointer shape | xterm / kitty | **no** -- OSC 22 not handled | **no** -- no OSC 22 |

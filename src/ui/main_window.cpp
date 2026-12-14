@@ -3172,6 +3172,8 @@ void bssh_main_window::handle_shortcut(bssh_input_router::shortcut_t shortcut) {
 	if (shortcut == bssh_input_router::SHORTCUT_SCROLL_PAGE_DOWN) {
 		m_terminal_view->scroll_by(-m_terminal_view->rows() / 2);
 	}
+	if (shortcut == bssh_input_router::SHORTCUT_PREVIOUS_PROMPT) m_terminal_view->jump_to_prompt(-1);
+	if (shortcut == bssh_input_router::SHORTCUT_NEXT_PROMPT) m_terminal_view->jump_to_prompt(1);
 
 	/*
 	 * Konsole's Ctrl+Shift+T and Ctrl+Shift+N (sec 6.1). What they
@@ -7096,6 +7098,24 @@ void bssh_main_window::build_menu_bar() {
 	 * rebinding moves the label with it -- a literal would be a second
 	 * list, wrong the moment somebody changes one.
 	 */
+	view->addSeparator();
+
+	/* The prompts a shell marked (OSC 133, sec 7.0e), as the chords go. */
+	QAction *previous_prompt = view->addAction(QStringLiteral("Previous &Prompt"));
+	previous_prompt->setObjectName(QStringLiteral("menu_previous_prompt"));
+	previous_prompt->setShortcut(chord("previous-prompt"));
+	connect(previous_prompt, &QAction::triggered, this, [this] {
+		if (m_terminal_view) m_terminal_view->jump_to_prompt(-1);
+	});
+	m_session_actions.append(previous_prompt);
+	QAction *next_prompt = view->addAction(QStringLiteral("Next P&rompt"));
+	next_prompt->setObjectName(QStringLiteral("menu_next_prompt"));
+	next_prompt->setShortcut(chord("next-prompt"));
+	connect(next_prompt, &QAction::triggered, this, [this] {
+		if (m_terminal_view) m_terminal_view->jump_to_prompt(1);
+	});
+	m_session_actions.append(next_prompt);
+
 	view->addSeparator();
 
 	QAction *zoom_in = view->addAction(QStringLiteral("&Bigger Text"));
