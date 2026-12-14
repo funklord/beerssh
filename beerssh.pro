@@ -511,6 +511,8 @@ QMAKE_CLEAN    += *.d
 # needs nothing of snurra's, which is far from done and grows into place.
 equals(BSSH_MEDIA, 1) {
     DEFINES += BSSH_MEDIA
+    # The parts of snurra built: snurra.config says which are left out.
+    SNURRA_CONFIG = $$PWD/snurra.config
     include(snurra/snurra.pri)
     # Objects beside their sources' paths, not in one directory: snurra's
     # src/wire.cpp and BeerSSH's src/session/wire.c are both wire.o there,

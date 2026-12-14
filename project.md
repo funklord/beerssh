@@ -5551,6 +5551,15 @@ model on a finger.
   tree's pin is still `608c4d6`.
   The pin also brings `#` through a film's sound tracks and non-square
   pixels and rotated phone video shown right.
+  **Pin `54a9800`, 2026-12-15, with only the parts BeerSSH plays
+  with.** snurra's ALSA output underran through the ml350's dmix and
+  stuttered (its `9a321d0`: at least three device periods). The move
+  from `608c4d6` is 428 commits, and snurra.pri compiled every one of
+  its parts into its consumers: +413 kB. snurra then gated its parts
+  (Kconfig, `SNURRA_CONFIG`), and `snurra.config` here leaves out the DJ
+  view, followers, effects, stems and the drawn EQ: +370 kB of file,
+  +268 kB of `.text` -- what is left is the tile, its waveform and the
+  video growth snurra_player itself uses.
   **On Android, 2026-11-13 -- the holder: "ship snurra in the android
   apk too".** `make android` compiles snurra in (`ANDROID_MEDIA ?= 1`;
   beersshd's build sets it empty), against the FFmpeg Qt's kit ships for
