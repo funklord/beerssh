@@ -22424,7 +22424,11 @@ BeerSSH's updating build (`ANDROID_UPDATE_URL`, by default
 provider added at two markers in a copy of it, and for an http URL leave
 to fetch from that one host in the clear. `BsshUpdater`, ported from
 fuzzypickles' `Updater.java`, then reads `latest.txt` a minute after the
-app starts and every six hours while it runs; a higher versionCode is
+app starts and every six hours while it runs -- hours that count the
+phone's sleep since 2026-12-14, when one `Thread.sleep` of six was found to
+come round in about eleven on the Fold, which slept nearly half its time
+up; slept a minute at a time against `elapsedRealtime` now (fuzzypickles,
+whose updater has the same sleep, told) -- a higher versionCode is
 downloaded on an unmetered network only, checked against its size and
 digest, and offered in a notification whose tap opens Android's
 installer. Every other build -- the plain one, the Play bundle, whose

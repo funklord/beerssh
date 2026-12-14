@@ -19,6 +19,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.util.Log;
 
@@ -73,6 +74,13 @@ public final class BsshUpdater {
 	private static final int NOTIFICATION_ID = 7105;
 	private static final long FIRST_CHECK_MS = 60L * 1000;
 	private static final long CHECK_EVERY_MS = 6L * 60 * 60 * 1000;
+	/*
+	 * Six hours by the clock that counts sleep. Thread.sleep's stops while
+	 * the phone sleeps -- the Fold slept nearly half of six days up
+	 * (2026-12-14) -- so one sleep of six hours came round in about eleven.
+	 * Slept in minutes, and the deadline read from elapsedRealtime.
+	 */
+	private static final long NAP_MS = 60L * 1000;
 	/* Larger than any build this app has made by a wide margin; a manifest
 	 * naming more is wrong and is not followed. */
 	private static final long MAX_APK = 256L * 1024 * 1024;
@@ -106,14 +114,15 @@ public final class BsshUpdater {
 		checker = new Thread(new Runnable() {
 			@Override
 			public void run() {
-				long wait = FIRST_CHECK_MS;
+				long due = SystemClock.elapsedRealtime() + FIRST_CHECK_MS;
 				for (;;) {
 					try {
-						Thread.sleep(wait);
+						for (long left; (left = due - SystemClock.elapsedRealtime()) > 0;)
+							Thread.sleep(Math.min(left, NAP_MS));
 					} catch (InterruptedException e) {
 						return;
 					}
-					wait = CHECK_EVERY_MS;
+					due = SystemClock.elapsedRealtime() + CHECK_EVERY_MS;
 					try {
 						check(ctx, url);
 					} catch (Exception e) {
