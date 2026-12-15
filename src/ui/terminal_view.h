@@ -131,6 +131,16 @@ class bssh_input_router;
 class bssh_multiplexer_drawer;
 class bssh_pane_corner;
 
+/* One kitty placeholder cell as decoded, for the cell to its right. */
+struct bssh_kitty_placeholder_t {
+	bool valid = false;
+	int fg = 0;     /* the image id's low 24 bits */
+	int ul = 0;     /* the placement id */
+	int row = 0;
+	int col = 0;
+	int top = 0;    /* the image id's top byte */
+};
+
 class bssh_terminal_view : public QWidget {
 	Q_OBJECT
 
@@ -1236,6 +1246,8 @@ private:
 	QMetaObject::Connection m_alternate_screen_connection;
 	QMetaObject::Connection m_pointer_connection;
 	void show_pointer(const QString &name);
+	bssh_kitty_placeholder_t draw_kitty_placeholder(QPainter &painter, const bssh_cell_t &cell,
+	                                                const bssh_kitty_placeholder_t &left, const QRect &target) const;
 
 	/*
 	 * Held for the same reason: the view's own connection, dropped when

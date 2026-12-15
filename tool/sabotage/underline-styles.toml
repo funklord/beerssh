@@ -26,8 +26,8 @@ expect = "underline_styles_and_colours_reach_the_cell_and_stay"
 [[sabotage]]
 name = "the cell drops the underline's colour"
 file = "src/term/emulator_vterm.cpp"
-find = "\t\tcell.set_underline_colour(to_bssh_color(source.ul, true));\n"
-replace = ""
+find = "UNDERLINE_DASHED));\n\t\tcell.set_underline_colour(to_bssh_color(source.ul, true));\n"
+replace = "UNDERLINE_DASHED));\n"
 expect = "underline_styles_and_colours_reach_the_cell_and_stay"
 
 [[sabotage]]

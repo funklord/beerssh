@@ -126,6 +126,18 @@ struct bssh_emulator_private {
 	QString pointer_shape;
 	QStringList pointer_stack;
 
+	/*
+	 * kitty's virtual placements (a=p,U=1): an image's size in cells,
+	 * keyed by image and placement id, shown by the U+10EEEE cells that
+	 * name it rather than at the cursor.
+	 */
+	struct virtual_placement_t {
+		int cols = 0;
+		int rows = 0;
+	};
+	QHash<QPair<int, int>, virtual_placement_t> kitty_virtual;
+	void place_virtual(int id, const QImage &image, const QMap<QString, QString> &controls);
+
 	/* OSC 99: the pieces of kitty notifications not yet finished, by id. */
 	QHash<QByteArray, QPair<QByteArray, QByteArray>> pending_notifications;
 
@@ -2227,6 +2239,10 @@ bssh_cell_t bssh_emulator_private::convert_cell(const VTermScreenCell &source) c
 	if (source.attrs.underline) {
 		cell.style = quint8(qMin<unsigned>(source.attrs.underline, bssh_cell_t::UNDERLINE_DASHED));
 		cell.set_underline_colour(to_bssh_color(source.ul, true));
+	} else if (source.chars[0] == 0x10EEEE) {
+		/* A kitty placeholder's placement id is its underline colour,
+		 * underlined or not. */
+		cell.set_underline_colour(to_bssh_color(source.ul, true));
 	}
 	if (source.attrs.conceal) cell.style |= bssh_cell_t::CONCEAL;
 	if (source.attrs.prompt) cell.style |= bssh_cell_t::PROMPT;
@@ -3116,6 +3132,10 @@ void bssh_emulator_private::kitty_answer(const bssh_graphics_result_t &result,
 void bssh_emulator_private::retransmit(int id, const QImage &image) {
 	if (images.remove_matching([id](const bssh_image_placement_t &p) { return p.id == id; }) > 0)
 		announce_images();
+	for (auto it = kitty_virtual.begin(); it != kitty_virtual.end();) {
+		if (it.key().first == id) it = kitty_virtual.erase(it);
+		else ++it;
+	}
 	kitty_kept.keep(id, image);
 }
 
@@ -3356,6 +3376,11 @@ void bssh_emulator_private::apply_graphics(const bssh_graphics_result_t &result)
 	switch (result.action) {
 	case bssh_graphics_result_t::PLACE:
 		if (result.id > 0 && !result.kept.isNull()) retransmit(result.id, result.kept);
+		if (result.controls.value(QStringLiteral("U")) == QStringLiteral("1")) {
+			if (result.id > 0) place_virtual(result.id, result.kept, result.controls);
+			kitty_answer(result, QByteArray());
+			break;
+		}
 		place_image(result.placement, result.move_cursor);
 		kitty_answer(result, QByteArray());
 		break;
@@ -3367,6 +3392,11 @@ void bssh_emulator_private::apply_graphics(const bssh_graphics_result_t &result)
 		const QImage kept = kitty_kept.find(result.id);
 		if (kept.isNull()) {
 			kitty_answer(result, QByteArrayLiteral("ENOENT:no image with that id"));
+			break;
+		}
+		if (result.controls.value(QStringLiteral("U")) == QStringLiteral("1")) {
+			place_virtual(result.id, kept, result.controls);
+			kitty_answer(result, QByteArray());
 			break;
 		}
 		const bssh_image_placement_t placement =
@@ -3509,6 +3539,24 @@ void bssh_emulator_private::delete_kitty_images(const bssh_graphics_result_t &re
 	 * placement shows any more. Anonymous (sixel, iTerm2) pictures have
 	 * no data kept apart from their placement.
 	 */
+	/*
+	 * Virtual placements go with their image's id: i= (and p=), a range,
+	 * or every one on a=d,d=A. Lower case d=a leaves them, as it leaves
+	 * the data: what shows them is text, which d=a does not erase.
+	 */
+	const int virtual_before = kitty_virtual.size();
+	for (auto it = kitty_virtual.begin(); it != kitty_virtual.end();) {
+		const int vid = it.key().first;
+		const bool gone = (selector == 'i' && vid == id && (placement_id == 0 || it.key().second == placement_id)) ||
+		                  (selector == 'r' && vid >= x && vid <= y) || (selector == 'a' && free_data);
+		if (gone) it = kitty_virtual.erase(it);
+		else ++it;
+	}
+	if (kitty_virtual.size() != virtual_before) {
+		announce_images();
+		notify_damaged();
+	}
+
 	QSet<int> touched;
 	for (const bssh_image_placement_t &p : images.placements()) {
 		if (p.id > 0 && match(p)) touched.insert(p.id);
@@ -3786,6 +3834,7 @@ void bssh_emulator::reset_modes() {
 	 */
 	m_private->graphics = bssh_graphics_transmission_t();
 	m_private->kitty_kept.clear();
+	m_private->kitty_virtual.clear();
 
 	/* A frame held for its sound is let go: the reset is the cure for a stuck one. */
 	m_private->at_sample = -1;
@@ -3804,6 +3853,41 @@ int bssh_emulator::progress_state() const {
 
 int bssh_emulator::progress_percent() const {
 	return m_private->progress_percent;
+}
+
+/*
+ * Its size in cells from c= and r=, else from its pixels -- the same rule
+ * as a placement at the cursor. Bounded like one.
+ */
+void bssh_emulator_private::place_virtual(int id, const QImage &image, const QMap<QString, QString> &controls) {
+	if (image.isNull()) return;
+	virtual_placement_t placement;
+	const int cols = controls.value(QStringLiteral("c")).toInt();
+	const int rows = controls.value(QStringLiteral("r")).toInt();
+	placement.cols = qBound(1, cols > 0 ? cols : (image.width() + cell_width - 1) / qMax(1, cell_width), 10000);
+	placement.rows = qBound(1, rows > 0 ? rows : (image.height() + cell_height - 1) / qMax(1, cell_height), 10000);
+	kitty_virtual.insert(qMakePair(id, controls.value(QStringLiteral("p")).toInt()), placement);
+	announce_images();
+	notify_damaged();
+}
+
+bool bssh_emulator::kitty_virtual_placement(int image_id, int placement_id, QImage *image, int *cols, int *rows) const {
+	const QImage kept = m_private->kitty_kept.find(image_id);
+	if (kept.isNull()) return false;
+	auto found = m_private->kitty_virtual.constFind(qMakePair(image_id, placement_id));
+	if (found == m_private->kitty_virtual.constEnd() && placement_id == 0) {
+		for (auto it = m_private->kitty_virtual.constBegin(); it != m_private->kitty_virtual.constEnd(); ++it) {
+			if (it.key().first == image_id) {
+				found = it;
+				break;
+			}
+		}
+	}
+	if (found == m_private->kitty_virtual.constEnd()) return false;
+	*image = kept;
+	*cols = found->cols;
+	*rows = found->rows;
+	return true;
 }
 
 QString bssh_emulator::pointer_shape() const {

@@ -1,0 +1,38 @@
+# kitty's Unicode placeholders (doc/terminal-standards.md): virtual
+# placements kept and not shown; cells naming them draw their piece, the
+# marks read from kitty's table, a bare cell following the one before.
+
+[[sabotage]]
+name = "a virtual placement is drawn at the cursor"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (result.controls.value(QStringLiteral(\"U\")) == QStringLiteral(\"1\")) {\n\t\t\tplace_virtual(result.id, kept, result.controls);\n"
+replace = "\t\tif (false) {\n\t\t\tplace_virtual(result.id, kept, result.controls);\n"
+expect = "a_virtual_placement_is_kept_not_shown"
+
+[[sabotage]]
+name = "new data leaves the virtual placement"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (it.key().first == id) it = kitty_virtual.erase(it);\n"
+replace = "\t\tif (false) it = kitty_virtual.erase(it);\n"
+expect = "a_virtual_placement_is_kept_not_shown"
+
+[[sabotage]]
+name = "a bare cell does not follow the one before"
+file = "src/ui/terminal_view.cpp"
+find = "\t\there.col = same ? left.col + 1 : 0;\n"
+replace = "\t\there.col = 0;\n"
+expect = "a_placeholder_cell_draws_its_piece_of_the_picture"
+
+[[sabotage]]
+name = "the marks are read one off"
+file = "src/term/kitty_diacritics.cpp"
+find = "\t\tif (bssh_kitty_diacritics[middle] == mark) return middle;\n"
+replace = "\t\tif (bssh_kitty_diacritics[middle] == mark) return middle + 1;\n"
+expect = "a_placeholder_cell_draws_its_piece_of_the_picture"
+
+[[sabotage]]
+name = "a placeholder is drawn as a glyph"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\t\tleft_placeholder = draw_kitty_placeholder(painter, cell, left_placeholder, QRect(x, y, width, m_cell_height));\n"
+replace = ""
+expect = "a_placeholder_cell_draws_its_piece_of_the_picture"

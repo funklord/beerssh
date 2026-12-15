@@ -1,3 +1,4 @@
+#include <QBuffer>
 #include <QtMath>
 #include <QHBoxLayout>
 #include <QFontDatabase>
@@ -6765,4 +6766,54 @@ void terminal_view_test::the_pointer_is_the_one_the_program_asked_for() {
 	QCOMPARE(view.cursor().shape(), Qt::SizeVerCursor);
 	emulator.feed(QByteArrayLiteral("\x1b]22;\x1b\\"));
 	QCOMPARE(view.cursor().shape(), Qt::ArrowCursor);
+}
+
+/*
+ * kitty's Unicode placeholders, drawn: a two-cell virtual placement of a
+ * picture red on its left half and blue on its right; the first cell
+ * names row 0 and column 0 with marks, the second has none and takes
+ * column 1 from it. Each cell shows its half.
+ */
+void terminal_view_test::a_placeholder_cell_draws_its_piece_of_the_picture() {
+	bssh_terminal_view view;
+	show_and_resize(view, 320, 160);
+	bssh_emulator emulator(view.cols(), view.rows());
+	emulator.set_cell_pixels(view.cell_width(), view.cell_height());
+	view.attach_screen(&emulator.screen());
+	view.attach_emulator(&emulator);
+
+	QImage picture(40, 10, QImage::Format_RGB32);
+	picture.fill(qRgb(255, 0, 0));
+	for (int y = 0; y < 10; ++y)
+		for (int x = 20; x < 40; ++x) picture.setPixel(x, y, qRgb(0, 0, 255));
+	QByteArray png;
+	QBuffer buffer(&png);
+	buffer.open(QIODevice::WriteOnly);
+	picture.save(&buffer, "PNG");
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=t,f=100,i=7,q=2;") + png.toBase64() + QByteArrayLiteral("\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=p,U=1,i=7,c=2,r=1,q=2\x1b\\"));
+
+	/* U+10EEEE with row 0 and column 0 (U+0305 twice), then a bare one. */
+	emulator.feed(QByteArray("\x1b[38;5;7m\xf4\x8e\xbb\xae\xcc\x85\xcc\x85\xf4\x8e\xbb\xae\x1b[0m"));
+	QCOMPARE(emulator.screen().cell(0, 2).ch, char32_t(' '));
+
+	/* Found by colour, wherever the grid's inset puts the first row. */
+	const QImage frame = view.grab().toImage();
+	int red_right = -1, blue_left = frame.width(), red_count = 0, blue_count = 0;
+	for (int y = 0; y < view.cell_height() * 2 && y < frame.height(); ++y) {
+		for (int x = 0; x < frame.width(); ++x) {
+			const QRgb pixel = frame.pixel(x, y) & 0xffffff;
+			if (pixel == 0xff0000) {
+				red_right = qMax(red_right, x);
+				++red_count;
+			}
+			if (pixel == 0x0000ff) {
+				blue_left = qMin(blue_left, x);
+				++blue_count;
+			}
+		}
+	}
+	QVERIFY2(red_count > 0 && blue_count > 0, qPrintable(QStringLiteral("red %1 blue %2").arg(red_count).arg(blue_count)));
+	QVERIFY(red_right < blue_left);
+	QVERIFY(blue_left - view.cell_width() <= red_right + view.cell_width());
 }

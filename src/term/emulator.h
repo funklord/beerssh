@@ -326,6 +326,13 @@ public:
 	/* OSC 22's current pointer name; empty for the terminal's own. */
 	QString pointer_shape() const;
 
+	/*
+	 * kitty's Unicode placeholders: the picture a virtual placement
+	 * (a=p,U=1) shows, and the cells it is laid over. A placement id of 0
+	 * takes any of the image's. False when there is none.
+	 */
+	bool kitty_virtual_placement(int image_id, int placement_id, QImage *image, int *cols, int *rows) const;
+
 	/* OSC 9;4's state and percent, as progress_changed() last said. */
 	int progress_state() const;
 	int progress_percent() const;

@@ -71,6 +71,7 @@ private slots:
 	void a_timed_frame_waits_for_its_sound_and_what_follows_waits_too();
 	void the_mixer_plays_counts_and_bounds_a_stream();
 	void the_media_socket_takes_nothing_before_its_token();
+	void a_virtual_placement_is_kept_not_shown();
 };
 
 #endif /* BSSH_GRAPHICS_TEST_H */

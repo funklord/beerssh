@@ -141,6 +141,7 @@ SOURCES += \
     ../src/term/font_catalog.cpp \
     ../src/term/graphics.cpp \
     ../src/term/pointer_shape.cpp \
+    ../src/term/kitty_diacritics.cpp \
     ../src/term/image_store.cpp \
     ../src/term/scrollback.cpp \
     ../src/term/screen.cpp \
@@ -306,6 +307,7 @@ HEADERS += \
     ../src/term/emulator.h \
     ../src/term/graphics_internal.h \
     ../src/term/pointer_shape.h \
+    ../src/term/kitty_diacritics.h \
     ../src/term/image_store.h \
     ../src/term/scrollback.h \
     ../src/term/screen.h \

@@ -170,7 +170,7 @@ qtty asks about first it does without when the answer is no.
 | kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks, animation frames (a=f, a=a, a=c, d=f) played and bounded; no file/shm | **detects** -- APC G query i=31 (and zlib i=32) before use |
 | kitty graphics query (a=q) | kitty | **yes** -- loads the pixel; OK where a transmit would draw, else EINVAL | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
 | kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK and i=33, a payload that will not inflate, did not |
-| kitty Unicode placeholders (U+10EEEE) | kitty | **no** -- U+10EEEE not handled | **detects** -- only inside tmux, with kitty and truecolour proven |
+| kitty Unicode placeholders (U+10EEEE) | kitty | **yes** -- virtual placements (U=1), id in the foreground colour, placement id in the underline colour, row, column and top byte from kitty's diacritics, bare cells following the one before; ids below 2^31 | **detects** -- only inside tmux, with kitty and truecolour proven |
 | iTerm2 inline images (OSC 1337 File=) | iTerm2 | **yes** -- File= inline, width/height in cells | **partial** -- only via TERM_PROGRAM/QTTY_GRAPHICS when nothing answers |
 
 ### Width

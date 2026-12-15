@@ -4,6 +4,8 @@
 #include "ui/touch_metrics.h"
 #include "ui/terminal_view.h"
 #include "term/pointer_shape.h"
+#include "term/kitty_diacritics.h"
+#include "term/grapheme.h"
 #include "term/box_drawing.h"
 #include "ui/multiplexer_drawer.h"
 #include "ui/pane_corner.h"
@@ -649,6 +651,74 @@ void bssh_terminal_view::attach_scrollback(const bssh_scrollback *scrollback) {
 
 	m_scrollback = scrollback;
 	update();
+}
+
+/*
+ * Which piece a placeholder cell is: its image id from the foreground
+ * colour (24 bits, or 8 from the 256-colour palette) and a third mark's
+ * top byte, its placement id from the underline colour, its row and
+ * column from the first two marks. A cell with marks missing takes them
+ * from the placeholder to its left with the same colours, one column on,
+ * as kitty's rules say.
+ */
+bssh_kitty_placeholder_t bssh_terminal_view::draw_kitty_placeholder(QPainter &painter, const bssh_cell_t &cell,
+                                                                    const bssh_kitty_placeholder_t &left,
+                                                                    const QRect &target) const {
+	bssh_kitty_placeholder_t here;
+	here.valid = true;
+	const auto colour_id = [](const bssh_color_t &colour) -> int {
+		if (colour.kind == bssh_color_t::RGB) return int(colour.rgb & 0xffffff);
+		if (colour.kind == bssh_color_t::INDEXED) return colour.index;
+		return 0;
+	};
+	here.fg = colour_id(cell.fg);
+	here.ul = colour_id(cell.underline_colour());
+
+	char32_t chars[8];
+	const int count = bssh_grapheme_chars(cell.ch, chars, 8);
+	int marks[3] = { -1, -1, -1 };
+	for (int i = 1; i < count && i <= 3; ++i) {
+		marks[i - 1] = bssh_kitty_diacritic_value(chars[i]);
+		if (marks[i - 1] < 0) break;
+	}
+	const bool same = left.valid && left.fg == here.fg && left.ul == here.ul;
+	if (marks[0] >= 0 && marks[1] >= 0) {
+		here.row = marks[0];
+		here.col = marks[1];
+		here.top = qMax(0, marks[2]);
+	} else if (marks[0] >= 0) {
+		here.row = marks[0];
+		const bool follows = same && left.row == here.row;
+		here.col = follows ? left.col + 1 : 0;
+		here.top = follows ? left.top : 0;
+	} else {
+		here.row = same ? left.row : 0;
+		here.col = same ? left.col + 1 : 0;
+		here.top = same ? left.top : 0;
+	}
+
+	if (!m_emulator) return here;
+	const int image_id = int((quint32(here.top) << 24) | quint32(here.fg));
+	QImage image;
+	int cols = 0, rows = 0;
+	if (!m_emulator->kitty_virtual_placement(image_id, here.ul, &image, &cols, &rows)) return here;
+	if (here.row >= rows || here.col >= cols) return here;
+
+	/* Fitted into the placement's cells, its shape kept, centred. */
+	const qreal box_w = qreal(cols) * m_cell_width;
+	const qreal box_h = qreal(rows) * m_cell_height;
+	const qreal scale = qMin(box_w / image.width(), box_h / image.height());
+	const QRectF drawn((box_w - image.width() * scale) / 2, (box_h - image.height() * scale) / 2,
+	                   image.width() * scale, image.height() * scale);
+	const QRectF piece = QRectF(here.col * m_cell_width, here.row * m_cell_height, m_cell_width, m_cell_height)
+	                             .intersected(drawn);
+	if (piece.isEmpty()) return here;
+	const QRectF source((piece.x() - drawn.x()) / scale, (piece.y() - drawn.y()) / scale,
+	                    piece.width() / scale, piece.height() / scale);
+	const QRectF into(target.x() + piece.x() - here.col * m_cell_width, target.y() + piece.y() - here.row * m_cell_height,
+	                  piece.width(), piece.height());
+	painter.drawImage(into, image, source);
+	return here;
 }
 
 void bssh_terminal_view::show_pointer(const QString &name) {
@@ -2521,6 +2591,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		int regional_run = 0;
 		int flag_drawn_to = -1;
 
+		bssh_kitty_placeholder_t left_placeholder;
 		for (int col = 0; col < cols; ++col) {
 			const bssh_cell_t &cell = cell_at(col);
 
@@ -2649,7 +2720,23 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			 * advance, left a dot at every cell boundary of a line -- the
 			 * rules a TUI drew round its prompt, the holder, 2026-11-13.
 			 */
-			if (col == flag_drawn_to) {
+			/*
+			 * kitty's Unicode placeholder (U+10EEEE): this cell's piece of
+			 * the picture its colours and marks name, in place of a glyph
+			 * (term/kitty_diacritics.h). How a picture reaches a terminal
+			 * through tmux, which passes text and drops everything else.
+			 */
+			const bool placeholder = bssh_grapheme_base(cell.ch) == 0x10EEEE;
+			if (placeholder) {
+				flush_run();
+				left_placeholder = draw_kitty_placeholder(painter, cell, left_placeholder, QRect(x, y, width, m_cell_height));
+			} else {
+				left_placeholder = bssh_kitty_placeholder_t();
+			}
+
+			if (placeholder) {
+				/* Drawn above; nothing of the cell's own glyph. */
+			} else if (col == flag_drawn_to) {
 				/* The flag's second letter, drawn with the first. */
 				flush_run();
 			} else if (flag_first) {

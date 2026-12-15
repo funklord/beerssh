@@ -2112,3 +2112,38 @@ void graphics_test::the_media_socket_takes_nothing_before_its_token() {
 	odd.buffer = media_frame(9, 1, QByteArray());
 	QVERIFY(!bssh_media_take(odd, token, events));
 }
+
+/*
+ * kitty's Unicode placeholders: a=p,U=1 makes a virtual placement -- kept,
+ * its size in cells known, nothing drawn at the cursor -- which d=i and
+ * new data under the id take away.
+ */
+void graphics_test::a_virtual_placement_is_kept_not_shown() {
+	bssh_emulator emulator(40, 10);
+	emulator.set_cell_pixels(8, 16);
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=100,i=5,q=2"), png_of(40, 10, qRgb(255, 0, 0))));
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=p,U=1,i=5,c=2,r=1\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=5;OK\x1b\\"));
+	QCOMPARE(emulator.images().count(), 0);
+	QCOMPARE(emulator.screen().cursor_row(), 0);
+
+	QImage image;
+	int cols = 0, rows = 0;
+	QVERIFY(emulator.kitty_virtual_placement(5, 0, &image, &cols, &rows));
+	QCOMPARE(cols, 2);
+	QCOMPARE(rows, 1);
+	QCOMPARE(image.size(), QSize(40, 10));
+	QVERIFY(!emulator.kitty_virtual_placement(6, 0, &image, &cols, &rows));
+
+	/* Without c= and r=, from its pixels. */
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=p,U=1,i=5,p=3,q=2\x1b\\"));
+	QVERIFY(emulator.kitty_virtual_placement(5, 3, &image, &cols, &rows));
+	QCOMPARE(cols, 5);
+	QCOMPARE(rows, 1);
+
+	emulator.feed(QByteArrayLiteral("\x1b_Ga=d,d=i,i=5,p=3,q=2\x1b\\"));
+	QVERIFY(!emulator.kitty_virtual_placement(5, 3, &image, &cols, &rows));
+	QVERIFY(emulator.kitty_virtual_placement(5, 0, &image, &cols, &rows));
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=100,i=5,q=2"), png_of(8, 8, qRgb(0, 0, 255))));
+	QVERIFY(!emulator.kitty_virtual_placement(5, 0, &image, &cols, &rows));
+}
