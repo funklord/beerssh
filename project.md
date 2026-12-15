@@ -22854,7 +22854,13 @@ for the install whose installer session and package it names (each status
 intent has data of its own, so no two can share a PendingIntent),
 anything else is logged and dropped, and every install has a deadline --
 five minutes from the commit for the installer, ten once it asks the
-holder -- so a login is told something rather than waiting for ever. A tap first brought back the Settings page the installer's task
+holder -- so a login is told something rather than waiting for ever. **And one given up on is taken back** (hydra's session, the same
+day: an install whose login had waited out its ten minutes went through
+at 16:36, hours later, putting an older hydra over a newer one -- its
+prompt still open, tapped then, and a debuggable app taking a lower
+version). At the deadline the installer's session is now abandoned and its
+question taken down; on the emulator the installer then answered
+`INSTALL_FAILED_ABORTED: Session was abandoned`. A tap first brought back the Settings page the installer's task
 still held; the question now opens in a task of its own. The path must be a
 file inside the folder once links are followed, plain characters, ending
 in `.apk`; the answer comes back the way Pair Over Fuzznet's does.

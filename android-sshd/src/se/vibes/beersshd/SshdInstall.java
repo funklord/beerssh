@@ -73,6 +73,7 @@ public class SshdInstall {
 	}
 
 	private static final Map<Long, waiting> g_waiting = new HashMap<>();
+	private static Context g_context;
 	private static final String TAG = "beersshd.install";
 
 	private static native void nativeInstalled(long token, boolean installed, String message);
@@ -81,6 +82,7 @@ public class SshdInstall {
 
 	public static void install(Context context, final String path, final long token) {
 		final Context application = context.getApplicationContext();
+		g_context = application;
 		new Thread(new Runnable() {
 			@Override
 			public void run() {
@@ -243,6 +245,7 @@ public class SshdInstall {
 			@Override
 			public void run() {
 				boolean asked;
+				int session;
 				synchronized (g_waiting) {
 					waiting entry = g_waiting.get(token);
 					if (entry == null) return;
@@ -251,6 +254,24 @@ public class SshdInstall {
 						return;
 					}
 					asked = entry.asked;
+					session = entry.session;
+				}
+				/*
+				 * Given up on, so taken back: the installer's session
+				 * abandoned and its question taken down. Left open, a tap
+				 * hours later installed it -- on the Fold (2026-12-15) an
+				 * older hydra over the newer one a later login had put
+				 * there, a debuggable app taking a lower version.
+				 */
+				if (g_context != null) {
+					try {
+						g_context.getPackageManager().getPackageInstaller().abandonSession(session);
+						Log.i(TAG, "install " + token + ": session " + session + " abandoned");
+					} catch (Exception error) {
+						Log.w(TAG, "install " + token + ": session " + session + " would not be abandoned", error);
+					}
+					NotificationManager manager = g_context.getSystemService(NotificationManager.class);
+					if (manager != null) manager.cancel(NOTIFICATION_BASE + (int) (token % 1000));
 				}
 				final String why = asked ? "not confirmed on the phone within ten minutes"
 				                         : "the installer gave no answer within five minutes";
