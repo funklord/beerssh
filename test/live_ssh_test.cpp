@@ -2,6 +2,7 @@
 #include "media/media_bytes.h"
 #include "model/piece_map.h"
 #include "media/media_player.h"
+#include "media/media_audio.h"
 #include <QLabel>
 #include <QFile>
 #include <QStandardPaths>
@@ -3487,6 +3488,87 @@ void live_ssh_test::the_agent_is_forwarded_where_its_host_says_so() {
 		to->disconnect_from_host();
 		delete to;
 	}
+}
+
+/*
+ * The media APC's own channel (ssh/media_forward.h) against a real sshd:
+ * the server listens on a loopback port for this connection, a program
+ * there connects, and only one that gives the token is heard.
+ */
+void live_ssh_test::a_programs_sound_arrives_on_its_own_channel() {
+	if (!test_port()) QSKIP("no test server; run make check-ssh");
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty()) QSKIP("no python3 to play the program");
+
+	bssh_media_audio::pretend_available(true);
+	const auto back = qScopeGuard([] { bssh_media_audio::pretend_available(false); });
+
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("127.0.0.1");
+	profile.port = test_port();
+	profile.user = qEnvironmentVariable("USER");
+	profile.identity_file = test_key();
+	profile.resume_choice = bssh_profile_t::RESUME_NEVER;
+
+	bssh_session *session = new bssh_session(profile);
+	session->resize(100, 20);
+	QObject::connect(session, &bssh_session::host_key_unknown, session, [session] { session->accept_host_key(); });
+	QSignalSpy refused(session, &bssh_session::failed);
+	session->connect_to_host();
+	QSignalSpy ready(session->transport(), &bssh_ssh_session::media_socket_ready);
+	QTRY_VERIFY_WITH_TIMEOUT(session->state() == bssh_ssh_session::CONNECTED || refused.count(), 20000);
+	QVERIFY2(!refused.count(), qPrintable(refused.value(0).value(0).toString()));
+	QTRY_VERIFY_WITH_TIMEOUT(ready.count() == 1, 10000);
+
+	const QString address = ready.first().at(0).toString();
+	const QByteArray token = ready.first().at(1).toByteArray();
+	QVERIFY2(address.startsWith(QStringLiteral("tcp:127.0.0.1:")), qPrintable(address));
+	const QString port = address.section(QLatin1Char(':'), 2);
+
+	/*
+	 * The program asks the terminal, as qtty would, and finds the port
+	 * and the token in the answer -- then connects with a wrong token
+	 * and the right one.
+	 */
+	QTemporaryDir dir;
+	QFile script(dir.filePath(QStringLiteral("play.py")));
+	QVERIFY(script.open(QIODevice::WriteOnly));
+	script.write(R"PY(import os, re, socket, struct, sys, termios, time, tty
+def frame(t, s, p): return struct.pack("<BBHII", t, s, 0, len(p), 0) + p
+fd = sys.stdin.fileno()
+old = termios.tcgetattr(fd)
+tty.setraw(fd)
+try:
+    os.write(1, b"\x1b_media;a=q\x1b\\")
+    answer = b""
+    while not answer.endswith(b"\x1b\\"):
+        answer += os.read(fd, 1)
+finally:
+    termios.tcsetattr(fd, termios.TCSADRAIN, old)
+m = re.search(rb"socket=tcp:127\.0\.0\.1:(\d+),token=([0-9a-f]+)", answer)
+if not m:
+    print("no-socket " + answer[1:].decode(errors="replace")); sys.exit(1)
+port, token = int(m.group(1)), m.group(2)
+bad = socket.create_connection(("127.0.0.1", port))
+bad.sendall(frame(0, 0, b"nottheone") + frame(1, 9, b"rate=8000,ch=1"))
+good = socket.create_connection(("127.0.0.1", port))
+good.sendall(frame(0, 0, token) + frame(1, 7, b"rate=8000,ch=1") + frame(2, 7, b"\x00\x10" * 4))
+time.sleep(1)
+good.close(); bad.close()
+print("played-" + "ok " + str(port))
+)PY");
+	script.close();
+
+	/* The stranger is turned away, and the log says why. */
+	QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("did not begin with this terminal's token")));
+	session->input_router()->send_text(QStringLiteral("python3 %1\n").arg(script.fileName()));
+	QTRY_VERIFY2_WITH_TIMEOUT(session->emulator()->screen().to_text().contains(QStringLiteral("played-ok ") + port),
+	                          qPrintable(session->emulator()->screen().to_text()), 15000);
+	QTRY_VERIFY_WITH_TIMEOUT(session->media_audio()->mixer().queued(7) == 4, 15000);
+	QCOMPARE(session->media_audio()->mixer().queued(9), qint64(-1));
+
+	session->disconnect_from_host();
+	delete session;
 }
 
 namespace {

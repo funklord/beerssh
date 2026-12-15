@@ -27,6 +27,13 @@ public:
 	/* Whether this build can play sound at all. */
 	static bool available();
 
+	/*
+	 * For the live tests, whose build has no output: the session then
+	 * asks for the media channel as a media build would, and what
+	 * arrives is mixed (mixer()) though nothing plays it.
+	 */
+	static void pretend_available(bool pretend);
+
 	/* What the a=q answer says this terminal plays. */
 	static QByteArray capabilities();
 

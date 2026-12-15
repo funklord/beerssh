@@ -194,6 +194,10 @@ public:
 	 * SSH alone has one. */
 	virtual void set_forward_agent(bool forward) { Q_UNUSED(forward); }
 
+	/* Whether to offer the media APC a channel of its own: a loopback
+	 * port on the server forwarded here (ssh/media_forward.h). SSH alone. */
+	virtual void set_want_media(bool want) { Q_UNUSED(want); }
+
 	/* Which of the user and the port given to connect_to_host() nobody
 	 * gave, and ~/.ssh/config may (bssh_profile_t::user_assumed). */
 	virtual void set_assumed(bool user, bool port) { Q_UNUSED(user); Q_UNUSED(port); }
@@ -400,6 +404,13 @@ signals:
 	void side_output_ready(const QByteArray &output);
 
 	void bytes_received(const QByteArray &bytes);
+
+	/* The media channel: listening at `address`, for `token` first; and
+	 * what arrived on it. */
+	void media_socket_ready(const QString &address, const QByteArray &token);
+	void media_opened(int stream, int rate, int channels);
+	void media_pcm(int stream, const QByteArray &pcm);
+	void media_closed(int stream);
 	void state_changed(bssh_ssh_session::state_t state);
 	void failed(const QString &reason);
 

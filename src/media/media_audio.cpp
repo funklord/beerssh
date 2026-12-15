@@ -1,6 +1,10 @@
 #include "media/media_audio.h"
 
+#include <QLoggingCategory>
 #include <QStringList>
+
+/* A terminal's sound: streams opened and refused, the output found or not. */
+Q_LOGGING_CATEGORY(bssh_media_log, "bssh.media", QtInfoMsg)
 
 #include <chrono>
 
@@ -42,11 +46,19 @@ bssh_media_audio::~bssh_media_audio() {
 #endif
 }
 
+namespace {
+bool pretending = false;
+}
+
+void bssh_media_audio::pretend_available(bool pretend) {
+	pretending = pretend;
+}
+
 bool bssh_media_audio::available() {
 #ifdef BSSH_MEDIA_OUTPUT
 	return true;
 #else
-	return false;
+	return pretending;
 #endif
 }
 
@@ -75,16 +87,24 @@ bool bssh_media_audio::start_output() {
 	for (const QString &spec : specs) {
 		m_output = snurra_open_output(spec);
 		if (m_output) break;
+		qCInfo(bssh_media_log).noquote() << tr("no sound output from %1").arg(spec);
 	}
-	if (!m_output) return false;
+	if (!m_output) {
+		qCWarning(bssh_media_log).noquote()
+		        << tr("a program's sound is not played: no output opened (tried %1)").arg(specs.join(QStringLiteral(", ")));
+		return false;
+	}
 	bssh_media_mixer *mixer = &m_mixer;
 	const int rate = m_output->rate();
 	if (!m_output->start([mixer, rate](float *out, int frames, int64_t present_us) {
 		    mixer->render(out, frames, rate, present_us);
 	    })) {
+		qCWarning(bssh_media_log).noquote()
+		        << tr("a program's sound is not played: %1 would not start").arg(m_output->name());
 		m_output.reset();
 		return false;
 	}
+	qCDebug(bssh_media_log).noquote() << tr("sound plays through %1 at %2 Hz").arg(m_output->name()).arg(rate);
 	return true;
 #else
 	return false;
@@ -93,12 +113,23 @@ bool bssh_media_audio::start_output() {
 
 bool bssh_media_audio::open(int stream, int rate, int channels) {
 	if (!available()) return false;
-	if (!m_mixer.open(stream, rate, channels)) return false;
-	return start_output();
+	if (!m_mixer.open(stream, rate, channels)) {
+		qCInfo(bssh_media_log).noquote()
+		        << tr("sound stream %1 refused: %2 Hz, %3 channels (plays %4 to %5 Hz, 1 or 2)")
+		                   .arg(stream).arg(rate).arg(channels)
+		                   .arg(bssh_media_mixer::MIN_RATE).arg(bssh_media_mixer::MAX_RATE);
+		return false;
+	}
+	return start_output() || pretending;
 }
 
 void bssh_media_audio::push(int stream, const QByteArray &pcm) {
-	m_mixer.push(stream, pcm);
+	/* Per piece, so at debug: a sender ahead of the bound drops many. */
+	if (!m_mixer.push(stream, pcm)) {
+		qCDebug(bssh_media_log).noquote()
+		        << tr("sound for stream %1 dropped: %2 bytes, the stream unknown or %3 s ahead already")
+		                   .arg(stream).arg(pcm.size()).arg(bssh_media_mixer::MAX_AHEAD_SECONDS);
+	}
 }
 
 void bssh_media_audio::close(int stream) {

@@ -16,6 +16,7 @@
 #include "term/emulator.h"
 #include "term/graphics_internal.h"
 #include "media/media_mixer.h"
+#include "ssh/media_forward.h"
 
 /* A real PNG, encoded by Qt, so the decode path is the production one. */
 static QByteArray png_of(int width, int height, QRgb colour) {
@@ -2056,4 +2057,58 @@ void graphics_test::the_mixer_plays_counts_and_bounds_a_stream() {
 	float rest[2 * 2000];
 	mixer.render(rest, 2000, 16000, 2000000);
 	QCOMPARE(mixer.queued(1), qint64(-1));
+}
+
+static QByteArray media_frame(int type, int stream, const QByteArray &payload) {
+	QByteArray frame(12, '\0');
+	frame[0] = char(type);
+	frame[1] = char(stream);
+	const quint32 length = quint32(payload.size());
+	for (int i = 0; i < 4; ++i) frame[4 + i] = char((length >> (8 * i)) & 0xff);
+	return frame + payload;
+}
+
+/*
+ * The media channel (ssh/media_forward.h): another user on the server can
+ * connect to the same loopback port, so nothing counts before the token,
+ * and a wrong one closes the connection.
+ */
+void graphics_test::the_media_socket_takes_nothing_before_its_token() {
+	const QByteArray token = QByteArrayLiteral("0123abcd");
+	QList<bssh_media_event_t> events;
+
+	bssh_media_link_t stranger;
+	stranger.buffer = media_frame(1, 1, "rate=48000,ch=2");
+	QVERIFY(!bssh_media_take(stranger, token, events));
+	QVERIFY(events.isEmpty());
+
+	bssh_media_link_t wrong;
+	wrong.buffer = media_frame(0, 0, "0123abce");
+	QVERIFY(!bssh_media_take(wrong, token, events));
+
+	/* The right token, then frames that arrive in pieces. */
+	bssh_media_link_t link;
+	const QByteArray bytes = media_frame(0, 0, token) + media_frame(1, 2, "rate=44100,ch=1")
+	                         + media_frame(2, 2, QByteArray("\x10\x00\x20\x00", 4)) + media_frame(3, 2, QByteArray());
+	for (int at = 0; at < bytes.size(); at += 5) {
+		link.buffer.append(bytes.mid(at, 5));
+		QVERIFY(bssh_media_take(link, token, events));
+	}
+	QCOMPARE(events.size(), 3);
+	QCOMPARE(int(events.at(0).type), int(bssh_media_event_t::OPEN));
+	QCOMPARE(events.at(0).stream, 2);
+	QCOMPARE(events.at(0).rate, 44100);
+	QCOMPARE(events.at(0).channels, 1);
+	QCOMPARE(events.at(1).pcm, QByteArray("\x10\x00\x20\x00", 4));
+	QCOMPARE(int(events.at(2).type), int(bssh_media_event_t::CLOSE));
+
+	/* Over the bound, or a type it does not know: closed. */
+	link.buffer = QByteArray(12, '\0');
+	link.buffer[0] = char(2);
+	link.buffer[7] = char(0x7f);
+	QVERIFY(!bssh_media_take(link, token, events));
+	bssh_media_link_t odd;
+	odd.trusted = true;
+	odd.buffer = media_frame(9, 1, QByteArray());
+	QVERIFY(!bssh_media_take(odd, token, events));
 }

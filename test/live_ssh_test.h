@@ -32,6 +32,7 @@ private slots:
 	void a_session_through_a_jump_host_moves_too();
 	void old_equipment_is_spoken_to_where_its_host_says_so();
 	void the_agent_is_forwarded_where_its_host_says_so();
+	void a_programs_sound_arrives_on_its_own_channel();
 	void a_kept_shell_reaches_the_agent_after_a_drop();
 	void the_hosts_own_keys_are_forwarded_with_no_agent_here();
 	void a_named_key_authenticates();

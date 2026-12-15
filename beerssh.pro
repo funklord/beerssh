@@ -125,6 +125,7 @@ SOURCES += \
     src/ssh/config_used.cpp \
     src/ssh/old_algorithms.cpp \
     src/ssh/agent_forward.cpp \
+    src/ssh/media_forward.cpp \
     src/ssh/shell_environment.cpp \
     src/ssh/ssh_session_libssh.cpp \
     src/term/emulator_vterm.cpp \
@@ -228,6 +229,7 @@ HEADERS += \
     src/ssh/config_used.h \
     src/ssh/old_algorithms.h \
     src/ssh/agent_forward.h \
+    src/ssh/media_forward.h \
     src/ssh/shell_environment.h \
     src/ssh/ssh_session_libssh.h \
     src/term/emulator.h \

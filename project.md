@@ -8104,7 +8104,12 @@ bounded at 2 s ahead), `bssh_media_audio` (snurra's output, opened with
 the first stream, as snurra's engine picks it), the emulator's `a=at`
 hold (a timed frame's `?2026l` holds the display and the input after it,
 at most 2 s and 64 MB), and the `media` feature to switch it off. A replay
-plays nothing. Measured end to end under Xvfb with snurra's capture
+plays nothing. The sound's own channel (`ssh/media_forward.h`): a
+loopback port forwarded from the server, asked for with the shell where
+the feature is on and the build plays sound, its address and a one-time
+token in the `a=q` answer; nothing before the token counts. Live against
+OpenSSH (`make check-ssh`): a program asked through the terminal, a
+wrong token was not heard, the right one was. Measured end to end under Xvfb with snurra's capture
 output: a script sending one second of 440 Hz through the APC came out
 as 0.99998 s, 439 crossings, at exactly the amplitude sent.
 

@@ -1,5 +1,9 @@
 #include "ssh/ssh_session_libssh.h"
 #include "ssh/agent_forward.h"
+#include "ssh/media_forward.h"
+
+#include <QLoggingCategory>
+Q_DECLARE_LOGGING_CATEGORY(bssh_media_socket_log)
 #include "ssh/config_used.h"
 #include "ssh/old_algorithms.h"
 #include "ssh/shell_environment.h"
@@ -13,6 +17,7 @@
 #include "platform/platform.h"
 #include "model/piece_map.h"
 
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QDataStream>
 #include <QDir>
@@ -206,6 +211,10 @@ public:
 		/* A child, so that it moves to the worker's thread with it. */
 		m_agent = new bssh_agent_forward(this);
 		connect(m_agent, &bssh_agent_forward::readable, this, &bssh_libssh_worker::drain);
+		m_media = new bssh_media_forward(this);
+		connect(m_media, &bssh_media_forward::opened, this, &bssh_libssh_worker::media_opened);
+		connect(m_media, &bssh_media_forward::pcm, this, &bssh_libssh_worker::media_pcm);
+		connect(m_media, &bssh_media_forward::closed, this, &bssh_libssh_worker::media_closed);
 	}
 
 	~bssh_libssh_worker() override {
@@ -243,6 +252,10 @@ public slots:
 	void do_restart_shell(const QStringList &command);
 	void do_set_compression(bool compression);
 	void do_set_old_algorithms(bool allowed);
+	void do_set_want_media(bool want) {
+		m_want_media = want;
+	}
+
 	void do_set_forward_agent(bool forward) {
 		m_forward_agent = forward;
 		m_agent->set_allowed(forward);
@@ -278,6 +291,10 @@ signals:
 	 */
 	void state_changed(int state);
 	void bytes_received(const QByteArray &bytes);
+	void media_socket_ready(const QString &address, const QByteArray &token);
+	void media_opened(int stream, int rate, int channels);
+	void media_pcm(int stream, const QByteArray &pcm);
+	void media_closed(int stream);
 	void side_output_ready(const QByteArray &output);
 	void config_used(const QStringList &used);
 	void working_directory_found(const bssh_working_directory_t &found);
@@ -516,9 +533,16 @@ private:
 	 * channel, and the server's channels for it taken only then. */
 	bool m_forward_agent = false;
 	bssh_agent_forward *m_agent = nullptr;
+	/* The media APC's channel (ssh/media_forward.h): asked for with the shell. */
+	bool m_want_media = false;
+	bssh_media_forward *m_media = nullptr;
+	void offer_media_socket();
 	ssh_callbacks_struct m_callbacks;
 	void install_callbacks();
 	static ssh_channel agent_channel_opened(ssh_session session, void *userdata);
+	static ssh_channel media_channel_opened(ssh_session session, const char *destination_address,
+	                                        int destination_port, const char *originator_address,
+	                                        int originator_port, void *userdata);
 	bool m_user_assumed = false;
 	bool m_port_assumed = false;
 	bssh_jump_tunnel *m_jump = nullptr;
@@ -585,6 +609,7 @@ void bssh_libssh_worker::teardown() {
 	if (m_list) finish_list(QStringLiteral("the connection closed"));
 
 	m_agent->clear();
+	m_media->clear();
 	if (m_channel) {
 		if (ssh_channel_is_open(m_channel)) ssh_channel_close(m_channel);
 		ssh_channel_free(m_channel);
@@ -1363,6 +1388,7 @@ void bssh_libssh_worker::do_open_shell(int cols, int rows) {
 	 */
 	if (m_forward_agent && m_agent->can_forward())
 		(void)ssh_channel_request_auth_agent(m_channel);
+	if (m_want_media) offer_media_socket();
 	/*
 	 * PTY over the channel -- there is no local pty anywhere in this,
 	 * on either platform (sec 3, core principle 1). The remote allocates
@@ -2301,7 +2327,41 @@ void bssh_libssh_worker::install_callbacks() {
 	ssh_callbacks_init(&m_callbacks);
 	m_callbacks.userdata = this;
 	m_callbacks.channel_open_request_auth_agent_function = &bssh_libssh_worker::agent_channel_opened;
+	m_callbacks.channel_open_request_forwarded_tcpip_function = &bssh_libssh_worker::media_channel_opened;
 	ssh_set_callbacks(m_session, &m_callbacks);
+}
+
+/*
+ * A loopback port on the server, forwarded here, for the media APC's
+ * sound (doc/terminal-standards.md). Port 0: the server picks one. A
+ * server that refuses -- AllowTcpForwarding no -- costs only this: the
+ * program is told no socket and sends its sound in-band.
+ */
+void bssh_libssh_worker::offer_media_socket() {
+	const QByteArray token = QByteArray::number(QRandomGenerator::system()->generate64(), 16)
+	                         + QByteArray::number(QRandomGenerator::system()->generate64(), 16);
+	int port = 0;
+	if (ssh_channel_listen_forward(m_session, "127.0.0.1", 0, &port) != SSH_OK || port <= 0) {
+		qCInfo(bssh_media_socket_log).noquote()
+		        << tr("the server refused a forwarded port for sound (%1); sound goes in-band")
+		                   .arg(QString::fromUtf8(ssh_get_error(m_session)));
+		m_media->set_token(QByteArray());
+		return;
+	}
+	qCDebug(bssh_media_socket_log).noquote() << tr("sound's own channel listening on the server's 127.0.0.1:%1")
+	                                                   .arg(port);
+	m_media->set_token(token);
+	emit media_socket_ready(QStringLiteral("tcp:127.0.0.1:%1").arg(port), token);
+}
+
+ssh_channel bssh_libssh_worker::media_channel_opened(ssh_session session, const char *destination_address,
+                                                     int destination_port, const char *originator_address,
+                                                     int originator_port, void *userdata) {
+	Q_UNUSED(destination_address);
+	Q_UNUSED(destination_port);
+	Q_UNUSED(originator_address);
+	Q_UNUSED(originator_port);
+	return static_cast<bssh_libssh_worker *>(userdata)->m_media->open(session);
 }
 
 /* A server's channel to the agent: refused unless this host forwards it. */
@@ -2372,6 +2432,7 @@ void bssh_libssh_worker::drain() {
 	drain_side();
 	drain_probe();
 	m_agent->pump();
+	m_media->pump();
 	if (!m_channel) return;
 
 	/*
@@ -2682,6 +2743,7 @@ void bssh_libssh_worker::do_release() {
 	m_keepalive = nullptr;
 	m_pending.clear();
 	m_agent->clear();
+	m_media->clear();
 	if (m_session) ssh_session_detach_transport(m_session);
 	if (m_channel) {
 		ssh_channel_free(m_channel);
@@ -2830,6 +2892,11 @@ bssh_ssh_session_libssh::bssh_ssh_session_libssh(QObject *parent)
 
 	connect(m_worker, &bssh_libssh_worker::bytes_received,
 	         this, &bssh_ssh_session::bytes_received);
+	connect(m_worker, &bssh_libssh_worker::media_socket_ready,
+	         this, &bssh_ssh_session::media_socket_ready);
+	connect(m_worker, &bssh_libssh_worker::media_opened, this, &bssh_ssh_session::media_opened);
+	connect(m_worker, &bssh_libssh_worker::media_pcm, this, &bssh_ssh_session::media_pcm);
+	connect(m_worker, &bssh_libssh_worker::media_closed, this, &bssh_ssh_session::media_closed);
 	connect(m_worker, &bssh_libssh_worker::side_output_ready,
 	         this, &bssh_ssh_session::side_output_ready);
 	qRegisterMetaType<bssh_working_directory_t>();
@@ -3040,6 +3107,12 @@ void bssh_ssh_session_libssh::set_assumed(bool user, bool port) {
 void bssh_ssh_session_libssh::set_forward_agent(bool forward) {
 	QMetaObject::invokeMethod(m_worker, [this, forward] {
 		m_worker->do_set_forward_agent(forward);
+	}, Qt::QueuedConnection);
+}
+
+void bssh_ssh_session_libssh::set_want_media(bool want) {
+	QMetaObject::invokeMethod(m_worker, [this, want] {
+		m_worker->do_set_want_media(want);
 	}, Qt::QueuedConnection);
 }
 

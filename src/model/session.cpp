@@ -219,6 +219,7 @@ void bssh_session::set_settings(const QJsonObject &settings) {
 		m_transport->set_proxy_jump(m_profile.proxy_jump);
 		m_transport->set_old_algorithms(m_profile.old_algorithms);
 		m_transport->set_forward_agent(m_profile.forward_agent);
+		m_transport->set_want_media(wants_media_socket());
 	}
 
 
@@ -381,6 +382,7 @@ void bssh_session::connect_to_host() {
 	m_transport->set_proxy_jump(m_profile.proxy_jump);
 	m_transport->set_old_algorithms(m_profile.old_algorithms);
 	m_transport->set_forward_agent(m_profile.forward_agent);
+	m_transport->set_want_media(wants_media_socket());
 
 	/*
 	 * What to run instead of a shell (sec 8.6). From the profile like the
@@ -408,7 +410,37 @@ void bssh_session::connect_to_host() {
  * handler below that opens a shell on CONNECTED does not open a second
  * one over the shell that moved.
  */
+/*
+ * Whether to ask the server for the media APC's own channel: only where
+ * the terminal speaks the APC and this build plays sound -- otherwise
+ * there is nobody to listen to what would arrive.
+ */
+bool bssh_session::wants_media_socket() const {
+	return m_emulator->features().enabled(bssh_term_features_t::MEDIA) && bssh_media_audio::available();
+}
+
 void bssh_session::wire_transport() {
+	/*
+	 * The media channel: its address and token go into the a=q answer,
+	 * and what arrives on it is played like the in-band sound. Gone with
+	 * the connection, so a program asking afterwards is told no socket.
+	 */
+	connect(m_transport, &bssh_ssh_session::media_socket_ready, this,
+	        [this](const QString &address, const QByteArray &token) {
+		m_emulator->set_media_capabilities(bssh_media_audio::capabilities() + ",socket=" + address.toLatin1()
+		                                   + ",token=" + token);
+	});
+	connect(m_transport, &bssh_ssh_session::state_changed, this, [this](bssh_ssh_session::state_t state) {
+		if (state != bssh_ssh_session::CONNECTED)
+			m_emulator->set_media_capabilities(bssh_media_audio::capabilities());
+	});
+	connect(m_transport, &bssh_ssh_session::media_opened, m_media_audio,
+	        [this](int stream, int rate, int channels) { m_media_audio->open(stream, rate, channels); });
+	connect(m_transport, &bssh_ssh_session::media_pcm, m_media_audio,
+	        [this](int stream, const QByteArray &pcm) { m_media_audio->push(stream, pcm); });
+	connect(m_transport, &bssh_ssh_session::media_closed, m_media_audio,
+	        [this](int stream) { m_media_audio->close(stream); });
+
 
 	connect(m_transport, &bssh_ssh_session::bytes_received,
 	         this, [this](const QByteArray &bytes) {
@@ -1772,6 +1804,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	session->m_transport->set_proxy_jump(profile.proxy_jump);
 	session->m_transport->set_old_algorithms(profile.old_algorithms);
 	session->m_transport->set_forward_agent(profile.forward_agent);
+	session->m_transport->set_want_media(session->wants_media_socket());
 	session->m_transport->set_command(profile.command);
 	session->m_asked_to_connect = true;
 	session->m_remote_title = title;

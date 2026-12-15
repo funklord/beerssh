@@ -70,6 +70,7 @@ private slots:
 	void a_programs_sound_reaches_whoever_plays_it();
 	void a_timed_frame_waits_for_its_sound_and_what_follows_waits_too();
 	void the_mixer_plays_counts_and_bounds_a_stream();
+	void the_media_socket_takes_nothing_before_its_token();
 };
 
 #endif /* BSSH_GRAPHICS_TEST_H */

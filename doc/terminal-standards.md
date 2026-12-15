@@ -251,14 +251,17 @@ terminal that implements it (qtty asks, fenced by DA1, as for kitty):
 BeerSSH has the table above since 2026-12-15 (its `media` terminal
 feature, on by default): the sound is mixed and played through snurra's
 output, and a terminal replaying a kept shell's history plays none of
-it again. The socket below is not built yet.
+it again. The socket below too, since the same day.
 
 **Audio goes outside the terminal stream where it can.** Its own SSH
 channel can be shaped and buffered apart from the screen, and a large
 frame cannot hold up the sound behind it. BeerSSH, as the SSH client,
-asks the server for a remote forward of a Unix socket under the user's
-runtime directory and names it in the `a=q` reply with a one-time token
-(`socket=PATH,token=HEX`). No `AcceptEnv` is needed. On the socket, the
+asks the server with the shell for a remote forward of a loopback port
+(port 0, the server picks; libssh has no Unix-socket forward) and names
+it in the `a=q` reply with a one-time token:
+`socket=tcp:127.0.0.1:PORT,token=HEX`. No `AcceptEnv` is needed, and
+another user on the server who finds the port cannot play into the
+terminal without the token, which only the terminal's own program sees. On the socket, the
 same commands as above, binary: a 12-byte header (`u8 type`, `u8 stream`,
 `u16 reserved`, `u32 length`, `u32 sample position`) and the payload,
 with the token as the first message. Where no forward exists (the server

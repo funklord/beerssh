@@ -1,0 +1,38 @@
+# The media APC's own channel (ssh/media_forward.h): nothing before the
+# token counts, a wrong token closes, frames are bounded and may arrive
+# in pieces.
+
+[[sabotage]]
+name = "anything is trusted"
+file = "src/ssh/media_forward.cpp"
+find = "\t\t\tif (type != 0 || token.isEmpty() || payload != token) return false;\n"
+replace = ""
+expect = "the_media_socket_takes_nothing_before_its_token"
+
+[[sabotage]]
+name = "any token will do"
+file = "src/ssh/media_forward.cpp"
+find = "\t\t\tif (type != 0 || token.isEmpty() || payload != token) return false;\n"
+replace = "\t\t\tif (type != 0) return false;\n"
+expect = "the_media_socket_takes_nothing_before_its_token"
+
+[[sabotage]]
+name = "a frame is unbounded"
+file = "src/ssh/media_forward.cpp"
+find = "\t\tif (length > quint32(BSSH_MEDIA_MAX_FRAME)) return false;\n"
+replace = ""
+expect = "the_media_socket_takes_nothing_before_its_token"
+
+[[sabotage]]
+name = "a frame in pieces is taken half"
+file = "src/ssh/media_forward.cpp"
+find = "\t\tif (link.buffer.size() < 12 + int(length)) return true;\n"
+replace = ""
+expect = "the_media_socket_takes_nothing_before_its_token"
+
+[[sabotage]]
+name = "an unknown type is let through"
+file = "src/ssh/media_forward.cpp"
+find = "\t\tdefault:\n\t\t\treturn false;\n\t\t}\n\t\tif (stream < 1) continue;"
+replace = "\t\tdefault:\n\t\t\tcontinue;\n\t\t}\n\t\tif (stream < 1) continue;"
+expect = "the_media_socket_takes_nothing_before_its_token"

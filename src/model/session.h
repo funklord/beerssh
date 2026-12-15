@@ -705,6 +705,7 @@ private:
 
 	/* The media APC's sound (doc/terminal-standards.md), this terminal's own. */
 	bssh_media_audio *m_media_audio = nullptr;
+	bool wants_media_socket() const;
 	/* How many windows give it a pane, once one has (count_pane). */
 	int m_panes = 0;
 	bool m_pane_counted = false;

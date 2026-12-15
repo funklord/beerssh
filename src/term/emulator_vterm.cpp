@@ -7,6 +7,8 @@
 #include <QHash>
 #include <QIODevice>
 #include <QTimer>
+#include <QCoreApplication>
+#include <QLoggingCategory>
 
 #include <cstring>
 #include <QElapsedTimer>
@@ -29,6 +31,9 @@ int kitty_modifier_bits(quint8 modifiers) {
 }
 
 } /* namespace */
+
+/* A frame held for its sound: why it waited, and for how long. */
+Q_LOGGING_CATEGORY(bssh_media_hold_log, "bssh.media.hold", QtInfoMsg)
 
 /* The media APC's bounds on a frame held for its sound (finish_frame). */
 const qint64 BSSH_MEDIA_MAX_HOLD_MS = 2000;
@@ -2656,7 +2661,20 @@ void bssh_emulator_private::finish_frame() {
 
 	if (sample >= 0 && media_wait && sync_output && !replaying()) {
 		const qint64 wait = media_wait(stream, sample);
+		if (wait <= 0 || wait > BSSH_MEDIA_MAX_HOLD_MS) {
+			qCDebug(bssh_media_hold_log).noquote()
+			        << QCoreApplication::translate("bssh_emulator",
+			                   "frame for stream %1 at sample %2 shown at once: %3")
+			                   .arg(stream).arg(sample)
+			                   .arg(wait == 0 ? QCoreApplication::translate("bssh_emulator", "already heard")
+			                        : wait < 0 ? QCoreApplication::translate("bssh_emulator", "the stream is not playing there")
+			                                   : QCoreApplication::translate("bssh_emulator", "%1 ms off, past the %2 ms bound")
+			                                             .arg(wait).arg(BSSH_MEDIA_MAX_HOLD_MS));
+		}
 		if (wait > 0 && wait <= BSSH_MEDIA_MAX_HOLD_MS) {
+			qCDebug(bssh_media_hold_log).noquote()
+			        << QCoreApplication::translate("bssh_emulator", "frame held %1 ms for stream %2 to reach sample %3")
+			                   .arg(wait).arg(stream).arg(sample);
 			holding = true;
 			hold_stream = stream;
 			hold_sample = sample;
@@ -2685,6 +2703,12 @@ void bssh_emulator_private::release_hold() {
 		return;
 	}
 
+	if (left > 0) {
+		qCInfo(bssh_media_hold_log).noquote()
+		        << QCoreApplication::translate("bssh_emulator",
+		                   "frame let go %1 ms early: held %2 ms of %3, %4 bytes of input waiting")
+		                   .arg(left).arg(spent).arg(BSSH_MEDIA_MAX_HOLD_MS).arg(held_input.size());
+	}
 	holding = false;
 	if (hold_timer) hold_timer->stop();
 	end_sync();

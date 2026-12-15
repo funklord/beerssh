@@ -96,6 +96,7 @@ public:
 	void set_compression(bool compression) override;
 	void set_old_algorithms(bool allowed) override;
 	void set_forward_agent(bool forward) override;
+	void set_want_media(bool want) override;
 	void set_assumed(bool user, bool port) override;
 	void set_identity_file(const QString &path) override;
 	void set_offered_keys(const QList<QByteArray> &keys) override;
