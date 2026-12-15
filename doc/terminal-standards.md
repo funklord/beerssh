@@ -198,7 +198,7 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| Bidirectional text | UAX 9 | **partial** -- BDSM (CSI 8 h/l, DECRQM) reorders right-to-left text for display, line by line in a left-to-right paragraph: strong letters, digits inside Hebrew or Arabic kept in order, neutrals by their neighbours, ASCII bracket pairs, mirrored glyphs; off unless a program sets it. Not yet: selection and mouse in the drawn order, paragraph direction (SCP, ?2501), explicit embeddings | **uses** -- Qt orders text; sets BDSM explicit (CSI 8 l) |
+| Bidirectional text | UAX 9 | **partial** -- BDSM (CSI 8 h/l, DECRQM) reorders right-to-left text for display, line by line in a left-to-right paragraph: strong letters, digits inside Hebrew or Arabic kept in order, neutrals by their neighbours, ASCII bracket pairs, mirrored glyphs; off unless a program sets it. selection, copying and the mouse go by where a cell is drawn. Not yet: paragraph direction (SCP, ?2501), explicit embeddings | **uses** -- Qt orders text; sets BDSM explicit (CSI 8 l) |
 
 ### Identity
 

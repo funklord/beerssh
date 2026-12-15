@@ -7325,9 +7325,12 @@ wrote it, and only what is drawn is reordered.**
   here asks for yet.
 - **Drawn reordered, the cursor with it**: the view draws a row as the
   order says and puts the cursor where its cell is drawn.
-- **Not yet, the next steps**: selection, copying and the mouse in the
-  drawn order (they still go by the grid); paragraph direction (SCP,
-  kitty's `?2501` automatic one); explicit embeddings and isolates.
+- **The mouse by what is drawn**, the same day: a click or a drag on a
+  reordered row names the cell drawn under it, so a selection holds grid
+  cells and copies in the program's order, and its highlight is painted
+  where those cells are drawn.
+- **Not yet, the next steps**: paragraph direction (SCP, kitty's `?2501`
+  automatic one); explicit embeddings and isolates.
 `emulator_test::right_to_left_text_is_drawn_in_its_order_when_asked`,
 `terminal_view_test::right_to_left_cells_are_drawn_where_their_order_puts_them`,
 sabotages in `tool/sabotage/bidi.toml`.

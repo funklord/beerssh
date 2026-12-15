@@ -2631,12 +2631,13 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		 * a bracket in right-to-left text mirrored. The grid is untouched.
 		 */
 		QList<bssh_cell_t> reordered;
+		QList<int> visual;
 		if (m_emulator && m_emulator->bidi_implicit()) {
 			QList<bssh_cell_t> logical;
 			logical.reserve(cols);
 			for (int col = 0; col < cols; ++col) logical.append(logical_cell(col));
 			QList<bool> mirrored;
-			const QList<int> visual = bssh_bidi_visual_order(logical, &mirrored);
+			visual = bssh_bidi_visual_order(logical, &mirrored);
 			for (int at = 0; at < visual.size(); ++at) {
 				bssh_cell_t cell = logical.at(visual.at(at));
 				if (mirrored.at(at)) cell.ch = QChar::mirroredChar(cell.ch);
@@ -2720,7 +2721,8 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			 * highlight colour cannot promise against 256 possible
 			 * backgrounds.
 			 */
-			if (is_selected(line_for_row(row), col)) std::swap(fg, bg);
+			/* By the cell's place in the grid, which is what a selection holds. */
+			if (is_selected(line_for_row(row), visual.isEmpty() ? col : visual.value(col, col))) std::swap(fg, bg);
 
 			/*
 			 * sec 9.3's floor, applied AFTER both swaps and to the
@@ -3244,6 +3246,13 @@ bool bssh_terminal_view::cell_at(const QPoint &point, qint64 &line, int &col) co
 	                        qMax(0, m_rows - 1));
 	col = qBound(0, (point.x() - grid_origin_x()) / m_cell_width, qMax(0, m_cols - 1));
 	line = line_for_row(row);
+	/* Where right-to-left text is drawn reordered, the cell drawn there. */
+	if (m_emulator && m_emulator->bidi_implicit()) {
+		QList<bssh_cell_t> cells;
+		for (int at = 0; at < m_cols; ++at) cells.append(cell_for_line(line, at));
+		const QList<int> visual = bssh_bidi_visual_order(cells);
+		if (!visual.isEmpty()) col = visual.value(col, col);
+	}
 	return true;
 }
 

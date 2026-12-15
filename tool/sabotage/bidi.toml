@@ -36,3 +36,10 @@ file = "src/ui/terminal_view.cpp"
 find = '''	const int found = visual.indexOf(col);'''
 replace = '''	const int found = -1;'''
 expect = "right_to_left_cells_are_drawn_where_their_order_puts_them"
+
+[[sabotage]]
+name = "the mouse goes by the grid"
+file = "src/ui/terminal_view.cpp"
+find = '''		if (!visual.isEmpty()) col = visual.value(col, col);'''
+replace = '''		;'''
+expect = "right_to_left_cells_are_drawn_where_their_order_puts_them"

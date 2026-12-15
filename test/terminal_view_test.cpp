@@ -901,6 +901,21 @@ void terminal_view_test::right_to_left_cells_are_drawn_where_their_order_puts_th
 	QCOMPARE(view.visual_column(0, 0), 0);
 	emulator.feed("\x1b[8l");
 	QCOMPARE(view.visual_column(0, 5), 5);
+
+	/*
+	 * A drag over part of the word where it is drawn selects the cells
+	 * drawn there, which in the grid are its end.
+	 */
+	emulator.feed("\x1b[8h");
+	const QRect cursor = view.cursor_cell_rect();
+	const int origin = cursor.left() - view.visual_column(0, 6) * view.cell_width();
+	const int y = cursor.center().y();
+	const auto x_of = [&](int drawn) { return origin + drawn * view.cell_width() + view.cell_width() / 2; };
+	/* Its drawn left two cells are its last two letters, not its first. */
+	QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, QPoint(x_of(3), y));
+	QTest::mouseMove(&view, QPoint(x_of(4), y));
+	QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, QPoint(x_of(4), y));
+	QCOMPARE(view.selection_text(), QString::fromUtf8("\xd7\x91\xd7\x92"));
 }
 
 void terminal_view_test::a_commands_status_output_and_clicks_follow_its_marks() {
