@@ -108,7 +108,6 @@ public class SshdInstall {
 			waiting entry = new waiting();
 			entry.session = id;
 			entry.name = name;
-			entry.deadline = SystemClock.elapsedRealtime() + ANSWER_MS;
 			synchronized (g_waiting) {
 				g_waiting.put(token, entry);
 			}
@@ -137,6 +136,16 @@ public class SshdInstall {
 		try (PackageInstaller.Session session = installer.openSession(id)) {
 			session.commit(pending.getIntentSender());
 			Log.i(TAG, "install " + token + ": session " + id + " committed, waiting for its answer");
+			/*
+			 * The deadline runs from the commit. Unless the answer came first:
+			 * a question for the holder arrives within 44 ms on the Fold and
+			 * has set its own ten minutes.
+			 */
+			synchronized (g_waiting) {
+				waiting entry = g_waiting.get(token);
+				if (entry != null && entry.deadline == 0)
+					entry.deadline = SystemClock.elapsedRealtime() + ANSWER_MS;
+			}
 		} catch (Exception error) {
 			Log.w(TAG, "install " + token + ": session " + id + " would not commit", error);
 			finish(token, false, "the installer did not take it: " + error.getMessage());
@@ -219,7 +228,7 @@ public class SshdInstall {
 	}
 
 	/*
-	 * Each install's deadline -- five minutes for the installer to answer,
+	 * Each install's deadline -- five minutes from the commit for the installer to answer,
 	 * ten from the moment it asks the phone's holder -- by the clock that
 	 * counts sleep. A delay posted once runs on uptime, which stops while
 	 * the phone sleeps -- the Fold was up 6d3h and awake 3d17h of it

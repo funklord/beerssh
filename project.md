@@ -22737,26 +22737,25 @@ tapped Update, then chose to install without Play Protect's scan, and the
 login printed `installed se.vibes.beerssh`, status 0. beersshd then
 installed itself the same way: the login was cut off (ssh's 255) as
 Android replaced the process, and it was serving again within a minute,
-1.02-012, its own installer of record. **An install that hung, 2026-12-15**, 1.02-012 to -013 on
-the Fold: `scp ... && ssh ... install` waited past beersshd's ten minutes
-with no answer, no prompt and nothing in logcat, twice (BeerSSH, then
-beersshd); the same `install` sent alone went through in seconds both
-times, without asking. Not reproduced on the API 36 emulator, where the
-same line with a 68 MB APK took six seconds. The Java half logged nothing,
-so each step now does, as `beersshd.install` in logcat (`ssh ... logcat -d`
-reads it): the next hang says whether the installer was handed the file,
-committed, or never answered. **And one answered with another's**, the same day,
-reported by hydra's session: its login asking for hydra was told `installed
-se.vibes.snurra`, snurra's session installing at the same moment, and hydra
-stayed as it was; sent again alone, it went through. Two installs at once
-on the emulator were each answered right, before and after, so the cause
-on the Fold is still unseen. What is fixed is what a login can be told: an
-answer counts only for the install whose installer session and package it
-names (each status intent has data of its own, so no two can share a
-PendingIntent), anything else is logged and dropped, and every install has
-a deadline -- five minutes for the installer to answer, ten once it asks
-the phone's holder -- so a login is told something rather than waiting
-for ever. A tap first brought back the Settings page the installer's task
+1.02-012, its own installer of record. **Every install asks on the Fold, 2026-12-15.** What looked
+like hangs -- `install` waiting past ten minutes, the package not
+installed, a second try going through -- were the installer asking the
+holder each time, behind beersshd's notification: logcat, once each step
+logged as `beersshd.install`, shows the commit answered `-1`
+(STATUS_PENDING_USER_ACTION) 44 ms after, for an update of beersshd by
+itself, beersshd the installer of record, UPDATE_PACKAGES_WITHOUT_USER_ACTION
+granted, both apps targeting 36. Samsung says nothing in logcat about why;
+the API 36 emulator updates without asking. So on the Fold an update
+through beersshd needs a tap, and a login waits for it. The same day
+hydra's session saw a login answered with another's install
+(`installed se.vibes.snurra` for hydra), likely two prompts answered out
+of turn; not reproduced on the emulator, where two at once were each
+answered right. Fixed in what a login can be told: an answer counts only
+for the install whose installer session and package it names (each status
+intent has data of its own, so no two can share a PendingIntent),
+anything else is logged and dropped, and every install has a deadline --
+five minutes from the commit for the installer, ten once it asks the
+holder -- so a login is told something rather than waiting for ever. A tap first brought back the Settings page the installer's task
 still held; the question now opens in a task of its own. The path must be a
 file inside the folder once links are followed, plain characters, ending
 in `.apk`; the answer comes back the way Pair Over Fuzznet's does.
