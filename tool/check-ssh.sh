@@ -59,11 +59,45 @@ fi
 DIR=$(mktemp -d)
 PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
 
+# The kept shells this run's tests started (sec 5.6): a session outlives
+# its connection by design, so killing sshd leaves it running, and once
+# $DIR is gone nothing can reach it again. 114 of them were found on the
+# ml350 on 2026-12-15, two and three days old, each holding a login
+# shell. Found by the program they run, our copy in $DIR/bin, read again
+# just before the signal; their shells hang up with the pty.
+our_sessions() {
+	for exe in /proc/[0-9]*/exe; do
+		[ "$(readlink "$exe" 2>/dev/null)" = "$DIR/bin/beerssh-session" ] || continue
+		pid=${exe#/proc/}
+		echo "${pid%/exe}"
+	done
+}
+
+end_sessions() {
+	ended=0
+	for pid in $(our_sessions); do kill "$pid" 2>/dev/null && ended=$((ended + 1)); done
+	echo "check-ssh: ended $ended kept session(s) this run started"
+	waited=0
+	while [ $waited -lt 50 ] && [ -n "$(our_sessions)" ]; do
+		waited=$((waited + 1))
+		sleep 0.1
+	done
+	left=$(our_sessions | wc -l)
+	if [ "$left" -ne 0 ]; then
+		echo "check-ssh: $left kept session(s) of this run would not end:" $(our_sessions) >&2
+		return 1
+	fi
+}
+
 cleanup() {
+	sessions_ended=0
+	end_sessions || sessions_ended=1
 	if [ -f "$DIR/sshd.pid" ]; then kill "$(cat "$DIR/sshd.pid")" 2>/dev/null || true; fi
 	if [ -f "$DIR/old.pid" ]; then kill "$(cat "$DIR/old.pid")" 2>/dev/null || true; fi
 	if [ -s "$DIR/agent.pid" ]; then kill "$(cat "$DIR/agent.pid")" 2>/dev/null || true; fi
 	rm -rf "$DIR"
+	# A run that leaves a session behind fails, whatever its tests said.
+	if [ "$sessions_ended" -ne 0 ]; then exit 1; fi
 }
 trap cleanup EXIT INT TERM
 
