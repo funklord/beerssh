@@ -1,0 +1,16 @@
+# XTGETTCAP's rep (doc/terminal-standards.md, Queries): a program that
+# repeats a run of one character only where the terminal says it can.
+
+[[sabotage]]
+name = "rep is declined"
+file = "src/term/emulator_vterm.cpp"
+find = '''	if (name == "rep") {'''
+replace = '''	if (name == "rep" && false) {'''
+expect = "xtgettcap_reports_what_this_terminal_is"
+
+[[sabotage]]
+name = "rep gives the count unchanged"
+file = "src/term/emulator_vterm.cpp"
+find = '''%p2%{1}%-%db'''
+replace = '''%p2%db'''
+expect = "xtgettcap_reports_what_this_terminal_is"

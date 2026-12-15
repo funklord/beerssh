@@ -1799,6 +1799,18 @@ bool terminfo_capability(const QByteArray &name, const bssh_emulator_private *se
 	 */
 	if (name == "Tc") return true;
 
+	/*
+	 * REP, which this terminal does (vterm-patch/0019), as ncurses spells
+	 * it for xterm: the character, then CSI count-1 b. Asked by a program
+	 * that will repeat a run of one character only where the terminal
+	 * says it can -- qtty, which wrote every cell of a run until it had a
+	 * way to ask (2026-12-15).
+	 */
+	if (name == "rep") {
+		value = QByteArrayLiteral("%p1%c\x1b[%p2%{1}%-%db");
+		return true;
+	}
+
 	return false;
 }
 

@@ -2635,6 +2635,11 @@ void emulator_test::xtgettcap_reports_what_this_terminal_is() {
 	 */
 	emulator.feed(QByteArrayLiteral("\x1bP+q626365\x1b\\"));   /* bce */
 	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1bP0+r626365\x1b\\"));
+	/* REP, which it does, in ncurses' words for xterm. */
+	emulator.feed(QByteArrayLiteral("\x1bP+q726570\x1b\\"));   /* rep */
+	QCOMPARE(emulator.take_output(),
+	         QByteArrayLiteral("\x1bP1+r726570=") + QByteArray("%p1%c\x1b[%p2%{1}%-%db").toHex().toUpper()
+	         + QByteArrayLiteral("\x1b\\"));
 }
 
 void emulator_test::scrolling_past_a_full_screen_keeps_the_rows_in_order() {

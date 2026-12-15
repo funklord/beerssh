@@ -38,9 +38,9 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | C0 controls: BEL BS HT LF VT FF CR SO SI | ECMA-48 / VT100 | **yes** -- BEL raises bell; SO/SI shift G1/G0 | **partial** -- emits CR LF between rows and BEL for the bell only |
 | Cursor movement: CUU CUD CUF CUB CUP HVP CHA VPA VPR HPA HPR CNL CPL | ECMA-48 | **yes** -- all listed handled by libvterm | **partial** -- CUP only (CSI row;col H); no relative moves |
-| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **no** -- writes only the cells that differ from what it last wrote, each run addressed with CUP; no ED/EL/ICH/DCH/IL/DL |
+| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **partial** -- EL for a row's trailing plain blanks; writes only the cells that differ from what it last wrote, each run addressed with CUP; no ED/ECH/ICH/DCH/IL/DL |
 | Scroll: SU SD, IND NEL RI | ECMA-48 / VT100 | **yes** -- ESC D/E/M hoisted to C1 IND/NEL/RI | **no** -- no SU/SD/IND/RI; scrolling is a repaint |
-| REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019) | **no** -- not emitted; identical cells written out |
+| REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019); XTGETTCAP answers rep | **no** -- not emitted; identical cells written out |
 | DECSTBM top and bottom margins | VT100 | **yes** -- invalid region ignored as xterm (patch 0022) | **no** -- no scroll regions set |
 | DECSLRM left and right margins, DECLRMM (mode 69) | VT420 | **yes** -- DECBI/DECFI/SL/SR absent; wraps to col 0 in DECLRMM | **no** -- not emitted |
 | Tab stops: HTS TBC CHT CBT | ECMA-48 / VT100 | **yes** | **no** -- no HTS/TBC/CHT; CSI Z parsed only as Shift+Tab key |
@@ -138,7 +138,7 @@ qtty asks about first it does without when the answer is no.
 | DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
 | XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |
-| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc; others 0+r | **uses** -- asks RGB and Tc to decide truecolour |
+| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc and rep (as ncurses' xterm); others 0+r | **uses** -- asks RGB and Tc to decide truecolour |
 | XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **yes** -- 14 t, 16 t and 18 t answered | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
 | XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
 | Title push and pop (CSI 22 t / 23 t) | xterm | **yes** -- window title; ten deep, as xterm | **uses** -- 22;2t on entry, 23;2t on exit |
@@ -177,7 +177,7 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| Character width from a current Unicode version | Unicode / wcwidth | **yes** -- combining and wide tables from Unicode 15.1 (vterm-patch/0032) | **partial** -- own compact East Asian Wide table, not full Unicode |
+| Character width from a current Unicode version | Unicode / wcwidth | **yes** -- combining and wide tables from Unicode 15.1 (vterm-patch/0032) | **uses** -- East Asian Width W and F from Unicode 15.1, generated from EastAsianWidth.txt; zero width by category |
 | East Asian ambiguous-width handling | UAX 11 | **no** -- always narrow; CJK variant compiled out, no option | **no** -- ambiguous characters taken as narrow |
 | Emoji presentation (VS16) as two cells | UTS 51 | **partial** -- VS16 widens only with mode 2027 set | **uses** -- VS16 and flag pairs counted as two cells |
 
@@ -251,7 +251,10 @@ terminal that implements it (qtty asks, fenced by DA1, as for kitty):
 BeerSSH has the table above since 2026-12-15 (its `media` terminal
 feature, on by default): the sound is mixed and played through snurra's
 output, and a terminal replaying a kept shell's history plays none of
-it again. The socket below too, since the same day.
+it again. The socket below too, since the same day. Heard end to end
+with qtty's sender (bef6ab6) the same day, in-band in a local terminal and on
+the socket over SSH: two seconds of 440 Hz arrived as 2.000 s at the level
+sent, with no gap.
 
 **Audio goes outside the terminal stream where it can.** Its own SSH
 channel can be shaped and buffered apart from the screen, and a large
@@ -294,12 +297,16 @@ bracket each update in `?2026`.
   cells placed again -- and the next frame carries the newest. Text frames
   carry on meanwhile. Unanswered for 2 s is lost; a terminal that answers
   no picture in 2 s is not asked again.
-- **EL, ECH, REP, scroll regions**: after the pacing.
-- **The clock**: agreed as written. qtty asks `a=q` in its batched query,
-  fenced by DA1, and gives an application a small sender -- open a stream,
-  write PCM, close it, and stamp a frame with a stream's sample -- which does
-  nothing where the answer did not come. The socket is used where named, and
-  in-band pieces otherwise.
+- **EL, ECH, REP, scroll regions**: EL built, for a row's trailing blanks. REP waits on a way to ask for it -- a terminal without it drops the repeated characters -- and scroll regions on knowing a scroll from a repaint.
+- **The clock**: built. qtty asks `a=q` in its batched query, fenced by
+  DA1, and gives an application `qtty/audio.h` -- open a stream, write
+  PCM, close it, and stamp the next frame with a stream's sample (`a=at`,
+  inside the frame's bracket) -- which does nothing where the answer did
+  not come. Over the named socket where it connects (the token first,
+  then open, PCM with its sample position, close), in-band pieces of at
+  most 4096 base64 bytes otherwise, and back to in-band if the socket
+  fails. Paced to a second ahead of the stream's own clock. A socket that
+  is not `tcp:127.0.0.1:` is not taken.
 
 Who builds what: BeerSSH the kitty parts above (store, place, frames,
 replies), the `media` APC with playback, and the forward; qtty the
