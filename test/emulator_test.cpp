@@ -4661,27 +4661,55 @@ void emulator_test::a_programs_progress_is_kept_until_it_ends() {
 
 /*
  * OSC 99 (doc/terminal-standards.md): title and body in pieces, base64
- * or not, shown when d=1 arrives; a single one shown at once; the other
- * payload kinds and the feature switched off show nothing.
+ * or not, whole when d=1 arrives; a single one at once; kitty's keys kept
+ * (a=, c=, u=, w=, o=, buttons apart by U+2028); a close and an alive
+ * question handed on; p=? answered with what is supported; and the feature
+ * switched off showing nothing.
  */
 void emulator_test::a_kitty_notification_is_shown_when_it_is_whole() {
+	qRegisterMetaType<bssh_kitty_notification_t>();
 	bssh_emulator emulator(20, 3);
-	QSignalSpy spy(&emulator, &bssh_emulator::notification_requested);
+	QSignalSpy spy(&emulator, &bssh_emulator::kitty_notification_requested);
+	QSignalSpy closes(&emulator, &bssh_emulator::kitty_notification_close_requested);
+	QSignalSpy alive(&emulator, &bssh_emulator::kitty_notifications_alive_asked);
 
-	emulator.feed(QByteArrayLiteral("\x1b]99;i=1:d=0;Build\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=1:d=0:a=report,-focus:c=1:u=2:w=5000:o=invisible;Build\x1b\\"));
 	emulator.feed(QByteArrayLiteral("\x1b]99;i=1:d=0:p=body;all \x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=1:d=0:p=buttons;Yes\xe2\x80\xa8No\x1b\\"));
 	QCOMPARE(spy.count(), 0);
 	emulator.feed(QByteArrayLiteral("\x1b]99;i=1:p=body:e=1;") + QByteArray("done").toBase64() + "\x1b\\");
 	QCOMPARE(spy.count(), 1);
-	QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("Build"));
-	QCOMPARE(spy.at(0).at(1).toString(), QStringLiteral("all done"));
+	const bssh_kitty_notification_t whole = spy.at(0).at(0).value<bssh_kitty_notification_t>();
+	QCOMPARE(whole.id, QByteArrayLiteral("1"));
+	QCOMPARE(whole.title, QStringLiteral("Build"));
+	QCOMPARE(whole.body, QStringLiteral("all done"));
+	QCOMPARE(whole.buttons, QStringList({ QStringLiteral("Yes"), QStringLiteral("No") }));
+	QVERIFY(whole.report);
+	QVERIFY(!whole.focus);
+	QVERIFY(whole.close_report);
+	QCOMPARE(whole.urgency, 2);
+	QCOMPARE(whole.expire_ms, 5000);
+	QCOMPARE(whole.occasion, QByteArrayLiteral("invisible"));
 
 	emulator.feed(QByteArrayLiteral("\x1b]99;;Hello\x1b\\"));
 	QCOMPARE(spy.count(), 2);
-	QCOMPARE(spy.at(1).at(0).toString(), QStringLiteral("Hello"));
+	QCOMPARE(spy.at(1).at(0).value<bssh_kitty_notification_t>().title, QStringLiteral("Hello"));
+	QCOMPARE(spy.at(1).at(0).value<bssh_kitty_notification_t>().occasion, QByteArrayLiteral("always"));
 
-	emulator.feed(QByteArrayLiteral("\x1b]99;i=2:p=close;gone\x1b\\\x1b]99;i=3:p=?;what\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=2:p=close;\x1b\\\x1b]99;i=4:p=alive;\x1b\\"));
+	/* A kind not known here (an icon) is passed by, not shown as a title. */
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=5:p=icon;picture\x1b\\"));
 	QCOMPARE(spy.count(), 2);
+	QCOMPARE(closes.count(), 1);
+	QCOMPARE(closes.at(0).at(0).toByteArray(), QByteArrayLiteral("2"));
+	QCOMPARE(alive.count(), 1);
+
+	emulator.take_output();
+	emulator.set_kitty_notification_support("a=report:p=title,body,?");
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=3:p=?;\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b]99;i=3:p=?;a=report:p=title,body,?\x1b\\"));
+	emulator.answer_kitty_notification(QByteArray(), 0);
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b]99;i=0;\x1b\\"));
 
 	bssh_term_features_t features = emulator.features();
 	features.set(bssh_term_features_t::NOTIFICATIONS, false);

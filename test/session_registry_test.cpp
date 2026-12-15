@@ -1893,3 +1893,57 @@ void session_registry_test::a_programs_progress_is_on_its_tab() {
 	session.emulator()->feed(QByteArrayLiteral("\x1b]9;4;0\x07"));
 	QCOMPARE(session.tab_title(), QStringLiteral("build"));
 }
+
+/*
+ * kitty's OSC 99 end to end through a session, as kitty and foot answer
+ * it (the holder, 2026-12-15): buttons, urgency and the session's title
+ * shown; a button pressed and a close reported back to the program where
+ * it asked (a=report, c=1); which are still up answered; and one closed
+ * by its id taken down. The platform forced, so no desktop is asked.
+ */
+void session_registry_test::a_kitty_notification_answers_its_program() {
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	bssh_platform::force_rich_notifications(7);
+	const auto restore = qScopeGuard([] {
+		bssh_platform::force_rich_notifications(0);
+		bssh_ssh_session::set_factory(nullptr);
+	});
+
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("build.example.com");
+	bssh_session session(profile);
+	session.connect_to_host();
+	QVERIFY(fake);
+	fake->simulate_key_auth_success();
+
+	fake->emit_chunk("\x1b]99;i=job:a=report:c=1:u=2:d=0;Build done\x1b\\");
+	fake->emit_chunk("\x1b]99;i=job:p=buttons;Open\xe2\x80\xa8" "Dismiss\x1b\\");
+	const bssh_rich_notification_t shown = bssh_platform::last_forced_notification();
+	QVERIFY2(shown.title.endsWith(QStringLiteral("Build done")), qPrintable(shown.title));
+	QCOMPARE(shown.buttons, QStringList({ QStringLiteral("Open"), QStringLiteral("Dismiss") }));
+	QCOMPARE(shown.urgency, 2);
+
+	fake->clear_written();
+	emit bssh_platform::instance()->notification_activated(7, 2);
+	QCOMPARE(fake->written(), QByteArrayLiteral("\x1b]99;i=job;2\x1b\\"));
+
+	fake->clear_written();
+	fake->emit_chunk("\x1b]99;i=ask:p=alive;\x1b\\");
+	QCOMPARE(fake->written(), QByteArrayLiteral("\x1b]99;i=ask:p=alive;job\x1b\\"));
+
+	fake->emit_chunk("\x1b]99;i=job:p=close;\x1b\\");
+	QCOMPARE(bssh_platform::forced_closes(), QList<quint32>({ 7 }));
+
+	fake->clear_written();
+	emit bssh_platform::instance()->notification_closed(7);
+	QCOMPARE(fake->written(), QByteArrayLiteral("\x1b]99;i=job:p=close;\x1b\\"));
+
+	/* Another session's handle is not this one's to answer. */
+	fake->clear_written();
+	emit bssh_platform::instance()->notification_activated(8, 0);
+	QCOMPARE(fake->written(), QByteArray());
+}

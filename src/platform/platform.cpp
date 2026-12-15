@@ -169,6 +169,42 @@ void bssh_platform::notify(const QString &title, const QString &body) {
 	platform_notify(title, body);
 }
 
+static quint32 bssh_forced_notification_handle = 0;
+static bssh_rich_notification_t bssh_forced_notification;
+static QList<quint32> bssh_forced_closes;
+
+void bssh_platform::force_rich_notifications(quint32 handle) {
+	bssh_forced_notification_handle = handle;
+	bssh_forced_notification = bssh_rich_notification_t();
+	bssh_forced_closes.clear();
+}
+
+bssh_rich_notification_t bssh_platform::last_forced_notification() {
+	return bssh_forced_notification;
+}
+
+QList<quint32> bssh_platform::forced_closes() {
+	return bssh_forced_closes;
+}
+
+quint32 bssh_platform::notify_rich(const rich_notification_t &notification) {
+	emit notified(notification.title, notification.body);
+	if (bssh_forced_notification_handle != 0) {
+		bssh_forced_notification = notification;
+		return bssh_forced_notification_handle;
+	}
+	return platform_notify_rich(notification);
+}
+
+void bssh_platform::close_notification(quint32 handle) {
+	if (handle == 0) return;
+	if (bssh_forced_notification_handle != 0) {
+		bssh_forced_closes.append(handle);
+		return;
+	}
+	platform_close_notification(handle);
+}
+
 void bssh_platform::request_attention(QWidget *window) {
 	if (!window) return;
 	emit attention_requested(window);

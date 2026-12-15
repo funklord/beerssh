@@ -127,6 +127,27 @@ struct bssh_emulator_private;
  * There is no PTY under this. The byte stream comes from the SSH channel
  * and nowhere else, on both platforms (sec 3, core principle 1).
  */
+/*
+ * A kitty desktop notification (OSC 99) as the program asked for it, its
+ * text bounded and stripped. id is the program's i=, empty where it gave
+ * none (answered as i=0). The rest are kitty's keys: a= (focus, report),
+ * c= (report the close), u= (urgency 0 to 2), w= (expire after ms, -1
+ * never), o= (always, unfocused, invisible) and the buttons.
+ */
+struct bssh_kitty_notification_t {
+	QByteArray id;
+	QString title;
+	QString body;
+	QStringList buttons;
+	bool focus = true;
+	bool report = false;
+	bool close_report = false;
+	int urgency = 1;
+	int expire_ms = -1;
+	QByteArray occasion = "always";
+};
+Q_DECLARE_METATYPE(bssh_kitty_notification_t)
+
 class bssh_emulator : public QObject {
 	Q_OBJECT
 
@@ -351,6 +372,18 @@ public:
 		int status;
 	};
 	QList<command_mark_t> command_marks() const;
+
+	/*
+	 * OSC 99's answers back to the program, in kitty's words: a
+	 * notification activated (button 0) or one of its buttons pressed,
+	 * one closed, and which are still up. And what p=? says is supported,
+	 * set by whoever shows them; without it the answer names title and
+	 * body only.
+	 */
+	void answer_kitty_notification(const QByteArray &id, int button);
+	void report_kitty_notification_closed(const QByteArray &id);
+	void answer_notifications_alive(const QByteArray &id, const QList<QByteArray> &alive);
+	void set_kitty_notification_support(const QByteArray &keys);
 
 	/*
 	 * Whether the shell's prompt now waiting asked for a click on it to
@@ -641,6 +674,15 @@ signals:
 	 * the screen are known (sec 7.0d).
 	 */
 	void notification_requested(const QString &title, const QString &body);
+
+	/*
+	 * OSC 99, kitty's notifications, whole: a request (shown or not where
+	 * the session decides), a close of one shown before, and a question
+	 * which of them are still up, answered by answer_notifications_alive().
+	 */
+	void kitty_notification_requested(const bssh_kitty_notification_t &notification);
+	void kitty_notification_close_requested(const QByteArray &id);
+	void kitty_notifications_alive_asked(const QByteArray &id);
 
 	/*
 	 * OSC 9;4, a program's progress (ConEmu's, which Windows Terminal,

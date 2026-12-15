@@ -7218,8 +7218,26 @@ remote's title if it gave one.
   semicolon is read as one of those, as kitty and WezTerm read it.
 - A terminal feature, `notifications`, on by default like the rest, so
   BeerSSH can be run without it (`--term-features=-notifications`).
-- **Not built**: kitty's OSC 99, which has its own identifiers, chunks
-  and query. Nothing asks for it here yet.
+- **kitty's OSC 99, BUILT 2026-12-15** (the holder: kitty and foot do it,
+  BeerSSH did not). Title, body and buttons in pieces and base64 under an
+  id, and kitty's keys: `a=focus,report`, `c=1`, `u=`, `w=`, `o=`; `p=close`
+  takes one down by its id, `p=alive` is answered with those still up,
+  `p=?` with what the platform does. Shown when its `o=` says (kitty's
+  default is always), not by 7.0d's not-looking rule, which stays for
+  OSC 9 and 777. On a Linux desktop through the session bus's
+  `org.freedesktop.Notifications`, which has ids, buttons as actions, an
+  urgency, an expiry, and signals for a click and a close: a button or a
+  click is answered `99;i=ID;N` where `a=report` asked and brings the
+  session forward where `a=focus` did, and a close is answered
+  `99;i=ID:p=close;` where `c=1` did. Where no service runs (and on
+  Android, for now) it is shown plain, nothing comes back, and `p=?` says
+  only title and body. Seen end to end under Xvfb on a private bus with a
+  stand-in service: the program got the `p=?` answer, `i=job;1` for the
+  first button and the close. Not icons or sounds.
+  `emulator_test::a_kitty_notification_is_shown_when_it_is_whole`,
+  `session_registry_test::a_kitty_notification_answers_its_program`
+  (the platform forced with `force_rich_notifications`, so no desktop is
+  asked), sabotages in `tool/sabotage/kitty-notify.toml`.
 
 ### 7.0e Back to the last prompt: OSC 133 -- **[BUILT 2026-12-14]**
 

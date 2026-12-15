@@ -2,6 +2,8 @@
 
 #include <QApplication>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QLoggingCategory>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -84,6 +86,9 @@ static bssh_appearance_t portal_appearance() {
 	default: return BSSH_APPEARANCE_UNKNOWN;
 	}
 }
+
+/* Notifications shown through the desktop's service, and what came back. */
+Q_LOGGING_CATEGORY(bssh_notify_log, "bssh.notify", QtInfoMsg)
 
 class bssh_platform_desktop : public bssh_platform {
 	Q_OBJECT
@@ -257,6 +262,70 @@ public:
 		m_tray->setToolTip(QStringLiteral("BeerSSH -- ") + session_status(connected, connecting, waiting, asking));
 	}
 
+	/*
+	 * kitty's OSC 99 through the desktop's own notification service
+	 * (org.freedesktop.Notifications), which has what the tray's balloon
+	 * has not: an id for each, buttons, an urgency, an expiry, and signals
+	 * when one is clicked or closed -- what kitty and foot answer the
+	 * program with. Where no service runs, the tray shows it plain and
+	 * nothing comes back.
+	 */
+	static QString notifications_service() { return QStringLiteral("org.freedesktop.Notifications"); }
+	static QString notifications_path() { return QStringLiteral("/org/freedesktop/Notifications"); }
+
+	bool notifications_available() const {
+		QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
+		return bus && bus->isServiceRegistered(notifications_service());
+	}
+
+	QByteArray notification_support() const override {
+		if (!notifications_available()) return bssh_platform::notification_support();
+		return "a=focus,report:c=1:o=always,unfocused,invisible:p=title,body,?,close,alive,buttons:u=0,1,2:w=1";
+	}
+
+	quint32 platform_notify_rich(const rich_notification_t &notification) override {
+		if (!notifications_available()) {
+			qCInfo(bssh_notify_log, "no notification service on the session bus; shown plain");
+			platform_notify(notification.title, notification.body);
+			return 0;
+		}
+		if (!m_listening_to_notifications) {
+			QDBusConnection bus = QDBusConnection::sessionBus();
+			bus.connect(notifications_service(), notifications_path(), notifications_service(),
+			            QStringLiteral("ActionInvoked"), this, SLOT(on_notification_action(uint,QString)));
+			bus.connect(notifications_service(), notifications_path(), notifications_service(),
+			            QStringLiteral("NotificationClosed"), this, SLOT(on_notification_closed(uint,uint)));
+			m_listening_to_notifications = true;
+		}
+		QStringList actions = { QStringLiteral("default"), tr("Open") };
+		for (int i = 0; i < notification.buttons.size(); ++i)
+			actions << QString::number(i + 1) << notification.buttons.at(i);
+		QVariantMap hints;
+		hints.insert(QStringLiteral("urgency"), QVariant::fromValue(uchar(notification.urgency)));
+		QDBusMessage call = QDBusMessage::createMethodCall(notifications_service(), notifications_path(),
+		                                                   notifications_service(), QStringLiteral("Notify"));
+		call << QStringLiteral("BeerSSH") << uint(0) << QStringLiteral("beerssh") << notification.title
+		     << notification.body << actions << hints << int(notification.expire_ms);
+		const QDBusReply<uint> reply = QDBusConnection::sessionBus().call(call, QDBus::Block, 2000);
+		if (!reply.isValid() || reply.value() == 0) {
+			qCWarning(bssh_notify_log, "the notification service would not show one (%s); shown plain",
+			          qPrintable(reply.error().message()));
+			platform_notify(notification.title, notification.body);
+			return 0;
+		}
+		qCDebug(bssh_notify_log, "notification %u shown with %lld buttons", reply.value(),
+		        static_cast<long long>(notification.buttons.size()));
+		return reply.value();
+	}
+
+	void platform_close_notification(quint32 handle) override {
+		QDBusMessage call = QDBusMessage::createMethodCall(notifications_service(), notifications_path(),
+		                                                   notifications_service(),
+		                                                   QStringLiteral("CloseNotification"));
+		call << uint(handle);
+		QDBusConnection::sessionBus().call(call, QDBus::NoBlock);
+	}
+
 	void platform_notify(const QString &title, const QString &body) override {
 		/*
 		 * Qt routes this through the platform's own notification service
@@ -416,6 +485,17 @@ public:
 	}
 
 private slots:
+	void on_notification_action(uint id, const QString &key) {
+		bool number = false;
+		const int button = key.toInt(&number);
+		emit notification_activated(id, number ? button : 0);
+	}
+
+	void on_notification_closed(uint id, uint reason) {
+		qCDebug(bssh_notify_log, "notification %u closed (reason %u)", id, reason);
+		emit notification_closed(id);
+	}
+
 	void on_portal_setting_changed(const QString &space, const QString &key,
 	                                const QDBusVariant &value) {
 		Q_UNUSED(value);
@@ -479,6 +559,8 @@ public:
 	}
 
 private:
+	bool m_listening_to_notifications = false;
+
 	/*
 	 * Built once, SHOWN every time -- two questions that were one early
 	 * return.

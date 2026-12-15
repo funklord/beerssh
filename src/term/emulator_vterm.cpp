@@ -147,7 +147,9 @@ struct bssh_emulator_private {
 	void place_virtual(int id, const QImage &image, const QMap<QString, QString> &controls);
 
 	/* OSC 99: the pieces of kitty notifications not yet finished, by id. */
-	QHash<QByteArray, QPair<QByteArray, QByteArray>> pending_notifications;
+	QHash<QByteArray, bssh_kitty_notification_t> pending_notifications;
+	QHash<QByteArray, QByteArray> pending_notification_text[3];
+	QByteArray notification_support = "p=title,body,?:o=always";
 
 	/* OSC 133: the commands a shell marked, oldest first. */
 	QList<bssh_emulator::command_mark_t> command_marks;
@@ -720,6 +722,7 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		self->alternate_scroll = true;
 		self->pointer_stack.clear();
 		self->pending_notifications.clear();
+		for (auto &texts : self->pending_notification_text) texts.clear();
 		if (self->progress_state != 0) {
 			self->progress_state = 0;
 			self->progress_percent = 0;
@@ -1521,27 +1524,79 @@ int on_osc_kitty_notify(const QByteArray &payload, bssh_emulator_private *self) 
 		if (equals > 0) keys.insert(pair.left(equals), pair.mid(equals + 1));
 	}
 	const QByteArray kind = keys.value("p", "title");
-	if (kind != "title" && kind != "body") return 1;
 	if (keys.value("e") == "1") data = QByteArray::fromBase64(data);
-
 	const QByteArray id = keys.value("i").left(64);
+	const QByteArray answer_id = id.isEmpty() ? QByteArrayLiteral("0") : id;
+
+	/* Not pieces of one: answered or handed on at once. */
+	if (kind == "?") {
+		qCDebug(bssh_term_log, "OSC 99 asked what is supported: %s", self->notification_support.constData());
+		self->reply("\x1b]99;i=" + answer_id + ":p=?;" + self->notification_support + "\x1b\\");
+		return 1;
+	}
+	if (kind == "close") {
+		emit self->owner->kitty_notification_close_requested(id);
+		return 1;
+	}
+	if (kind == "alive") {
+		emit self->owner->kitty_notifications_alive_asked(answer_id);
+		return 1;
+	}
+	const int text_kind = kind == "title" ? 0 : kind == "body" ? 1 : kind == "buttons" ? 2 : -1;
+	/* icon and what kitty adds later: unknown kinds are passed by, as the protocol asks. */
+	if (text_kind < 0) return 1;
+
 	auto found = self->pending_notifications.find(id);
 	if (found == self->pending_notifications.end()) {
-		if (self->pending_notifications.size() >= BSSH_MAX_PENDING_NOTIFICATIONS)
-			self->pending_notifications.erase(self->pending_notifications.begin());
-		found = self->pending_notifications.insert(id, QPair<QByteArray, QByteArray>());
+		if (self->pending_notifications.size() >= BSSH_MAX_PENDING_NOTIFICATIONS) {
+			const QByteArray oldest = self->pending_notifications.begin().key();
+			self->pending_notifications.remove(oldest);
+			for (auto &texts : self->pending_notification_text) texts.remove(oldest);
+		}
+		bssh_kitty_notification_t fresh;
+		fresh.id = id;
+		found = self->pending_notifications.insert(id, fresh);
 	}
-	QByteArray &part = kind == "title" ? found->first : found->second;
+	bssh_kitty_notification_t &building = *found;
+
+	/* The keys as the latest piece gives them; absent ones keep theirs. */
+	if (keys.contains("a")) {
+		for (const QByteArray &action : keys.value("a").split(',')) {
+			if (action == "focus") building.focus = true;
+			else if (action == "-focus") building.focus = false;
+			else if (action == "report") building.report = true;
+			else if (action == "-report") building.report = false;
+		}
+	}
+	if (keys.contains("c")) building.close_report = keys.value("c") == "1";
+	if (keys.contains("u")) building.urgency = qBound(0, keys.value("u").toInt(), 2);
+	if (keys.contains("w")) building.expire_ms = qMax(-1, keys.value("w").toInt());
+	if (keys.contains("o")) {
+		const QByteArray occasion = keys.value("o");
+		if (occasion == "always" || occasion == "unfocused" || occasion == "invisible") building.occasion = occasion;
+	}
+
+	QByteArray &part = self->pending_notification_text[text_kind][id];
 	part.append(data.left(qMax(0, BSSH_MAX_NOTIFICATION_BYTES - int(part.size()))));
 
 	if (keys.value("d", "1") == "0") return 1;
 
-	const QPair<QByteArray, QByteArray> whole = *found;
+	bssh_kitty_notification_t whole = *found;
 	self->pending_notifications.erase(found);
-	const QString shown_title = notification_text(whole.first, 120);
-	const QString shown_body = notification_text(whole.second, 500);
-	if (shown_title.isEmpty() && shown_body.isEmpty()) return 1;
-	emit self->owner->notification_requested(shown_title, shown_body);
+	QByteArray texts[3];
+	for (int i = 0; i < 3; ++i) texts[i] = self->pending_notification_text[i].take(id);
+	whole.title = notification_text(texts[0], 120);
+	whole.body = notification_text(texts[1], 500);
+	/* Buttons apart by U+2028, at most eight of a sensible length. */
+	for (const QString &button : QString::fromUtf8(texts[2]).split(QChar(0x2028), Qt::SkipEmptyParts)) {
+		if (whole.buttons.size() >= 8) break;
+		const QString shown = notification_text(button.toUtf8(), 40);
+		if (!shown.isEmpty()) whole.buttons.append(shown);
+	}
+	if (whole.title.isEmpty() && whole.body.isEmpty()) return 1;
+	qCDebug(bssh_term_log, "OSC 99 notification %s whole: report %d, close report %d, %lld buttons",
+	        answer_id.constData(), whole.report, whole.close_report, static_cast<long long>(whole.buttons.size()));
+	emit self->owner->kitty_notification_requested(whole);
 	return 1;
 }
 
@@ -4735,6 +4790,30 @@ void bssh_emulator_private::shell_mark(const QByteArray &text) {
 		qCDebug(bssh_term_log, "a command ended with status %d", status);
 		if (status != 0) notify_damaged();
 	}
+}
+
+void bssh_emulator::answer_kitty_notification(const QByteArray &id, int button) {
+	const QByteArray answer_id = id.isEmpty() ? QByteArrayLiteral("0") : id;
+	m_private->reply("\x1b]99;i=" + answer_id + ';' + (button > 0 ? QByteArray::number(button) : QByteArray())
+	                 + "\x1b\\");
+}
+
+void bssh_emulator::report_kitty_notification_closed(const QByteArray &id) {
+	const QByteArray answer_id = id.isEmpty() ? QByteArrayLiteral("0") : id;
+	m_private->reply("\x1b]99;i=" + answer_id + ":p=close;\x1b\\");
+}
+
+void bssh_emulator::answer_notifications_alive(const QByteArray &id, const QList<QByteArray> &alive) {
+	QByteArray list;
+	for (const QByteArray &one : alive) {
+		if (!list.isEmpty()) list += ',';
+		list += one;
+	}
+	m_private->reply("\x1b]99;i=" + id + ":p=alive;" + list + "\x1b\\");
+}
+
+void bssh_emulator::set_kitty_notification_support(const QByteArray &keys) {
+	m_private->notification_support = keys;
 }
 
 bool bssh_emulator::clicks_move_cursor() const {

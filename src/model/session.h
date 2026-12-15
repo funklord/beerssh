@@ -34,6 +34,8 @@ class bssh_input_router;
  */
 class bssh_piece_map;
 
+struct bssh_kitty_notification_t;
+
 class bssh_session : public QObject {
 	Q_OBJECT
 
@@ -511,6 +513,9 @@ signals:
 	 */
 	void notification_requested(const QString &title, const QString &body);
 
+	/* A notification of this session's was clicked and asked to bring it forward (OSC 99 a=focus). */
+	void raise_requested();
+
 	/* Asked a person something nobody is looking at; `what` says what. */
 	void asking_while_away(const QString &what);
 
@@ -710,6 +715,16 @@ private:
 
 	/* When the last notification went out; invalid before the first. */
 	QElapsedTimer m_last_notification;
+
+	/* kitty notifications shown, by the platform's handle: what to tell the program. */
+	struct shown_notification_t {
+		QByteArray id;
+		bool focus;
+		bool report;
+		bool close_report;
+	};
+	QHash<quint32, shown_notification_t> m_shown_notifications;
+	void show_kitty_notification(const bssh_kitty_notification_t &notification);
 
 	/* The media APC's sound (doc/terminal-standards.md), this terminal's own. */
 	bssh_media_audio *m_media_audio = nullptr;

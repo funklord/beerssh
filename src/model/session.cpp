@@ -30,6 +30,7 @@
 #include "model/preset.h"
 #include "model/app_settings.h"
 #include "platform/platform.h"
+#include <QGuiApplication>
 #include "platform/secret_store.h"
 #ifdef BSSH_FUZZNET
 #include "ssh/fuzznet_session.h"
@@ -128,6 +129,38 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 		if (m_last_notification.isValid() && m_last_notification.elapsed() < BSSH_NOTIFICATION_GAP_MS) return;
 		m_last_notification.start();
 		emit notification_requested(title, body);
+	});
+
+	/*
+	 * kitty's OSC 99, as kitty and foot answer it: shown when its o= says
+	 * (always, unfocused, invisible), titled with the session; a click or
+	 * a button reported back where a=report asked, the session brought
+	 * forward where a=focus did, a close reported where c=1 did, one
+	 * closed or asked after by its id. Where the platform shows only plain
+	 * ones nothing comes back, and p=? says so.
+	 */
+	if (bssh_platform *platform = bssh_platform::instance()) {
+		m_emulator->set_kitty_notification_support(platform->notification_support());
+		connect(platform, &bssh_platform::notification_activated, this, [this](quint32 handle, int button) {
+			const auto found = m_shown_notifications.constFind(handle);
+			if (found == m_shown_notifications.constEnd()) return;
+			if (found->report) m_emulator->answer_kitty_notification(found->id, button);
+			if (found->focus) emit raise_requested();
+		});
+		connect(platform, &bssh_platform::notification_closed, this, [this](quint32 handle) {
+			const shown_notification_t shown = m_shown_notifications.take(handle);
+			if (shown.close_report) m_emulator->report_kitty_notification_closed(shown.id);
+		});
+	}
+	connect(m_emulator, &bssh_emulator::kitty_notification_requested, this, &bssh_session::show_kitty_notification);
+	connect(m_emulator, &bssh_emulator::kitty_notification_close_requested, this, [this](const QByteArray &id) {
+		for (auto it = m_shown_notifications.cbegin(); it != m_shown_notifications.cend(); ++it)
+			if (it->id == id && bssh_platform::instance()) bssh_platform::instance()->close_notification(it.key());
+	});
+	connect(m_emulator, &bssh_emulator::kitty_notifications_alive_asked, this, [this](const QByteArray &asker) {
+		QList<QByteArray> alive;
+		for (const shown_notification_t &shown : m_shown_notifications) alive.append(shown.id);
+		m_emulator->answer_notifications_alive(asker, alive);
 	});
 
 	/*
@@ -906,6 +939,40 @@ void bssh_session::open_remote_shell() {
  * one following the default must not get a line on every plain server the day
  * the default turns on. Once a tab, since a reconnect has nothing new to say.
  */
+void bssh_session::show_kitty_notification(const bssh_kitty_notification_t &notification) {
+	bssh_platform *platform = bssh_platform::instance();
+	if (!platform) return;
+	const bool app_active = QGuiApplication::applicationState() == Qt::ApplicationActive;
+	const bool wanted = notification.occasion == "always"
+	                    || (notification.occasion == "unfocused" && !app_active)
+	                    || (notification.occasion == "invisible" && (!app_active || !is_on_screen()));
+	if (!wanted) return;
+	if (m_last_notification.isValid() && m_last_notification.elapsed() < BSSH_NOTIFICATION_GAP_MS) return;
+	m_last_notification.start();
+
+	bssh_platform::rich_notification_t shown;
+	shown.title = notification.title.isEmpty() ? title() : title() + QStringLiteral(" -- ") + notification.title;
+	shown.body = notification.body;
+	shown.buttons = notification.buttons;
+	shown.urgency = notification.urgency;
+	shown.expire_ms = notification.expire_ms;
+
+	/* An id shown again replaces the one before, as kitty's update does. */
+	for (auto it = m_shown_notifications.begin(); it != m_shown_notifications.end();) {
+		if (it->id == notification.id && !notification.id.isEmpty()) {
+			platform->close_notification(it.key());
+			it = m_shown_notifications.erase(it);
+		} else {
+			++it;
+		}
+	}
+	const quint32 handle = platform->notify_rich(shown);
+	if (handle == 0) return;
+	while (m_shown_notifications.size() >= 64) m_shown_notifications.erase(m_shown_notifications.begin());
+	m_shown_notifications.insert(handle, { notification.id, notification.focus, notification.report,
+	                                       notification.close_report });
+}
+
 void bssh_session::note_shell_not_kept() {
 	m_shell_not_kept = true;
 	if (m_profile.resume_choice != bssh_profile_t::RESUME_ALWAYS || m_told_shell_not_kept) return;

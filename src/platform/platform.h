@@ -47,6 +47,15 @@ enum bssh_appearance_t {
 	BSSH_APPEARANCE_DARK
 };
 
+/* A notification bssh_platform::notify_rich() shows: see there. */
+struct bssh_rich_notification_t {
+	QString title;
+	QString body;
+	QStringList buttons;
+	int urgency = 1;
+	int expire_ms = -1;
+};
+
 class bssh_platform : public QObject {
 	Q_OBJECT
 
@@ -172,6 +181,11 @@ protected:
 	virtual bool platform_has_biometric() const = 0;
 	virtual bool platform_has_way_back() const { return true; }
 	virtual void platform_notify(const QString &title, const QString &body) = 0;
+	virtual quint32 platform_notify_rich(const bssh_rich_notification_t &notification) {
+		platform_notify(notification.title, notification.body);
+		return 0;
+	}
+	virtual void platform_close_notification(quint32 handle) { Q_UNUSED(handle); }
 	virtual void platform_set_sleep_inhibited(bool inhibit) = 0;
 
 private:
@@ -300,6 +314,20 @@ public:
 	void notify(const QString &title, const QString &body);
 
 	/*
+	 * A notification that can be told apart afterwards (kitty's OSC 99):
+	 * buttons, an urgency (0 to 2), an expiry in ms (-1 none). Returns a
+	 * handle the signals below name, or 0 where the platform shows only
+	 * plain ones -- it is then shown as notify() shows it, and nothing
+	 * comes back. close_notification() takes one down early.
+	 * notification_support() is OSC 99's p=? answer for what this
+	 * platform does.
+	 */
+	using rich_notification_t = bssh_rich_notification_t;
+	quint32 notify_rich(const rich_notification_t &notification);
+	void close_notification(quint32 handle);
+	virtual QByteArray notification_support() const { return "p=title,body,?:o=always,unfocused,invisible"; }
+
+	/*
 	 * Asks for attention to `window` the way the desktop does it: the
 	 * urgency hint (QApplication::alert, xterm's bellIsUrgent), shown on the
 	 * taskbar and cleared by the desktop when the window is raised. Nothing
@@ -329,6 +357,13 @@ public:
 signals:
 	/* Emitted for every notify(), before the platform shows anything. */
 	void notified(const QString &title, const QString &body);
+
+	/*
+	 * A notification from notify_rich() clicked (button 0) or one of its
+	 * buttons pressed (1 on), and one gone, by whatever closed it.
+	 */
+	void notification_activated(quint32 handle, int button);
+	void notification_closed(quint32 handle);
 
 	/* Emitted for every request_attention(), before the window is marked. */
 	void attention_requested(QWidget *window);
@@ -400,6 +435,17 @@ public:
 	 * a QString and tests isNull() rather than isEmpty().
 	 */
 	static void force_terminfo_directory(const QString &directory);
+
+	/*
+	 * For a test: notify_rich() answers with `handle` and records what it
+	 * would show, and close_notification() records the handle, instead of
+	 * asking the desktop -- whose service a test has no bus to reach, and
+	 * whose notifications would land on the screen of whoever runs it.
+	 * 0 stops forcing.
+	 */
+	static void force_rich_notifications(quint32 handle);
+	static bssh_rich_notification_t last_forced_notification();
+	static QList<quint32> forced_closes();
 
 	/*
 	 * The user's OpenSSH directory (~/.ssh), or empty where that is not a

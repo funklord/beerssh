@@ -15,8 +15,50 @@ replace = ""
 expect = "a_kitty_notification_is_shown_when_it_is_whole"
 
 [[sabotage]]
-name = "a close is shown as a title"
+name = "an icon is shown as a title"
 file = "src/term/emulator_vterm.cpp"
-find = "\tif (kind != \"title\" && kind != \"body\") return 1;\n"
-replace = ""
+find = '''	const int text_kind = kind == "title" ? 0 : kind == "body" ? 1 : kind == "buttons" ? 2 : -1;'''
+replace = '''	const int text_kind = kind == "body" ? 1 : kind == "buttons" ? 2 : 0;'''
 expect = "a_kitty_notification_is_shown_when_it_is_whole"
+
+[[sabotage]]
+name = "a=report is not kept"
+file = "src/term/emulator_vterm.cpp"
+find = '''			else if (action == "report") building.report = true;'''
+replace = '''			else if (action == "report") ;'''
+expect = "a_kitty_notification_is_shown_when_it_is_whole"
+
+[[sabotage]]
+name = "p=? goes unanswered"
+file = "src/term/emulator_vterm.cpp"
+find = '''		self->reply("\x1b]99;i=" + answer_id + ":p=?;" + self->notification_support + "\x1b\\");'''
+replace = '''		;'''
+expect = "a_kitty_notification_is_shown_when_it_is_whole"
+
+[[sabotage]]
+name = "a button pressed is not told"
+file = "src/model/session.cpp"
+find = '''			if (found->report) m_emulator->answer_kitty_notification(found->id, button);'''
+replace = '''			;'''
+expect = "a_kitty_notification_answers_its_program"
+
+[[sabotage]]
+name = "a close is not told"
+file = "src/model/session.cpp"
+find = '''			if (shown.close_report) m_emulator->report_kitty_notification_closed(shown.id);'''
+replace = '''			;'''
+expect = "a_kitty_notification_answers_its_program"
+
+[[sabotage]]
+name = "a close by id takes nothing down"
+file = "src/model/session.cpp"
+find = '''			if (it->id == id && bssh_platform::instance()) bssh_platform::instance()->close_notification(it.key());'''
+replace = '''			;'''
+expect = "a_kitty_notification_answers_its_program"
+
+[[sabotage]]
+name = "every session answers every handle"
+file = "src/model/session.cpp"
+find = '''			if (found == m_shown_notifications.constEnd()) return;'''
+replace = '''			if (found == m_shown_notifications.constEnd()) { m_emulator->answer_kitty_notification("x", button); return; }'''
+expect = "a_kitty_notification_answers_its_program"

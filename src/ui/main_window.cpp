@@ -3999,6 +3999,14 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		if (m_shown.contains(session) && bssh_platform::instance())
 			bssh_platform::instance()->request_attention(this);
 	});
+	/* A notification of its own clicked (OSC 99 a=focus): it, in front. */
+	connect(session, &bssh_session::raise_requested, this, [this, session] {
+		if (!m_shown.contains(session)) return;
+		show_session(session);
+		showNormal();
+		raise();
+		activateWindow();
+	});
 }
 void bssh_main_window::adopt_session(bssh_session *session) {
 	if (!session || m_shown.contains(session)) return;
