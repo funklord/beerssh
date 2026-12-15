@@ -6,6 +6,13 @@
 /* A terminal's sound: streams opened and refused, the output found or not. */
 Q_LOGGING_CATEGORY(bssh_media_log, "bssh.media", QtInfoMsg)
 
+/*
+ * Per piece of sound, so trace: under its own root, off unless asked for
+ * by name (QT_LOGGING_RULES=trace.bssh.media.debug=true), as the logging
+ * rules have it -- bssh.* switched on does not reach it.
+ */
+Q_LOGGING_CATEGORY(bssh_media_trace, "trace.bssh.media", QtInfoMsg)
+
 #include <chrono>
 
 #if defined(BSSH_MEDIA) && __has_include("snurra/output.h")
@@ -124,9 +131,9 @@ bool bssh_media_audio::open(int stream, int rate, int channels) {
 }
 
 void bssh_media_audio::push(int stream, const QByteArray &pcm) {
-	/* Per piece, so at debug: a sender ahead of the bound drops many. */
+	/* Per piece, so trace: a sender ahead of the bound drops many. */
 	if (!m_mixer.push(stream, pcm)) {
-		qCDebug(bssh_media_log).noquote()
+		qCDebug(bssh_media_trace).noquote()
 		        << tr("sound for stream %1 dropped: %2 bytes, the stream unknown or %3 s ahead already")
 		                   .arg(stream).arg(pcm.size()).arg(bssh_media_mixer::MAX_AHEAD_SECONDS);
 	}
