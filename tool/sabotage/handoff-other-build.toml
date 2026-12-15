@@ -1,0 +1,17 @@
+# A session from another build's terminal state is taken on a fresh
+# screen, not refused (project.md sec 8.4, the restart that keeps sessions).
+
+[[sabotage]]
+name = "a state that does not fit refuses the session again"
+file = "src/model/session.cpp"
+find = '''		qCInfo(bssh_handoff_log, "a session's terminal state (%lld bytes) does not fit this build; "'''
+replace = '''		delete session; return nullptr;
+		qCInfo(bssh_handoff_log, "a session's terminal state (%lld bytes) does not fit this build; "'''
+expect = "a_screen_from_another_build_moves_the_session_without_it"
+
+[[sabotage]]
+name = "the fresh screen says nothing"
+file = "src/model/session.cpp"
+find = '''		session->m_emulator->feed((QLatin1Char('[')'''
+replace = '''		if (false) session->m_emulator->feed((QLatin1Char('[')'''
+expect = "a_screen_from_another_build_moves_the_session_without_it"

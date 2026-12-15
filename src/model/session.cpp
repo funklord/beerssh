@@ -1721,6 +1721,17 @@ void bssh_session::resume_handoff() {
 	send_out(held);
 }
 
+/*
+ * A session taken from another BeerSSH whose terminal state this build
+ * cannot read -- an older one, before a field was added or libvterm's
+ * structures grew -- is still taken, on a fresh screen: the connection or
+ * the kept shell is what an upgrade must not lose. Refusing it, as this
+ * did until 2026-12-15, left every window of 1.02-008 unable to restart
+ * into 1.02-013, the old program keeping all its sessions and nothing
+ * saying why on screen.
+ */
+Q_LOGGING_CATEGORY(bssh_handoff_log, "bssh.handoff", QtInfoMsg)
+
 bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<int> &fds,
                                            QObject *parent, QString *why) {
 	QDataStream in(state);
@@ -1757,11 +1768,14 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 		session->set_settings(carried_settings);
 		session->set_font_zoom(font_zoom);
 		session->take_carried_size(cols, rows);
-		if (!session->m_emulator->import_state(terminal)) {
-			if (why) *why = QStringLiteral("the terminal's state does not fit this BeerSSH");
-			delete session;
-			return nullptr;
-		}
+		/*
+		 * A kept shell's screen comes back from its log: the attach below
+		 * starts at the log's beginning, as after a restart.
+		 */
+		if (!session->m_emulator->import_state(terminal))
+			qCInfo(bssh_handoff_log, "a kept shell's terminal state (%lld bytes) does not fit this "
+			                         "build; taken with its screen rebuilt from the shell's log",
+			       static_cast<long long>(terminal.size()));
 		session->restore_kept_name(name);
 		session->m_keep_every_update = every_update;
 		session->m_remote_title = title;
@@ -1803,9 +1817,12 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	session->set_font_zoom(font_zoom);
 	session->take_carried_size(cols, rows);
 	if (!session->m_emulator->import_state(terminal)) {
-		if (why) *why = QStringLiteral("the terminal's state does not fit this BeerSSH");
-		delete session;
-		return nullptr;
+		qCInfo(bssh_handoff_log, "a session's terminal state (%lld bytes) does not fit this build; "
+		                         "taken on a fresh screen", static_cast<long long>(terminal.size()));
+		session->m_emulator->feed((QLatin1Char('[')
+		                           + tr("the screen could not be carried over from the other version "
+		                                "of BeerSSH; it comes back when the program draws it again")
+		                           + QLatin1String("]\r\n")).toUtf8());
 	}
 
 	bssh_ssh_session *carried = bssh_ssh_session::create_for_import(kind, session);

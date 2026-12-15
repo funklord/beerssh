@@ -40,7 +40,7 @@ qtty asks about first it does without when the answer is no.
 | Cursor movement: CUU CUD CUF CUB CUP HVP CHA VPA VPR HPA HPR CNL CPL | ECMA-48 | **yes** -- all listed handled by libvterm | **partial** -- CUP only (CSI row;col H); no relative moves |
 | Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **partial** -- EL for a row's trailing plain blanks; writes only the cells that differ from what it last wrote, each run addressed with CUP; no ED/ECH/ICH/DCH/IL/DL |
 | Scroll: SU SD, IND NEL RI | ECMA-48 / VT100 | **yes** -- ESC D/E/M hoisted to C1 IND/NEL/RI | **no** -- no SU/SD/IND/RI; scrolling is a repaint |
-| REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019); XTGETTCAP answers rep | **no** -- not emitted; identical cells written out |
+| REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019); XTGETTCAP answers rep | **detects** -- XTGETTCAP rep asked alone; a run of one character, colours and attributes goes out as the character and CSI n b where that is shorter; never a cluster |
 | DECSTBM top and bottom margins | VT100 | **yes** -- invalid region ignored as xterm (patch 0022) | **no** -- no scroll regions set |
 | DECSLRM left and right margins, DECLRMM (mode 69) | VT420 | **yes** -- DECBI/DECFI/SL/SR absent; wraps to col 0 in DECLRMM | **no** -- not emitted |
 | Tab stops: HTS TBC CHT CBT | ECMA-48 / VT100 | **yes** | **no** -- no HTS/TBC/CHT; CSI Z parsed only as Shift+Tab key |
@@ -138,7 +138,7 @@ qtty asks about first it does without when the answer is no.
 | DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
 | XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |
-| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc and rep (as ncurses' xterm); others 0+r | **uses** -- asks RGB and Tc to decide truecolour |
+| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc and rep (as ncurses' xterm); others 0+r | **uses** -- asks RGB and Tc to decide truecolour, and rep in a request of its own |
 | XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **yes** -- 14 t, 16 t and 18 t answered | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
 | XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
 | Title push and pop (CSI 22 t / 23 t) | xterm | **yes** -- window title; ten deep, as xterm | **uses** -- 22;2t on entry, 23;2t on exit |
@@ -167,7 +167,7 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
-| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks (naming the frame, r=, for a=f and a=a, as kitty's), animation frames (a=f, a=a, a=c, d=f) played and bounded; no file/shm | **detects** -- APC G query i=31 (and zlib i=32) before use; frame edits (a=f, r=1, X=1) where an edit of a stored pixel, i=34, answers OK: a picture replacing the one before it at the same place and size goes out as the rectangle that changed; paced by the OK answers, at most two unanswered, new pictures held rather than queued |
+| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks (naming the frame, r=, for a=f and a=a, as kitty's), animation frames (a=f, a=a, a=c, d=f) played and bounded; no file/shm | **detects** -- APC G query i=31 (and zlib i=32) before use; frame edits (a=f, r=1, X=1) where an edit of a stored pixel, i=34, answers OK: a picture replacing the one before it at the same place and size goes out as the rectangle that changed; paced by the OK answers, at most two unanswered, new pictures held rather than queued; c= and r= where a picture's pixels are not whole cells of the terminal, cropped by x y w h at its painter's clip |
 | kitty graphics query (a=q) | kitty | **yes** -- loads the pixel; OK where a transmit would draw, else EINVAL | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
 | kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK and i=33, a payload that will not inflate, did not |
 | kitty Unicode placeholders (U+10EEEE) | kitty | **yes** -- virtual placements (U=1), id in the foreground colour, placement id in the underline colour, row, column and top byte from kitty's diacritics, bare cells following the one before; ids below 2^31 | **detects** -- only inside tmux, with kitty and truecolour proven |
@@ -297,7 +297,7 @@ bracket each update in `?2026`.
   cells placed again -- and the next frame carries the newest. Text frames
   carry on meanwhile. Unanswered for 2 s is lost; a terminal that answers
   no picture in 2 s is not asked again.
-- **EL, ECH, REP, scroll regions**: EL built, for a row's trailing blanks. REP waits on a way to ask for it -- a terminal without it drops the repeated characters -- and scroll regions on knowing a scroll from a repaint.
+- **EL, ECH, REP, scroll regions**: EL built, for a row's trailing blanks. REP built where XTGETTCAP answers `rep` (BeerSSH's d4e8fa1): asked alone, since xterm answers 0 to a request as soon as one name in it is missing. Scroll regions wait on knowing a scroll from a repaint.
 - **The clock**: built. qtty asks `a=q` in its batched query, fenced by
   DA1, and gives an application `qtty/audio.h` -- open a stream, write
   PCM, close it, and stamp the next frame with a stream's sample (`a=at`,

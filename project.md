@@ -23392,6 +23392,23 @@ again) and `every_window_offers_the_restart_after_an_upgrade`; sabotages in
 `tool/sabotage/update-notice.toml`. `main()`'s wiring has no test; it was
 seen working in the real program under Xvfb, a copy whose file was renamed
 over while it ran.
+**A screen from another build no longer stops the restart** (the holder,
+2026-12-15: "the running beerssh cannot update itself anymore"). A window of
+1.02-008 offered Restart into 1.02-013, and every session was refused as
+"the terminal's state does not fit this BeerSSH": the state carries
+libvterm's structures as they are laid out in memory, and fields added since
+(the title stack, underline styles, alternate scroll, overline, the mouse
+modes) changed them, so any build that grows them cannot read an older one.
+The old program kept everything and nothing on screen said why. Reading
+every older layout was the other way, and rejected: a raw dump of patched C
+structures has no versions to read by. So a session whose terminal cannot be
+read is taken anyway, on a fresh screen -- a kept shell's rebuilt from its
+log as after a restart, a live one with a line saying the screen comes back
+when the program draws it -- since the connection is what an upgrade must
+not lose. Seen with the real 1.02-008 under Xvfb: refused before, taken
+after, the old program gone. `pty_session_test::
+a_screen_from_another_build_moves_the_session_without_it`, sabotages in
+`tool/sabotage/handoff-other-build.toml`.
 **The bar's Restart moves every window, not one**: each window is a
 process (sec 8.4), and the File menu's entry restarts only its own. The bar
 first sends `restart` over the hand-off socket to every other process in
