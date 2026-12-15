@@ -1,3 +1,23 @@
+beerssh (1.02-012) unstable; urgency=medium
+
+  * kitty graphics keep and place pictures (a=t, a=p, placement ids,
+    part of a picture, keep the cursor), change them by frames and
+    animate them, and show them through tmux by Unicode placeholders; a
+    large picture is decoded off the drawing thread, and a picture sent
+    inside a synchronized frame waits for that frame.
+  * A program's sound plays (the media APC), in-band or on an SSH
+    channel of its own, and a frame can wait until its sound is heard.
+  * Overline, blinking text, double-width and double-height lines,
+    rectangle fill, erase and copy (DECFRA, DECERA, DECSERA, DECCRA),
+    alternate scroll as a mode, DA3, the pointer shape a program asks
+    for (OSC 22), X10 mouse and SGR mouse in pixels.
+  * A program's progress on its tab (OSC 9;4) and kitty's notifications
+    (OSC 99).
+  * Character widths from Unicode 15.1: newer emoji are wide and newer
+    marks combine.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 05:42:21 +0100
+
 beerssh (1.02-011) unstable; urgency=medium
 
   * One corner in every view on a phone, the same as the desktop's: its

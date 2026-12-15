@@ -22372,7 +22372,9 @@ caught.
   `MY_PACKAGE_REPLACED` as well and starts the server whenever it is
   switched on, tick or no tick, since the update and not the user stopped
   it; Android lets that broadcast start a foreground service from the
-  background, as it does `BOOT_COMPLETED`.
+  background, as it does `BOOT_COMPLETED`. **Seen on the Fold
+  2026-12-14 06:39**: 1.02-010 put by `adb install` over a stopped 009,
+  serving again 16 s later with no tap, and ssh answered.
 - **Stop in the notification -- BUILT 2026-11-03.** Play asks that a
   foreground service can be stopped by the user, and §19.7's declaration
   says it can, "Stop in the notification and the app"; the notification
