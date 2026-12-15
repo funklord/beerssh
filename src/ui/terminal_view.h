@@ -1246,6 +1246,7 @@ private:
 	QMetaObject::Connection m_alternate_screen_connection;
 	QMetaObject::Connection m_pointer_connection;
 	void show_pointer(const QString &name);
+	QPoint grid_pixel(const QPoint &at) const;
 	bssh_kitty_placeholder_t draw_kitty_placeholder(QPainter &painter, const bssh_cell_t &cell,
 	                                                const bssh_kitty_placeholder_t &left, const QRect &target) const;
 
@@ -1427,6 +1428,16 @@ private:
 	 * decides rather than two setters each doing half of it.
 	 */
 	void sync_blink_timer();
+	void sync_text_blink(bool painted_blink);
+	QTimer *m_text_blink_timer = nullptr;
+	bool m_text_blink_on = true;
+
+public:
+	/* SGR 5's state, for the tests: whether blinking text is lit now. */
+	bool text_blink_lit() const { return m_text_blink_on; }
+	bool text_blinks() const { return m_text_blink_timer != nullptr; }
+
+private:
 
 	/*
 	 * Typing or output shows the cursor and starts its blink over, so it

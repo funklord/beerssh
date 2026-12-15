@@ -1,3 +1,4 @@
+#include <QScopeGuard>
 #include <QRegularExpression>
 #include <QScrollEvent>
 #include <QScrollPrepareEvent>
@@ -74,6 +75,8 @@ static const int BSSH_DEFAULT_POINT_SIZE = 11;
  * the one people read as "here is the cursor" rather than as a fault.
  */
 static const int BSSH_CURSOR_BLINK_MS = 500;
+/* SGR 5's half period: lit, then dark, a blink a second as in xterm. */
+static const int BSSH_TEXT_BLINK_MS = 500;
 
 
 /*
@@ -495,6 +498,33 @@ void bssh_terminal_view::flash_bell() {
 	update();
 }
 
+/*
+ * The text-blink timer runs while the last paint drew a blinking cell,
+ * and stops -- on the lit half -- once none is drawn, so a screen with
+ * nothing blinking wakes nobody.
+ */
+void bssh_terminal_view::sync_text_blink(bool painted_blink) {
+	if (painted_blink == (m_text_blink_timer != nullptr)) return;
+	if (!painted_blink) {
+		delete m_text_blink_timer;
+		m_text_blink_timer = nullptr;
+		m_text_blink_on = true;
+		return;
+	}
+	m_text_blink_timer = new QTimer(this);
+	m_text_blink_timer->setInterval(BSSH_TEXT_BLINK_MS);
+	connect(m_text_blink_timer, &QTimer::timeout, this, [this] {
+		m_text_blink_on = !m_text_blink_on;
+		/* Hidden, nothing paints to stop it: stop it here. */
+		if (!isVisible()) {
+			sync_text_blink(false);
+			return;
+		}
+		update();
+	});
+	m_text_blink_timer->start();
+}
+
 void bssh_terminal_view::sync_blink_timer() {
 	/*
 	 * Only the FOCUSED terminal blinks (sec 10.2). Four panes each
@@ -719,6 +749,16 @@ bssh_kitty_placeholder_t bssh_terminal_view::draw_kitty_placeholder(QPainter &pa
 	                  piece.width(), piece.height());
 	painter.drawImage(into, image, source);
 	return here;
+}
+
+/*
+ * A widget position as DECSET 1016 counts it: pixels from the grid's top
+ * left, clamped inside the grid, which is where a report may point.
+ */
+QPoint bssh_terminal_view::grid_pixel(const QPoint &at) const {
+	const int x = at.x() - grid_origin_x();
+	const int y = at.y() - BSSH_GRID_INSET_PX;
+	return QPoint(qBound(0, x, qMax(0, m_cols * m_cell_width - 1)), qBound(0, y, qMax(0, m_rows * m_cell_height - 1)));
 }
 
 void bssh_terminal_view::show_pointer(const QString &name) {
@@ -982,7 +1022,7 @@ bool bssh_terminal_view::wheel_to_program(int notches, const QPoint &at,
 		qint64 line = 0;
 		int col = 0;
 		if (notches != 0 && cell_at(at, line, col)) {
-			m_emulator->send_mouse_move(screen_row_for_line(line), col, report_modifiers(modifiers));
+			m_emulator->send_mouse_move(screen_row_for_line(line), col, report_modifiers(modifiers), grid_pixel(at));
 
 			/*
 			 * One report per notch, and PRESS only: a wheel has no
@@ -2463,6 +2503,8 @@ void bssh_terminal_view::draw_emoji(QPainter &painter, const QString &text, cons
 }
 
 void bssh_terminal_view::paintEvent(QPaintEvent *event) {
+	bool painted_blink = false;
+	const auto settle_blink = qScopeGuard([this, &painted_blink] { sync_text_blink(painted_blink); });
 	QPainter painter(this);
 	painter.fillRect(rect(), effective_background());
 	painter.setFont(m_font);
@@ -2601,7 +2643,15 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			/* SGR 8: the cell keeps its background and underline and
 			 * draws no glyph; selecting and copying it still gives the
 			 * text, as in xterm. */
-			const bool concealed = cell.style & bssh_cell_t::CONCEAL;
+			/*
+			 * SGR 5: blinking text spends half of each second without its
+			 * glyph, as xterm and Konsole draw it; drawn steady until
+			 * 2026-12-15. The timer runs only while a blinking cell is
+			 * on screen.
+			 */
+			if (cell.attrs & bssh_cell_t::BLINK) painted_blink = true;
+			const bool concealed = (cell.style & bssh_cell_t::CONCEAL)
+			                       || ((cell.attrs & bssh_cell_t::BLINK) && !m_text_blink_on);
 			const bool flag_first = !concealed && regional_run % 2 == 1 && cell.width == 1 && regional(cell_at(col + 1).ch)
 			                        && !bssh_font_catalog::instance().emoji_family().isEmpty();
 
@@ -3802,7 +3852,7 @@ void bssh_terminal_view::mousePressEvent(QMouseEvent *event) {
 			                    : event->button() == Qt::MiddleButton ? 2 : 1;
 
 			const quint8 modifiers = report_modifiers(event->modifiers());
-			m_emulator->send_mouse_move(screen_row_for_line(line), col, modifiers);
+			m_emulator->send_mouse_move(screen_row_for_line(line), col, modifiers, grid_pixel(event->pos()));
 			m_emulator->send_mouse_button(button, true, modifiers);
 
 			/* The release is the press's business -- see below. */
@@ -3966,7 +4016,8 @@ void bssh_terminal_view::mouseMoveEvent(QMouseEvent *event) {
 		qint64 line = 0;
 		int col = 0;
 		if (cell_at(event->pos(), line, col)) {
-			m_emulator->send_mouse_move(screen_row_for_line(line), col, report_modifiers(event->modifiers()));
+			m_emulator->send_mouse_move(screen_row_for_line(line), col, report_modifiers(event->modifiers()),
+			                            grid_pixel(event->pos()));
 		}
 		event->accept();
 		return;

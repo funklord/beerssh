@@ -1,0 +1,15 @@
+# SGR 5 (doc/terminal-standards.md): blinking text blinks.
+
+[[sabotage]]
+name = "blink drawn steady"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\t                       || ((cell.attrs & bssh_cell_t::BLINK) && !m_text_blink_on);"
+replace = ";"
+expect = "blinking_text_blinks_and_only_while_it_is_there"
+
+[[sabotage]]
+name = "the timer runs with nothing blinking"
+file = "src/ui/terminal_view.cpp"
+find = "\tif (!painted_blink) {\n\t\tdelete m_text_blink_timer;\n"
+replace = "\tif (!painted_blink) {\n\t\treturn;\n\t\tdelete m_text_blink_timer;\n"
+expect = "blinking_text_blinks_and_only_while_it_is_there"

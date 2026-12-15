@@ -61,7 +61,7 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| Bold, faint, italic, underline, blink, inverse, conceal, strike | ECMA-48 | **partial** -- blink drawn steady; conceal drawn blank, copied as text | **partial** -- 1 2 3 4 5 7 9; no conceal (8) |
+| Bold, faint, italic, underline, blink, inverse, conceal, strike | ECMA-48 | **yes** -- blink half a second lit, half dark; conceal drawn blank, copied as text | **partial** -- 1 2 3 4 5 7 9; no conceal (8) |
 | Double underline (SGR 21 / 4:2) | ECMA-48 / kitty | **yes** -- two lines | **no** -- not emitted |
 | Curly, dotted, dashed underline (SGR 4:3 4:4 4:5) | kitty / vte | **yes** -- curly, dotted, dashed, each drawn as itself | **no** -- plain SGR 4 only |
 | Underline colour (SGR 58 / 59) | kitty / vte | **yes** -- 58 in 38's forms; 59 back to the text's | **no** -- no SGR 58/59 |
@@ -96,14 +96,14 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| X10 mouse (?9) | xterm | **no** -- ?9 not recognised | **no** -- legacy CSI M reports not decoded |
+| X10 mouse (?9) | xterm | **yes** -- presses only, no modifiers (vterm-patch/0033) | **no** -- legacy CSI M reports not decoded |
 | Normal tracking (?1000) | xterm | **yes** -- gated by sgr-mouse feature | **no** -- uses 1002 instead |
 | Button-event tracking (?1002) | xterm | **yes** -- drag motion forwarded by view | **uses** -- set unconditionally on entry |
 | Any-event tracking (?1003) | xterm | **yes** | **no** -- bare motion deliberately not requested |
 | UTF-8 coordinates (?1005) | xterm | **yes** | **no** -- not used |
 | SGR encoding (?1006) | xterm | **yes** | **uses** -- SGR decoding; DECRQM asked, but ?1006h sent regardless |
 | urxvt encoding (?1015) | urxvt | **yes** -- urxvt +32 fixed (vterm-patch/0025) | **no** -- not used |
-| SGR pixel coordinates (?1016) | xterm | **no** -- SGR pixel mode not recognised | **no** -- cell coordinates only |
+| SGR pixel coordinates (?1016) | xterm | **yes** -- pixels from the grid's top left; a move within a cell reported (vterm-patch/0033) | **no** -- cell coordinates only |
 | Alternate scroll: wheel as arrow keys on the alternate screen (?1007) | xterm | **yes** -- set by default (3 arrows a notch), DECRQM answered, reset by a program or RIS sets it back | **no** -- ?1007 not used; wheel comes via SGR mouse |
 
 ### Keyboard

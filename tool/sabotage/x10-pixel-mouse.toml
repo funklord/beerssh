@@ -1,0 +1,29 @@
+# DECSET 9 and 1016 (vterm-patch/0033, doc/terminal-standards.md).
+
+[[sabotage]]
+name = "X10 reports releases"
+file = "vterm/src/mouse.c"
+find = "    if(!pressed)\n      return;\n    mod = 0;"
+replace = "    mod = 0;"
+expect = "x10_and_pixel_mouse_modes_report_as_asked"
+
+[[sabotage]]
+name = "pixels report the cell"
+file = "vterm/src/mouse.c"
+find = "        code | modifiers, state->mouse_px + 1, state->mouse_py + 1, pressed ? 'M' : 'm');"
+replace = "        code | modifiers, col + 1, row + 1, pressed ? 'M' : 'm');"
+expect = "x10_and_pixel_mouse_modes_report_as_asked"
+
+[[sabotage]]
+name = "a move within a cell is not a move"
+file = "vterm/src/mouse.c"
+find = "  if(px == state->mouse_px && py == state->mouse_py)\n    return;"
+replace = "  if(col == state->mouse_col && row == state->mouse_row)\n    return;"
+expect = "x10_and_pixel_mouse_modes_report_as_asked"
+
+[[sabotage]]
+name = "the view sends no pixels"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tm_emulator->send_mouse_move(screen_row_for_line(line), col, report_modifiers(event->modifiers()),\n\t\t\t                            grid_pixel(event->pos()));\n"
+replace = "\t\t\tm_emulator->send_mouse_move(screen_row_for_line(line), col, report_modifiers(event->modifiers()));\n"
+expect = "a_pixel_mouse_hears_a_move_within_a_cell"

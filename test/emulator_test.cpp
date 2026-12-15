@@ -4626,3 +4626,40 @@ void emulator_test::newer_marks_combine_and_newer_emoji_are_wide() {
 	QCOMPARE(emulator.screen().cell(1, 0).width, quint8(2));
 	QCOMPARE(emulator.screen().cell(1, 2).ch, char32_t('c'));
 }
+
+/*
+ * DECSET 9 and 1016 (vterm-patch/0033): X10's press-only reports, and
+ * SGR reports in pixels; DECRQM knows both.
+ */
+void emulator_test::x10_and_pixel_mouse_modes_report_as_asked() {
+	bssh_emulator emulator(40, 10);
+	emulator.feed(QByteArrayLiteral("\x1b[?9h\x1b[?9$p"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?9;1$y"));
+	emulator.send_mouse_move(2, 4, 0);
+	emulator.send_mouse_button(1, true, bssh_emulator::MOD_CTRL);
+	/* A press at column 5, row 3, with the Ctrl taken out. */
+	QCOMPARE(emulator.take_output(), QByteArray("\x1b[M\x20\x25\x23"));
+	emulator.send_mouse_button(1, false, 0);
+	QCOMPARE(emulator.take_output(), QByteArray());
+
+	/* Click tracking proper reports the release again. */
+	emulator.feed(QByteArrayLiteral("\x1b[?1000h"));
+	emulator.take_output();
+	emulator.send_mouse_button(1, true, 0);
+	emulator.send_mouse_button(1, false, 0);
+	QCOMPARE(emulator.take_output(), QByteArray("\x1b[M\x20\x25\x23\x1b[M\x23\x25\x23"));
+
+	/* Pixels: a move inside one cell is a move, and presses say where. */
+	emulator.feed(QByteArrayLiteral("\x1b[?1003h\x1b[?1016h\x1b[?1016$p"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?1016;1$y"));
+	emulator.send_mouse_move(0, 3, 0, QPoint(25, 7));
+	emulator.send_mouse_move(0, 3, 0, QPoint(26, 7));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[<35;26;8M\x1b[<35;27;8M"));
+	emulator.send_mouse_button(1, true, 0);
+	emulator.send_mouse_button(1, false, 0);
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[<0;27;8M\x1b[<0;27;8m"));
+
+	emulator.feed(QByteArrayLiteral("\x1b[?1016l\x1b[?1006h"));
+	emulator.send_mouse_move(1, 5, 0, QPoint(50, 20));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[<35;6;2M"));
+}

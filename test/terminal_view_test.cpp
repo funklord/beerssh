@@ -6817,3 +6817,54 @@ void terminal_view_test::a_placeholder_cell_draws_its_piece_of_the_picture() {
 	QVERIFY(red_right < blue_left);
 	QVERIFY(blue_left - view.cell_width() <= red_right + view.cell_width());
 }
+
+/* SGR 5: lit, then dark, then lit; and no timer once nothing blinks. */
+void terminal_view_test::blinking_text_blinks_and_only_while_it_is_there() {
+	bssh_terminal_view view;
+	show_and_resize(view, 320, 160);
+	bssh_emulator emulator(view.cols(), view.rows());
+	view.attach_screen(&emulator.screen());
+	view.attach_emulator(&emulator);
+	QObject::connect(&emulator, &bssh_emulator::damaged, &view, QOverload<>::of(&QWidget::update));
+
+	emulator.feed(QByteArrayLiteral("\x1b[?25l\x1b[5mBLINK\x1b[0m"));
+	const QImage lit = view.grab().toImage();
+	QVERIFY(view.text_blinks());
+	QTRY_VERIFY_WITH_TIMEOUT(!view.text_blink_lit(), 2000);
+	const QImage dark = view.grab().toImage();
+	QVERIFY(lit != dark);
+	QTRY_VERIFY_WITH_TIMEOUT(view.text_blink_lit(), 2000);
+	QCOMPARE(view.grab().toImage(), lit);
+
+	emulator.feed(QByteArrayLiteral("\x1b[2J"));
+	view.grab();
+	QVERIFY(!view.text_blinks());
+	QVERIFY(view.text_blink_lit());
+}
+
+/* DECSET 1016 through the view: the pointer's pixels, one apart. */
+void terminal_view_test::a_pixel_mouse_hears_a_move_within_a_cell() {
+	forced_touch_t desktop(0);
+	bssh_terminal_view view;
+	show_and_resize(view, 320, 160);
+	bssh_emulator emulator(view.cols(), view.rows());
+	view.attach_screen(&emulator.screen());
+	view.attach_emulator(&emulator);
+	emulator.feed(QByteArrayLiteral("\x1b[?1003h\x1b[?1016h"));
+	emulator.take_output();
+
+	const auto move = [&](const QPoint &at) {
+		QMouseEvent event(QEvent::MouseMove, at, view.mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(&view, &event);
+	};
+	move(QPoint(view.cell_width() * 2 + 2, view.cell_height() + 3));
+	move(QPoint(view.cell_width() * 2 + 3, view.cell_height() + 3));
+	const QByteArray sent = emulator.take_output();
+	const QRegularExpression report(QStringLiteral("\\x1b\\[<35;(\\d+);(\\d+)M"));
+	QList<int> xs;
+	auto it = report.globalMatch(QString::fromLatin1(sent));
+	while (it.hasNext()) xs.append(it.next().captured(1).toInt());
+	QVERIFY2(xs.size() == 2, sent.constData());
+	QCOMPARE(xs.at(1), xs.at(0) + 1);
+	QVERIFY(xs.at(0) > view.cell_width() * 2 - 2);
+}

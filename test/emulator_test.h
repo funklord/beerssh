@@ -79,6 +79,7 @@ private slots:
 	void underline_styles_and_colours_reach_the_cell_and_stay();
 	void overline_reaches_the_cell_and_stays();
 	void newer_marks_combine_and_newer_emoji_are_wide();
+	void x10_and_pixel_mouse_modes_report_as_asked();
 	void every_spelling_of_a_direct_colour_is_the_same_colour();
 	void a_pushed_title_comes_back_when_popped();
 	void the_unit_id_is_answered_with_zeros();

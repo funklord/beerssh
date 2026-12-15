@@ -114,6 +114,8 @@ private slots:
 	void the_alternate_screen_has_no_history_to_scroll_into();
 	void the_pointer_is_the_one_the_program_asked_for();
 	void a_placeholder_cell_draws_its_piece_of_the_picture();
+	void blinking_text_blinks_and_only_while_it_is_there();
+	void a_pixel_mouse_hears_a_move_within_a_cell();
 	void session_records_what_the_client_wrote();
 	void session_reports_every_state_on_the_way_up();
 	void a_hosts_resolved_font_reaches_its_view();

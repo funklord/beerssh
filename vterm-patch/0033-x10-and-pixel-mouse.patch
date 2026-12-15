@@ -1,0 +1,151 @@
+X10 mouse (DECSET 9) and SGR mouse in pixels (DECSET 1016)
+
+Two mouse modes libvterm did not know, so a program asking for either
+got no reports at all.
+
+DECSET 9 is X10's own mouse: a report for a press, without modifiers,
+and nothing for a release or a move. It sets click tracking, as libvterm
+models it, with a flag that keeps the release and the modifiers out.
+
+DECSET 1016 is xterm's SGR-Pixels: SGR's reports with the pointer's
+position in pixels from the grid's top left instead of its cell, which
+a program drawing pictures needs to know where in one it was clicked.
+vterm_mouse_move_pixel() carries the pixel position; in that mode a
+move within a cell is a move, and the press and release report the
+pixels too.
+
+DECRQM answers both.
+
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -380,6 +380,9 @@
+ void vterm_keyboard_end_paste(VTerm *vt);
+ 
+ void vterm_mouse_move(VTerm *vt, int row, int col, VTermModifier mod);
++/* As vterm_mouse_move, with the pointer's position in pixels from the
++ * grid's top left, which DECSET 1016 reports instead of the cell. */
++void vterm_mouse_move_pixel(VTerm *vt, int row, int col, int px, int py, VTermModifier mod);
+ void vterm_mouse_button(VTerm *vt, int button, bool pressed, VTermModifier mod);
+ 
+ // ------------
+--- a/src/mouse.c
++++ b/src/mouse.c
+@@ -41,6 +41,11 @@
+         code | modifiers, col + 1, row + 1, pressed ? 'M' : 'm');
+     break;
+ 
++  case MOUSE_SGR_PIXELS:
++    vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "<%d;%d;%d%c",
++        code | modifiers, state->mouse_px + 1, state->mouse_py + 1, pressed ? 'M' : 'm');
++    break;
++
+   case MOUSE_RXVT:
+     if(!pressed)
+       code = 3;
+@@ -72,6 +77,35 @@
+   }
+ }
+ 
++void vterm_mouse_move_pixel(VTerm *vt, int row, int col, int px, int py, VTermModifier mod)
++{
++  VTermState *state = vt->state;
++
++  if(state->mouse_protocol != MOUSE_SGR_PIXELS) {
++    state->mouse_px = px;
++    state->mouse_py = py;
++    vterm_mouse_move(vt, row, col, mod);
++    return;
++  }
++
++  /* In pixels, a move within a cell is a move. */
++  if(px == state->mouse_px && py == state->mouse_py)
++    return;
++
++  state->mouse_px = px;
++  state->mouse_py = py;
++  state->mouse_col = col;
++  state->mouse_row = row;
++
++  if((state->mouse_flags & MOUSE_WANT_DRAG && state->mouse_buttons) ||
++     (state->mouse_flags & MOUSE_WANT_MOVE)) {
++    int button = state->mouse_buttons & 0x01 ? 1 :
++                 state->mouse_buttons & 0x02 ? 2 :
++                 state->mouse_buttons & 0x04 ? 3 : 4;
++    output_mouse(state, button-1 + 0x20, 1, mod, col, row);
++  }
++}
++
+ void vterm_mouse_button(VTerm *vt, int button, bool pressed, VTermModifier mod)
+ {
+   VTermState *state = vt->state;
+@@ -92,6 +126,13 @@
+   if(!state->mouse_flags)
+     return;
+ 
++  /* DECSET 9, X10's own: a press, with no modifiers, and nothing else. */
++  if(state->mouse_flags & MOUSE_X10_ONLY) {
++    if(!pressed)
++      return;
++    mod = 0;
++  }
++
+   if(button < 4) {
+     output_mouse(state, button-1, pressed, mod, state->mouse_col, state->mouse_row);
+   }
+--- a/src/state.c
++++ b/src/state.c
+@@ -1001,6 +1001,18 @@
+ 
+     break;
+ 
++  case 9:
++    /* X10's mouse: presses only, as click tracking reports them. */
++    settermprop_int(state, VTERM_PROP_MOUSE,
++        val ? VTERM_PROP_MOUSE_CLICK : VTERM_PROP_MOUSE_NONE);
++    if(val)
++      state->mouse_flags |= MOUSE_X10_ONLY;
++    break;
++
++  case 1016:
++    state->mouse_protocol = val ? MOUSE_SGR_PIXELS : MOUSE_X10;
++    break;
++
+   case 1000:
+   case 1002:
+   case 1003:
+@@ -1110,6 +1122,10 @@
+       reply = state->mode.leftrightmargin;
+       break;
+ 
++    case 9:
++      reply = state->mouse_flags == (MOUSE_WANT_CLICK|MOUSE_X10_ONLY);
++      break;
++
+     case 1000:
+       reply = state->mouse_flags == MOUSE_WANT_CLICK;
+       break;
+@@ -1138,6 +1154,10 @@
+       reply = state->mouse_protocol == MOUSE_RXVT;
+       break;
+ 
++    case 1016:
++      reply = state->mouse_protocol == MOUSE_SGR_PIXELS;
++      break;
++
+     case 47:
+     case 1047:
+       reply = state->mode.alt_screen;
+--- a/src/vterm_internal.h
++++ b/src/vterm_internal.h
+@@ -101,8 +101,10 @@
+ #define MOUSE_WANT_CLICK 0x01
+ #define MOUSE_WANT_DRAG  0x02
+ #define MOUSE_WANT_MOVE  0x04
++#define MOUSE_X10_ONLY   0x08 /* DECSET 9: presses only, no modifiers */
+ 
+-  enum { MOUSE_X10, MOUSE_UTF8, MOUSE_SGR, MOUSE_RXVT } mouse_protocol;
++  enum { MOUSE_X10, MOUSE_UTF8, MOUSE_SGR, MOUSE_RXVT, MOUSE_SGR_PIXELS } mouse_protocol;
++  int mouse_px, mouse_py; /* the pointer in pixels, for DECSET 1016 */
+ 
+   /* Last glyph output, for Unicode recombining purposes */
+   uint32_t *combine_chars;

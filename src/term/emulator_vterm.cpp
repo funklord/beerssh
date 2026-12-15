@@ -760,12 +760,14 @@ bssh_term_features_t::feature_t feature_for_dec_mode(int mode) {
 	switch (mode) {
 	case 2004:
 		return bssh_term_features_t::BRACKETED_PASTE;
+	case 9:     /* X10 mouse: presses only (vterm-patch/0033) */
 	case 1000:  /* X11 button reporting */
 	case 1002:  /* button-event tracking */
 	case 1003:  /* any-event tracking */
 	case 1005:  /* UTF-8 encoding */
 	case 1006:  /* SGR encoding */
 	case 1015:  /* urxvt encoding */
+	case 1016:  /* SGR in pixels (vterm-patch/0033) */
 		/*
 		 * The whole mouse family under one switch. Splitting the
 		 * encodings from the tracking modes would let a client enable
@@ -3902,8 +3904,12 @@ bool bssh_emulator::alternate_screen() const {
 	return m_private->alt_screen;
 }
 
-void bssh_emulator::send_mouse_move(int row, int col, quint8 modifiers) {
-	vterm_mouse_move(m_private->vt, row, col, static_cast<VTermModifier>(modifiers));
+void bssh_emulator::send_mouse_move(int row, int col, quint8 modifiers, QPoint pixel) {
+	if (pixel.x() >= 0 && pixel.y() >= 0) {
+		vterm_mouse_move_pixel(m_private->vt, row, col, pixel.x(), pixel.y(), static_cast<VTermModifier>(modifiers));
+	} else {
+		vterm_mouse_move(m_private->vt, row, col, static_cast<VTermModifier>(modifiers));
+	}
 }
 
 void bssh_emulator::send_mouse_button(int button, bool pressed, quint8 modifiers) {

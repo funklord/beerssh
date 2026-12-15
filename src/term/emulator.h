@@ -3,6 +3,7 @@
 
 #include <QByteArray>
 #include <QObject>
+#include <QPoint>
 #include <QRgb>
 #include <QString>
 
@@ -309,7 +310,11 @@ public:
 
 	/* The last OSC 7 the shell sent, as it sent it; empty if none. */
 	QString reported_directory() const;
-	void send_mouse_move(int row, int col, quint8 modifiers);
+	/*
+	 * `pixel`, where the view knows it, is the pointer from the grid's
+	 * top left: what DECSET 1016 reports in place of the cell.
+	 */
+	void send_mouse_move(int row, int col, quint8 modifiers, QPoint pixel = QPoint(-1, -1));
 	void send_mouse_button(int button, bool pressed, quint8 modifiers);
 
 	/*
