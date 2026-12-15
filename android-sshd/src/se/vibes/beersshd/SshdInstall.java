@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -47,6 +48,7 @@ public class SshdInstall {
 	private static final int NOTIFICATION_BASE = 7300;
 	private static final long CONFIRM_MS = 10 * 60 * 1000;
 	private static final long CHECK_MS = 30 * 1000;
+	private static final String TAG = "beersshd.install";
 
 	private static native void nativeInstalled(long token, boolean installed, String message);
 
@@ -64,8 +66,10 @@ public class SshdInstall {
 
 	private static void hand_over(Context context, String path, long token) {
 		File file = new File(path);
+		Log.i(TAG, "install " + token + ": " + path + ", " + file.length() + " bytes, reading its package");
 		PackageInfo archive = context.getPackageManager().getPackageArchiveInfo(path, 0);
 		String name = archive != null ? archive.packageName : null;
+		Log.i(TAG, "install " + token + ": package " + name + ", handing it to the installer");
 		PackageInstaller installer = context.getPackageManager().getPackageInstaller();
 		PackageInstaller.SessionParams params =
 			new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
@@ -85,6 +89,7 @@ public class SshdInstall {
 				session.fsync(out);
 			}
 		} catch (Exception error) {
+			Log.w(TAG, "install " + token + ": the installer did not take it", error);
 			nativeInstalled(token, false, "the installer did not take it: " + error.getMessage());
 			return;
 		}
@@ -97,7 +102,9 @@ public class SshdInstall {
 			PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
 		try (PackageInstaller.Session session = installer.openSession(id)) {
 			session.commit(pending.getIntentSender());
+			Log.i(TAG, "install " + token + ": session " + id + " committed, waiting for its answer");
 		} catch (Exception error) {
+			Log.w(TAG, "install " + token + ": session " + id + " would not commit", error);
 			nativeInstalled(token, false, "the installer did not take it: " + error.getMessage());
 		}
 	}
@@ -126,6 +133,8 @@ public class SshdInstall {
 		String name = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME);
 		if (name == null) name = intent.getStringExtra(EXTRA_NAME);
 		String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+		Log.i(TAG, "install " + token + ": the installer answered " + status + " for " + name
+			+ (message != null ? " (" + message + ")" : ""));
 
 		if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
 			Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
@@ -155,9 +164,10 @@ public class SshdInstall {
 		handler.postDelayed(new Runnable() {
 			@Override
 			public void run() {
-				if (SystemClock.elapsedRealtime() >= deadline)
+				if (SystemClock.elapsedRealtime() >= deadline) {
+					Log.w(TAG, "install " + token + ": not confirmed on the phone within ten minutes");
 					nativeInstalled(token, false, "not confirmed on the phone within ten minutes");
-				else
+				} else
 					handler.postDelayed(this, CHECK_MS);
 			}
 		}, CHECK_MS);
@@ -165,7 +175,11 @@ public class SshdInstall {
 
 	/* The installer's own question, behind a notification to tap. */
 	private static void ask(Context context, Intent confirm, long token, String name) {
-		if (confirm == null) return;
+		if (confirm == null) {
+			Log.w(TAG, "install " + token + ": the installer asked for a confirmation and gave nothing to show");
+			return;
+		}
+		Log.i(TAG, "install " + token + ": the installer asks the phone's holder; a notification carries it");
 		/* A task of its own, fresh: the installer's last one may still hold
 		 * the Settings page its "allow from this source" opened, and a tap
 		 * brought that back instead of this question (API 36 emulator). */

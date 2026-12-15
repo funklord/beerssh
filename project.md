@@ -22737,7 +22737,15 @@ tapped Update, then chose to install without Play Protect's scan, and the
 login printed `installed se.vibes.beerssh`, status 0. beersshd then
 installed itself the same way: the login was cut off (ssh's 255) as
 Android replaced the process, and it was serving again within a minute,
-1.02-012, its own installer of record. A tap first brought back the Settings page the installer's task
+1.02-012, its own installer of record. **An install that hung, 2026-12-15**, 1.02-012 to -013 on
+the Fold: `scp ... && ssh ... install` waited past beersshd's ten minutes
+with no answer, no prompt and nothing in logcat, twice (BeerSSH, then
+beersshd); the same `install` sent alone went through in seconds both
+times, without asking. Not reproduced on the API 36 emulator, where the
+same line with a 68 MB APK took six seconds. The Java half logged nothing,
+so each step now does, as `beersshd.install` in logcat (`ssh ... logcat -d`
+reads it): the next hang says whether the installer was handed the file,
+committed, or never answered. A tap first brought back the Settings page the installer's task
 still held; the question now opens in a task of its own. The path must be a
 file inside the folder once links are followed, plain characters, ending
 in `.apk`; the answer comes back the way Pair Over Fuzznet's does.
