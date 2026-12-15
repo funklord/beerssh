@@ -8113,6 +8113,16 @@ wrong token was not heard, the right one was. Measured end to end under Xvfb wit
 output: a script sending one second of 440 Hz through the APC came out
 as 0.99998 s, 439 crossings, at exactly the amplitude sent.
 
+**A large picture is decoded off the drawing thread** (2026-12-15).
+Measured on the ml350 at 1920x1080: base64 and PNG decoding about 100
+ms, raw pixels about 70 ms, painting the result scaled about 4 ms -- so
+the decode, not the drawing, was what stalled typing and repainting.
+A kitty transmission past 256 kB of base64 is decoded on Qt's pool
+thread; the input after it waits in order, as behind a media hold, and
+the result is applied where the picture stood in the stream. A reset
+drops one still decoding; a replay decodes in place. Sixel and iTerm2
+still decode in place: kitty is what pictures-as-video use.
+
 **Pictures wait for a 2026 frame as text does** (2026-12-14). The view
 repaints from the live screen and the live store, and a picture placed or
 deleted announced itself at once, so inside a synchronised frame that spans

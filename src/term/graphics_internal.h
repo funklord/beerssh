@@ -45,7 +45,14 @@ struct bssh_graphics_result_t {
 		ANIMATE,
 
 		/* kitty a=c: a rectangle copied from one frame to another. */
-		COMPOSE
+		COMPOSE,
+
+		/*
+		 * A transmission too large to decode on the drawing thread:
+		 * data and controls to decode elsewhere, then
+		 * bssh_kitty_decoded() for what it is.
+		 */
+		DECODE
 	};
 
 	action_t action;
@@ -68,6 +75,7 @@ struct bssh_graphics_result_t {
 	 * 2 none).
 	 */
 	QMap<QString, QString> controls;
+	QByteArray data;   /* DECODE: the transmission's base64 */
 	int quiet;
 
 	/* C=1: the cursor stays where it was. */
@@ -180,9 +188,24 @@ private:
 	QList<int> m_order;      /* oldest first */
 };
 
+/*
+ * The base64 of a kitty transmission past which it is decoded off the
+ * drawing thread, where the parser may (not on a replay): about a 190 kB
+ * picture, a few milliseconds' work below it.
+ */
+const int BSSH_KITTY_DEFER_BYTES = 256 * 1024;
+
 bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
                                          bssh_graphics_transmission_t &transmission,
-                                         int cell_width, int cell_height);
+                                         int cell_width, int cell_height, bool may_defer = false);
+
+/* A kitty transmission's base64 as a picture: zlib, PNG or raw pixels. */
+QImage bssh_decode_kitty_image(const QByteArray &base64, const QMap<QString, QString> &controls);
+
+/* What a decoded transmission does: transmit, place, frame, or an error. */
+bssh_graphics_result_t bssh_kitty_decoded(const QImage &image, bool had_data,
+                                          const QMap<QString, QString> &controls,
+                                          int cell_width, int cell_height);
 
 bssh_graphics_result_t bssh_parse_iterm2(const QByteArray &payload,
                                           int cell_width, int cell_height);

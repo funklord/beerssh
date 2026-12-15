@@ -2147,3 +2147,62 @@ void graphics_test::a_virtual_placement_is_kept_not_shown() {
 	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=100,i=5,q=2"), png_of(8, 8, qRgb(0, 0, 255))));
 	QVERIFY(!emulator.kitty_virtual_placement(5, 0, &image, &cols, &rows));
 }
+
+/* Noise, so PNG cannot shrink it: about 640 kB of base64 at 400x400. */
+static QByteArray noisy_png(int width, int height) {
+	QImage image(width, height, QImage::Format_RGB32);
+	quint32 seed = 12345;
+	for (int y = 0; y < height; ++y)
+		for (int x = 0; x < width; ++x) {
+			seed = seed * 1103515245u + 12345u;
+			image.setPixel(x, y, 0xff000000u | (seed >> 8));
+		}
+	QByteArray bytes;
+	QBuffer buffer(&bytes);
+	buffer.open(QIODevice::WriteOnly);
+	image.save(&buffer, "PNG");
+	return bytes;
+}
+
+/*
+ * P9: a picture past BSSH_KITTY_DEFER_BYTES is decoded off the drawing
+ * thread. What follows it waits and then lands after it, in order; a
+ * reset drops one still decoding; a replay decodes in place.
+ */
+void graphics_test::a_large_picture_is_decoded_elsewhere_and_lands_in_order() {
+	const QByteArray png = noisy_png(400, 400);
+	QVERIFY(png.toBase64().size() > BSSH_KITTY_DEFER_BYTES);
+
+	bssh_emulator emulator(80, 40);
+	emulator.set_cell_pixels(10, 20);
+	emulator.feed("A" + kitty_escape(QByteArrayLiteral("Ga=T,f=100,i=3,q=2"), png) + "B");
+	QVERIFY(emulator.decoding_picture());
+	QCOMPARE(emulator.images().count(), 0);
+	emulator.feed(QByteArrayLiteral("C"));
+	QTRY_VERIFY_WITH_TIMEOUT(!emulator.decoding_picture(), 10000);
+	QCOMPARE(emulator.images().count(), 1);
+	QCOMPARE(emulator.images().placements().first().col, 1);
+
+	/* B and C after the picture: below it, as the cursor moved past it. */
+	const int below = emulator.images().placements().first().rows;
+	QCOMPARE(emulator.screen().cell(below, 1).ch, char32_t('B'));
+	QCOMPARE(emulator.screen().cell(below, 2).ch, char32_t('C'));
+
+	/* A reset drops one still decoding, and what waited is not lost. */
+	bssh_emulator reset(80, 40);
+	reset.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=100,q=2"), png) + "D");
+	QVERIFY(reset.decoding_picture());
+	reset.reset_modes();
+	QVERIFY(!reset.decoding_picture());
+	QTest::qWait(500);
+	QCOMPARE(reset.images().count(), 0);
+	QVERIFY(reset.screen().to_text().contains(QLatin1Char('D')));
+
+	/* A replay decodes where it stands. */
+	bssh_emulator replay(80, 40);
+	replay.set_quiet(true);
+	replay.feed(kitty_escape(QByteArrayLiteral("Ga=T,f=100,q=2"), png));
+	replay.set_quiet(false);
+	QVERIFY(!replay.decoding_picture());
+	QCOMPARE(replay.images().count(), 1);
+}

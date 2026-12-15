@@ -7,6 +7,8 @@
 #include <QHash>
 #include <QIODevice>
 #include <QTimer>
+#include <QThreadPool>
+#include <QPointer>
 #include <QCoreApplication>
 #include <QLoggingCategory>
 
@@ -311,6 +313,18 @@ struct bssh_emulator_private {
 	qint64 hold_sample = -1;
 	bool holding = false;
 	QByteArray held_input;
+
+	/*
+	 * A large kitty picture being decoded on a pool thread (P9): the
+	 * input after it waits in held_input, as for a media hold, until
+	 * decoded() applies it where it stood in the stream. The generation
+	 * tells a decode that a reset has made stale.
+	 */
+	bool decoding = false;
+	quint64 decode_generation = 0;
+	void decode_elsewhere(const bssh_graphics_result_t &result);
+	void decoded(quint64 generation, const QImage &image, const QMap<QString, QString> &controls);
+	void feed_held();
 	QTimer *hold_timer = nullptr;
 	QElapsedTimer hold_clock;
 
@@ -1262,7 +1276,7 @@ int on_apc(VTermStringFragment frag, void *user) {
 	if (!self->features.enabled(bssh_term_features_t::KITTY_GRAPHICS)) return 1;
 
 	self->apply_graphics(bssh_parse_kitty(self->apc_buffer, self->graphics,
-	                                       self->cell_width, self->cell_height));
+	                                       self->cell_width, self->cell_height, !self->replaying()));
 	return 1;
 }
 
@@ -2404,9 +2418,9 @@ void bssh_emulator::feed(const QByteArray &bytes) {
 	 * too, in order. Past the bound the hold gives way rather than the
 	 * input -- dropping bytes would tear the stream itself.
 	 */
-	if (m_private->holding) {
+	if (m_private->holding || m_private->decoding) {
 		m_private->held_input.append(bytes);
-		if (m_private->held_input.size() > BSSH_MEDIA_MAX_HELD_BYTES) m_private->release_hold();
+		if (m_private->holding && m_private->held_input.size() > BSSH_MEDIA_MAX_HELD_BYTES) m_private->release_hold();
 		return;
 	}
 
@@ -2473,7 +2487,7 @@ void bssh_emulator::feed(const QByteArray &bytes) {
 		vterm_input_write(m_private->vt, data + at, size_t(end - at));
 		at = end;
 
-		if (m_private->holding) {
+		if (m_private->holding || m_private->decoding) {
 			m_private->held_input = buffer.mid(at) + m_private->pending_input;
 			m_private->pending_input.clear();
 			break;
@@ -2906,10 +2920,50 @@ void bssh_emulator_private::release_hold() {
 	holding = false;
 	if (hold_timer) hold_timer->stop();
 	end_sync();
+	feed_held();
+}
 
+/* What waited behind a hold, fed once nothing holds it any more. */
+void bssh_emulator_private::feed_held() {
+	if (holding || decoding) return;
 	const QByteArray held = held_input;
 	held_input.clear();
 	if (!held.isEmpty()) owner->feed(held);
+}
+
+void bssh_emulator_private::decode_elsewhere(const bssh_graphics_result_t &result) {
+	decoding = true;
+	const quint64 generation = ++decode_generation;
+	const QPointer<bssh_emulator> alive(owner);
+	const QByteArray data = result.data;
+	const QMap<QString, QString> controls = result.controls;
+	qCDebug(bssh_media_hold_log).noquote()
+	        << QCoreApplication::translate("bssh_emulator", "picture of %1 bytes of base64 decoded off the drawing thread")
+	                   .arg(data.size());
+	bssh_emulator_private *self = this;
+	QThreadPool::globalInstance()->start([alive, self, generation, data, controls] {
+		const QImage image = bssh_decode_kitty_image(data, controls);
+		/* Back on the emulator's thread, and only if it is still there:
+		 * its private part lives exactly as long as it does. */
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [alive, self, generation, image, controls] {
+			if (alive) self->decoded(generation, image, controls);
+		}, Qt::QueuedConnection);
+	});
+}
+
+void bssh_emulator_private::decoded(quint64 generation, const QImage &image, const QMap<QString, QString> &controls) {
+	if (generation != decode_generation || !decoding) return;
+	decoding = false;
+
+	/* Applied as the parser would have, at the point it stood. */
+	in_feed = true;
+	apply_graphics(bssh_kitty_decoded(image, true, controls, cell_width, cell_height));
+	in_feed = false;
+	settle_cursor_advance();
+	vterm_screen_flush_damage(vts);
+	const bool owed = damaged_first <= damaged_last || scroll_last >= scroll_first;
+	if (owed && !sync_output) emit_damage();
+	feed_held();
 }
 
 void bssh_emulator_private::begin_sync() {
@@ -3427,6 +3481,9 @@ void bssh_emulator_private::apply_graphics(const bssh_graphics_result_t &result)
 	case bssh_graphics_result_t::COMPOSE:
 		kitty_compose(result);
 		break;
+	case bssh_graphics_result_t::DECODE:
+		decode_elsewhere(result);
+		break;
 	case bssh_graphics_result_t::ACKNOWLEDGE:
 		/*
 		 * kitty's "can you hear me": the answer is the whole point of
@@ -3777,6 +3834,10 @@ bool bssh_emulator::holding_for_media() const {
 	return m_private->holding;
 }
 
+bool bssh_emulator::decoding_picture() const {
+	return m_private->decoding;
+}
+
 void bssh_emulator::set_cell_pixels(int width, int height) {
 	m_private->cell_width = qMax(1, width);
 	m_private->cell_height = qMax(1, height);
@@ -3844,6 +3905,12 @@ void bssh_emulator::reset_modes() {
 
 	/* A frame held for its sound is let go: the reset is the cure for a stuck one. */
 	m_private->at_sample = -1;
+	if (m_private->decoding) {
+		/* A picture still being decoded is dropped with the rest: its
+		 * result finds decoding off, or a newer generation, and goes. */
+		m_private->decoding = false;
+		m_private->feed_held();
+	}
 	if (m_private->holding) {
 		m_private->hold_sample = -1;
 		m_private->release_hold();

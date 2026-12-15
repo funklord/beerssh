@@ -104,7 +104,9 @@ QByteArray inflate_bounded(const QByteArray &compressed, qint64 ceiling) {
  * o=z says so, then PNG or raw pixels. One function for the transmit and
  * the query, so a query is answered OK only where a transmit would draw.
  */
-QImage decode_kitty_image(const QByteArray &base64, const QMap<QString, QString> &controls) {
+} /* namespace */
+
+QImage bssh_decode_kitty_image(const QByteArray &base64, const QMap<QString, QString> &controls) {
 	QByteArray decoded = QByteArray::fromBase64(base64);
 	if (decoded.isEmpty()) return QImage();
 
@@ -186,11 +188,9 @@ QImage decode_kitty_image(const QByteArray &base64, const QMap<QString, QString>
 	return image;
 }
 
-} /* namespace */
-
 bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
                                          bssh_graphics_transmission_t &transmission,
-                                         int cell_width, int cell_height) {
+                                         int cell_width, int cell_height, bool may_defer) {
 	bssh_graphics_result_t result;
 
 	/* Payload is "G<controls>;<base64 data>", the leading G already known. */
@@ -252,7 +252,7 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	if (action == QStringLiteral("q")) {
 		result.action = bssh_graphics_result_t::ACKNOWLEDGE;
 		result.id = controls.value(QStringLiteral("i")).toInt();
-		if (decode_kitty_image(data, controls).isNull())
+		if (bssh_decode_kitty_image(data, controls).isNull())
 			result.error = QByteArrayLiteral("EINVAL:could not load that image");
 		return result;
 	}
@@ -322,10 +322,38 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	}
 
 	const bool had_data = !transmission.data.isEmpty();
-	const QImage image = had_data ? decode_kitty_image(transmission.data, controls) : QImage();
+
+	/*
+	 * A large one is decoded off the thread that draws (P9 in the
+	 * emulator): base64, zlib and PNG for a screen's worth of picture
+	 * cost 70 to 100 ms here, measured at 1920x1080, which is that long
+	 * without a keystroke or a repaint. The emulator holds the input
+	 * after it, in order, until the decode is back.
+	 */
+	if (may_defer && had_data && transmission.data.size() > BSSH_KITTY_DEFER_BYTES) {
+		result.action = bssh_graphics_result_t::DECODE;
+		result.data = transmission.data;
+		result.controls = controls;
+		result.id = controls.value(QStringLiteral("i")).toInt();
+		transmission.data.clear();
+		transmission.controls.clear();
+		return result;
+	}
+
+	const QImage image = had_data ? bssh_decode_kitty_image(transmission.data, controls) : QImage();
 	transmission.data.clear();
 	transmission.controls.clear();
+	return bssh_kitty_decoded(image, had_data, controls, cell_width, cell_height);
+}
 
+bssh_graphics_result_t bssh_kitty_decoded(const QImage &image, bool had_data,
+                                          const QMap<QString, QString> &controls,
+                                          int cell_width, int cell_height) {
+	bssh_graphics_result_t result;
+	const QString action = controls.value(QStringLiteral("a"), QStringLiteral("t"));
+	result.controls = controls;
+	result.quiet = controls.value(QStringLiteral("q")).toInt();
+	result.move_cursor = controls.value(QStringLiteral("C")) != QStringLiteral("1");
 	result.id = controls.value(QStringLiteral("i")).toInt();
 
 	/*

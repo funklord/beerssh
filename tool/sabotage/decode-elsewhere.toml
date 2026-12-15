@@ -1,0 +1,37 @@
+# P9: a large kitty picture decoded off the drawing thread, the input
+# after it held and fed in order.
+
+[[sabotage]]
+name = "decoded on the drawing thread"
+file = "src/term/graphics.cpp"
+find = "\tif (may_defer && had_data && transmission.data.size() > BSSH_KITTY_DEFER_BYTES) {\n"
+replace = "\tif (false) {\n"
+expect = "a_large_picture_is_decoded_elsewhere_and_lands_in_order"
+
+[[sabotage]]
+name = "later input jumps the picture"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (m_private->holding || m_private->decoding) {\n\t\tm_private->held_input.append(bytes);\n"
+replace = "\tif (m_private->holding) {\n\t\tm_private->held_input.append(bytes);\n"
+expect = "a_large_picture_is_decoded_elsewhere_and_lands_in_order"
+
+[[sabotage]]
+name = "the rest of the read jumps the picture"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (m_private->holding || m_private->decoding) {\n\t\t\tm_private->held_input = buffer.mid(at) + m_private->pending_input;\n"
+replace = "\t\tif (m_private->holding) {\n\t\t\tm_private->held_input = buffer.mid(at) + m_private->pending_input;\n"
+expect = "a_large_picture_is_decoded_elsewhere_and_lands_in_order"
+
+[[sabotage]]
+name = "a reset keeps the decode"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\t * result finds decoding off, or a newer generation, and goes. */\n\t\tm_private->decoding = false;\n"
+replace = "\t\t * result finds decoding off, or a newer generation, and goes. */\n"
+expect = "a_large_picture_is_decoded_elsewhere_and_lands_in_order"
+
+[[sabotage]]
+name = "what waited is never fed"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (owed && !sync_output) emit_damage();\n\tfeed_held();\n"
+replace = "\tif (owed && !sync_output) emit_damage();\n"
+expect = "a_large_picture_is_decoded_elsewhere_and_lands_in_order"

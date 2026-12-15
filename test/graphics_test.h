@@ -72,6 +72,7 @@ private slots:
 	void the_mixer_plays_counts_and_bounds_a_stream();
 	void the_media_socket_takes_nothing_before_its_token();
 	void a_virtual_placement_is_kept_not_shown();
+	void a_large_picture_is_decoded_elsewhere_and_lands_in_order();
 };
 
 #endif /* BSSH_GRAPHICS_TEST_H */

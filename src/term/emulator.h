@@ -482,6 +482,9 @@ public:
 	/* Whether input is held for an a=at frame now. */
 	bool holding_for_media() const;
 
+	/* Whether a large picture is being decoded elsewhere, input waiting behind it. */
+	bool decoding_picture() const;
+
 	/*
 	 * The colours this terminal is actually painted in, so it can answer
 	 * OSC 10 and OSC 11 truthfully (sec 7.1).

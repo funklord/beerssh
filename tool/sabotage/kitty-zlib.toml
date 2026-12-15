@@ -12,7 +12,7 @@ expect = "a_compressed_picture_is_drawn_and_said_so"
 [[sabotage]]
 name = "a query says OK to anything"
 file = "src/term/graphics.cpp"
-find = "\t\tif (decode_kitty_image(data, controls).isNull())\n"
+find = "\t\tif (bssh_decode_kitty_image(data, controls).isNull())\n"
 replace = "\t\tif (false)\n"
 expect = "a_compressed_picture_is_drawn_and_said_so"
 

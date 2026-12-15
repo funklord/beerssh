@@ -41,8 +41,8 @@ expect = "a_timed_frame_waits_for_its_sound_and_what_follows_waits_too"
 [[sabotage]]
 name = "later input jumps the queue"
 file = "src/term/emulator_vterm.cpp"
-find = "\tif (m_private->holding) {\n\t\tm_private->held_input.append(bytes);\n"
-replace = "\tif (false) {\n\t\tm_private->held_input.append(bytes);\n"
+find = "\tif (m_private->holding || m_private->decoding) {\n\t\tm_private->held_input.append(bytes);\n"
+replace = "\tif (m_private->decoding) {\n\t\tm_private->held_input.append(bytes);\n"
 expect = "a_timed_frame_waits_for_its_sound_and_what_follows_waits_too"
 
 [[sabotage]]
