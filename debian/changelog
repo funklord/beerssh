@@ -1,3 +1,13 @@
+beerssh (1.02-014) unstable; urgency=medium
+
+  * Restart into a new version keeps every session even where the old
+    version's screen cannot be read: the connection moves on a fresh
+    screen. A window of 1.02-008 could not restart into 1.02-013.
+  * beersshd: an install is answered with its own result only, and
+    always within ten minutes; each step is in logcat.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Tue, 15 Dec 2026 13:48:19 +0100
+
 beerssh (1.02-013) unstable; urgency=medium
 
   * kitty's answers to frame edits name the frame, as kitty does, so qtty
