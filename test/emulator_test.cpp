@@ -4608,3 +4608,21 @@ void emulator_test::a_kitty_notification_is_shown_when_it_is_whole() {
 	QCOMPARE(spy.count(), 2);
 	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t(' '));
 }
+
+/*
+ * Widths from Unicode 15.1 (vterm-patch/0032): a mark newer than the old
+ * table joins its base instead of taking a cell, and a newer wide emoji
+ * takes the two cells glibc counts for it.
+ */
+void emulator_test::newer_marks_combine_and_newer_emoji_are_wide() {
+	bssh_emulator emulator(20, 3);
+	/* a + U+0816 (Samaritan, Unicode 5.2), then b. */
+	emulator.feed(QByteArray("a\xe0\xa0\x96" "b"));
+	QCOMPARE(emulator.screen().cell(0, 1).ch, char32_t('b'));
+	QVERIFY(bssh_grapheme_has_mark(emulator.screen().cell(0, 0).ch, 0x0816));
+
+	/* U+1FAE0, melting face (Unicode 14), then c. */
+	emulator.feed(QByteArray("\r\n\xf0\x9f\xab\xa0" "c"));
+	QCOMPARE(emulator.screen().cell(1, 0).width, quint8(2));
+	QCOMPARE(emulator.screen().cell(1, 2).ch, char32_t('c'));
+}

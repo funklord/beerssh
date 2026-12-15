@@ -1,0 +1,16 @@
+# Character widths from Unicode 15.1 (vterm-patch/0032,
+# doc/terminal-standards.md).
+
+[[sabotage]]
+name = "a newer mark takes a cell"
+file = "vterm/src/unicode.c"
+find = "{ 0x0816, 0x0819 }, "
+replace = ""
+expect = "newer_marks_combine_and_newer_emoji_are_wide"
+
+[[sabotage]]
+name = "a newer emoji takes one cell"
+file = "vterm/src/fullwidth.inc"
+find = "  { 0x1fae0, 0x1fae8 },"
+replace = ""
+expect = "newer_marks_combine_and_newer_emoji_are_wide"
