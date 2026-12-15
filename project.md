@@ -1939,6 +1939,16 @@ still running. The on-connect command runs once, on the first attach. A session
 kept this way is not handed to another process, because nothing carries its place
 in the stream yet.
 
+**A kept shell outlives the last logout too.** Its socket is in
+`$XDG_RUNTIME_DIR`, which pam_systemd says goes when the user's last session
+ends -- but a login whose processes outlive it stays *closing*, and with it the
+user and the directory. Seen on the ml350 (Devuan, elogind), 2026-12-15: root's
+sshd sessions left closing since 12-10, root's state closing, `/run/user/0` still
+there. Not tried on systemd's logind; `KillUserProcesses=yes` would end the
+shells there, as it ends tmux's. A run of `make check-ssh` left its kept shells
+running for days, which is that design working: the script now ends what it
+started.
+
 **A kept shell outlives the app as well.** Android ends an app without asking, and
 a name held only in memory leaves a shell on the server that nothing can reach. So
 the name is saved with the layout (`kept=` in `layout.ini`) from the moment the
