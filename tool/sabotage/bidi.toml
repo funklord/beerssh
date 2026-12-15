@@ -11,23 +11,23 @@ expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
 [[sabotage]]
 name = "numbers in right-to-left text are reversed"
 file = "src/term/bidi.cpp"
-find = '''		else if (unit.kind == NUMBER) unit.level = last_strong == RIGHT ? 2 : 0;'''
-replace = '''		else if (unit.kind == NUMBER) unit.level = last_strong == RIGHT ? 1 : 0;'''
+find = '''			unit.level = last_strong == RIGHT || base == 1 ? 2 : 0;'''
+replace = '''			unit.level = last_strong == RIGHT || base == 1 ? 1 : 0;'''
 expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
 
 [[sabotage]]
 name = "brackets are not paired"
 file = "src/term/bidi.cpp"
-find = '''		if (before != RIGHT) continue;'''
-replace = '''		continue;'''
+find = '''			pair = before != embedding ? before : embedding;'''
+replace = '''			pair = embedding;'''
 expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
 
 [[sabotage]]
 name = "a reset keeps the mode"
 file = "src/term/emulator_vterm.cpp"
 find = '''		self->bidi_implicit = false;
-		self->prompt_clicks = false;'''
-replace = '''		self->prompt_clicks = false;'''
+		self->paragraph_rtl = false;'''
+replace = '''		self->paragraph_rtl = false;'''
 expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
 
 [[sabotage]]
@@ -43,3 +43,26 @@ file = "src/ui/terminal_view.cpp"
 find = '''		if (!visual.isEmpty()) col = visual.value(col, col);'''
 replace = '''		;'''
 expect = "right_to_left_cells_are_drawn_where_their_order_puts_them"
+
+[[sabotage]]
+name = "SCP is not taken"
+file = "src/term/emulator_vterm.cpp"
+find = '''			self->paragraph_rtl = path == 2;'''
+replace = '''			;'''
+expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
+
+[[sabotage]]
+name = "the first strong letter is not asked"
+file = "src/term/bidi.cpp"
+find = '''		base = first_strong == RIGHT ? 1 : 0;'''
+replace = '''		;'''
+expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
+
+[[sabotage]]
+name = "left-to-right text in a right-to-left paragraph is reversed"
+file = "src/term/bidi.cpp"
+find = '''	return base == 0 ? 0 : 2;
+}'''
+replace = '''	return base == 0 ? 0 : 1;
+}'''
+expect = "right_to_left_text_is_drawn_in_its_order_when_asked"

@@ -7329,8 +7329,17 @@ wrote it, and only what is drawn is reordered.**
   reordered row names the cell drawn under it, so a selection holds grid
   cells and copies in the program's order, and its highlight is painted
   where those cells are drawn.
-- **Not yet, the next steps**: paragraph direction (SCP, kitty's `?2501`
-  automatic one); explicit embeddings and isolates.
+- **A paragraph's direction**, the same day: SCP (`CSI 2 SP k` right to
+  left, `0` or `1` left to right, as kitty reads it) and DEC 2501 (from the
+  line's first strong letter, SCP's where it has none), each answered by
+  DECRQM where it has one and ended by a reset. A right-to-left line is
+  drawn from the right edge, its Latin words in their own order.
+  **Simpler than kitty's**, which keeps the settings in force when a line
+  was written with the line: here the ones in force are applied when it
+  is drawn, so changing SCP redraws lines written before. Kept so until a
+  program shows the difference matters.
+- **Not built**: explicit embeddings and isolates (LRE, RLI, ...), and
+  LRM/RLM setting a paragraph's direction.
 `emulator_test::right_to_left_text_is_drawn_in_its_order_when_asked`,
 `terminal_view_test::right_to_left_cells_are_drawn_where_their_order_puts_them`,
 sabotages in `tool/sabotage/bidi.toml`.

@@ -2683,6 +2683,33 @@ void emulator_test::right_to_left_text_is_drawn_in_its_order_when_asked() {
 	QVERIFY(!emulator.bidi_implicit());
 	emulator.feed("\x1b[8h\x1b" "c");
 	QVERIFY(!emulator.bidi_implicit());
+
+	/*
+	 * Step 3, the paragraph's direction. SCP 2: right to left, so a Latin
+	 * word is drawn at the right edge in its own order. DEC 2501: from the
+	 * first strong letter, SCP's where there is none; both answered and
+	 * both ended by a reset.
+	 */
+	const auto order = [&emulator](int row) {
+		QList<bssh_cell_t> line;
+		for (int col = 0; col < 20; ++col) line.append(emulator.screen().cell(row, col));
+		return bssh_bidi_visual_order(line, nullptr, emulator.bidi_paragraph());
+	};
+	emulator.feed("abc\x1b[2 k");
+	QCOMPARE(emulator.bidi_paragraph(), BSSH_BIDI_RTL);
+	QList<int> visual = order(0);
+	QCOMPARE(visual.size(), 20);
+	QCOMPARE(visual.mid(17), QList<int>({ 0, 1, 2 }));
+	emulator.feed("\x1b[?2501h");
+	QCOMPARE(emulator.bidi_paragraph(), BSSH_BIDI_AUTO_RTL);
+	QVERIFY2(order(0).isEmpty(), "a Latin first letter makes it left to right");
+	emulator.feed("\r\n\xd7\x90 x");
+	QCOMPARE(order(1).mid(17), QList<int>({ 2, 1, 0 }));
+	emulator.take_output();
+	emulator.feed("\x1b[?2501$p");
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?2501;1$y"));
+	emulator.feed("\x1b" "c");
+	QCOMPARE(emulator.bidi_paragraph(), BSSH_BIDI_LTR);
 }
 
 void emulator_test::sized_text_takes_the_cells_it_says() {

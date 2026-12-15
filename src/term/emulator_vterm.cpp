@@ -160,6 +160,9 @@ struct bssh_emulator_private {
 
 	/* BDSM (CSI 8 h): right-to-left text reordered where it is drawn. */
 	bool bidi_implicit = false;
+	/* SCP (CSI 2 SP k): paragraphs right to left; DEC 2501: from their first strong letter. */
+	bool paragraph_rtl = false;
+	bool paragraph_auto = false;
 	void shell_mark(const QByteArray &text);
 	qint64 cursor_line() const;
 
@@ -728,6 +731,8 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		self->alternate_scroll = true;
 		self->pointer_stack.clear();
 		self->bidi_implicit = false;
+		self->paragraph_rtl = false;
+		self->paragraph_auto = false;
 		self->prompt_clicks = false;
 		self->pending_notifications.clear();
 		for (auto &texts : self->pending_notification_text) texts.clear();
@@ -853,6 +858,8 @@ int decrqm_state(const bssh_emulator_private *self, int mode) {
 	switch (mode) {
 	case 1007:
 		return self->alternate_scroll ? 1 : 2;
+	case 2501:
+		return self->paragraph_auto ? 1 : 2;
 	case 2048:
 		/* In-band resize, ours as 2026 is, and part of the window-size
 		 * reports: off, it is not recognised. */
@@ -933,6 +940,15 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 		if (implicit != self->bidi_implicit) {
 			self->bidi_implicit = implicit;
 			qCDebug(bssh_term_log, "BDSM: right-to-left text %s", implicit ? "reordered for display" : "left as written");
+			self->notify_damaged();
+		}
+		return 1;
+	}
+	/* SCP, ECMA-48's select character path, as kitty reads it: 2 right to left, 0 or 1 left to right. */
+	if (lead.isEmpty() && inter == " " && command == 'k') {
+		const long path = argcount > 0 && args[0] >= 0 ? args[0] : 0;
+		if (path <= 2) {
+			self->paragraph_rtl = path == 2;
 			self->notify_damaged();
 		}
 		return 1;
@@ -1182,6 +1198,13 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 		 * decrqm_state, which answers 0 for the same modes.
 		 */
 		if (argcount > 0 && lead == "?" && dec_mode_is_off(self, int(args[0]))) {
+			return 1;
+		}
+
+		/* DEC 2501: a paragraph's direction from its first strong letter (bidi, step 3). */
+		if (lead == "?" && argcount > 0 && args[0] == 2501) {
+			self->paragraph_auto = command == 'h';
+			self->notify_damaged();
 			return 1;
 		}
 
@@ -4825,6 +4848,8 @@ QByteArray bssh_emulator::export_rendering() {
 	       + QByteArray::number(p->screen.cursor_col() + 1) + 'H';
 
 	if (p->bidi_implicit) out += "\x1b[8h";
+	if (p->paragraph_rtl) out += "\x1b[2 k";
+	if (p->paragraph_auto) out += "\x1b[?2501h";
 	if (p->modify_other_keys > 0) out += "\x1b[>4;" + QByteArray::number(p->modify_other_keys) + 'm';
 	if (p->kitty_flags() != 0) out += "\x1b[>" + QByteArray::number(p->kitty_flags()) + 'u';
 	if (!p->title.isEmpty()) out += "\x1b]2;" + p->title.toUtf8() + "\x1b\\";
@@ -4900,6 +4925,11 @@ void bssh_emulator::set_kitty_notification_support(const QByteArray &keys) {
 
 bool bssh_emulator::bidi_implicit() const {
 	return m_private->bidi_implicit;
+}
+
+bssh_bidi_paragraph_t bssh_emulator::bidi_paragraph() const {
+	if (m_private->paragraph_auto) return m_private->paragraph_rtl ? BSSH_BIDI_AUTO_RTL : BSSH_BIDI_AUTO_LTR;
+	return m_private->paragraph_rtl ? BSSH_BIDI_RTL : BSSH_BIDI_LTR;
 }
 
 bool bssh_emulator::clicks_move_cursor() const {

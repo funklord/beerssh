@@ -13,6 +13,7 @@
 
 #include "term/image_store.h"
 #include "term/screen.h"
+#include "term/bidi.h"
 #include "term/scrollback.h"
 
 /*
@@ -403,6 +404,8 @@ public:
 
 	/* BDSM set (CSI 8 h): right-to-left text is reordered where it is drawn. */
 	bool bidi_implicit() const;
+	/* The direction of a paragraph as SCP and DEC 2501 set it. */
+	bssh_bidi_paragraph_t bidi_paragraph() const;
 
 	/* OSC 9;4's state and percent, as progress_changed() last said. */
 	int progress_state() const;

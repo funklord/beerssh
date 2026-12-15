@@ -23,6 +23,15 @@
  * mirrored says, per visual column, whether the glyph is to be drawn
  * mirrored (a bracket in right-to-left text).
  */
-QList<int> bssh_bidi_visual_order(const QList<bssh_cell_t> &line, QList<bool> *mirrored = nullptr);
+/*
+ * The paragraph's direction (step 3): left to right or right to left as
+ * SCP set it, or from the line's first strong letter (DEC 2501, the
+ * recommendation's auto mode), falling back to SCP's where it has none.
+ * A right-to-left paragraph is drawn from the right edge.
+ */
+enum bssh_bidi_paragraph_t { BSSH_BIDI_LTR, BSSH_BIDI_RTL, BSSH_BIDI_AUTO_LTR, BSSH_BIDI_AUTO_RTL };
+
+QList<int> bssh_bidi_visual_order(const QList<bssh_cell_t> &line, QList<bool> *mirrored = nullptr,
+                                  bssh_bidi_paragraph_t paragraph = BSSH_BIDI_LTR);
 
 #endif /* BSSH_BIDI_H */

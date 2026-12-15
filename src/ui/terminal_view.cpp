@@ -2637,7 +2637,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			logical.reserve(cols);
 			for (int col = 0; col < cols; ++col) logical.append(logical_cell(col));
 			QList<bool> mirrored;
-			visual = bssh_bidi_visual_order(logical, &mirrored);
+			visual = bssh_bidi_visual_order(logical, &mirrored, m_emulator->bidi_paragraph());
 			for (int at = 0; at < visual.size(); ++at) {
 				bssh_cell_t cell = logical.at(visual.at(at));
 				if (mirrored.at(at)) cell.ch = QChar::mirroredChar(cell.ch);
@@ -3250,7 +3250,7 @@ bool bssh_terminal_view::cell_at(const QPoint &point, qint64 &line, int &col) co
 	if (m_emulator && m_emulator->bidi_implicit()) {
 		QList<bssh_cell_t> cells;
 		for (int at = 0; at < m_cols; ++at) cells.append(cell_for_line(line, at));
-		const QList<int> visual = bssh_bidi_visual_order(cells);
+		const QList<int> visual = bssh_bidi_visual_order(cells, nullptr, m_emulator->bidi_paragraph());
 		if (!visual.isEmpty()) col = visual.value(col, col);
 	}
 	return true;
@@ -4411,7 +4411,7 @@ int bssh_terminal_view::visual_column(int row, int col) const {
 	if (!m_emulator || !m_screen || !m_emulator->bidi_implicit()) return col;
 	QList<bssh_cell_t> line;
 	for (int at = 0; at < m_screen->cols(); ++at) line.append(m_screen->cell(row, at));
-	const QList<int> visual = bssh_bidi_visual_order(line);
+	const QList<int> visual = bssh_bidi_visual_order(line, nullptr, m_emulator->bidi_paragraph());
 	const int found = visual.indexOf(col);
 	return found < 0 ? col : found;
 }
