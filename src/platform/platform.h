@@ -325,7 +325,8 @@ public:
 	using rich_notification_t = bssh_rich_notification_t;
 	quint32 notify_rich(const rich_notification_t &notification);
 	void close_notification(quint32 handle);
-	virtual QByteArray notification_support() const { return "p=title,body,?:o=always,unfocused,invisible"; }
+	static QByteArray plain_notification_support() { return "p=title,body,?:o=always,unfocused,invisible"; }
+	virtual QByteArray notification_support() const { return plain_notification_support(); }
 
 	/*
 	 * Asks for attention to `window` the way the desktop does it: the

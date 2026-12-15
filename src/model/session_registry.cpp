@@ -1,4 +1,5 @@
 #include "model/session_registry.h"
+#include "model/app_settings.h"
 
 #include <QGuiApplication>
 #include <QMetaType>
@@ -246,7 +247,17 @@ void bssh_session_registry::attach(bssh_session *session) {
 	connect(session, &bssh_session::notification_requested, this,
 	        [session](const QString &title, const QString &body) {
 		if (!shows_notification(session->is_on_screen(), QGuiApplication::applicationState())) return;
+		const bssh_app_settings::program_notifications_t how = bssh_app_settings().program_notifications();
+		if (how == bssh_app_settings::PROGRAM_NOTIFICATIONS_OFF) return;
 		const QString shown = title.isEmpty() ? session->title() : session->title() + QStringLiteral(" -- ") + title;
+		/* Its own notification where the setting says, plain otherwise (the holder, 2026-12-15). */
+		if (how == bssh_app_settings::PROGRAM_NOTIFICATIONS_OWN) {
+			bssh_rich_notification_t own;
+			own.title = shown;
+			own.body = body;
+			bssh_platform::instance()->notify_rich(own);
+			return;
+		}
 		bssh_platform::instance()->notify(shown, body);
 	});
 

@@ -785,6 +785,33 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	if (on_this_page(SECTION_TERMINAL, close_note)) form->addRow(close_note);
 
 	/*
+	 * Notifications a program asks for (OSC 9, 777, kitty's 99): the
+	 * holder, 2026-12-15, "post notifications but add options to
+	 * deactivate". Default stores nothing and follows the build; the
+	 * plain form is the one there was, folded into the status line on a
+	 * phone; off shows none. A host's own switch is its terminal feature.
+	 */
+	m_program_notifications = new QComboBox(this);
+	m_program_notifications->setObjectName(QStringLiteral("program_notifications"));
+	m_program_notifications->addItem(tr("Default (their own)"), -1);
+	m_program_notifications->addItem(tr("Their own notifications"), int(bssh_app_settings::PROGRAM_NOTIFICATIONS_OWN));
+	{
+		const bssh_platform *platform = bssh_platform::instance();
+		const bool touch = platform && platform->is_touch_primary();
+		m_program_notifications->addItem(touch ? tr("In the status line") : tr("Plain messages"),
+		                                 int(bssh_app_settings::PROGRAM_NOTIFICATIONS_PLAIN));
+	}
+	m_program_notifications->addItem(tr("Off"), int(bssh_app_settings::PROGRAM_NOTIFICATIONS_OFF));
+	bssh_fit_items(m_program_notifications);
+	if (on_this_page(SECTION_TERMINAL, m_program_notifications))
+		form->addRow(tr("Notifications from programs"), m_program_notifications);
+	QLabel *program_note = bssh_wrapped_note(
+	        tr("A program can say that a job is done, or ask a question with buttons. Their own "
+	           "notifications can answer it; plain ones only show the words."),
+	        this);
+	if (on_this_page(SECTION_TERMINAL, program_note)) form->addRow(program_note);
+
+	/*
 	 * The media player Play hands a file to (sec 6.4) -- the holder,
 	 * 2026-11-13, "a complete configuration of media player to use and
 	 * possibly custom command, sync this with hydra". hydra's choices,
@@ -1309,6 +1336,12 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	        !settings.keep_sessions_on_close_chosen() ? 0
 	                : m_keep_sessions_on_close->findData(settings.keep_sessions_on_close() ? 1 : 0));
 	{
+		const QSignalBlocker quiet(m_program_notifications);
+		m_program_notifications->setCurrentIndex(
+		        !settings.program_notifications_chosen()
+		                ? 0 : m_program_notifications->findData(int(settings.program_notifications())));
+	}
+	{
 		const QSignalBlocker quiet(m_player);
 		const int at = m_player->findData(settings.player());
 		m_player->setCurrentIndex(settings.player().isEmpty() || at < 0 ? 0 : at);
@@ -1548,6 +1581,13 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 		commit([chosen](bssh_app_settings &s) {
 			if (chosen < 0) s.forget_keep_sessions_on_close();
 			else s.set_keep_sessions_on_close(chosen == 1);
+		});
+	});
+	connect(m_program_notifications, &QComboBox::currentIndexChanged, this, [this] {
+		const int chosen = m_program_notifications->currentData().toInt();
+		commit([chosen](bssh_app_settings &s) {
+			if (chosen < 0) s.forget_program_notifications();
+			else s.set_program_notifications(bssh_app_settings::program_notifications_t(chosen));
 		});
 	});
 	connect(m_player, &QComboBox::currentIndexChanged, this, [this] {

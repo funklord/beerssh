@@ -772,6 +772,28 @@ void bssh_app_settings::set_keep_sessions_on_close(bool keep) {
 	store(QStringLiteral("window/keep_sessions_on_close"), keep);
 }
 
+static const char *const BSSH_PROGRAM_NOTIFICATION_KEYS[] = { "own", "plain", "off" };
+
+bssh_app_settings::program_notifications_t bssh_app_settings::program_notifications() const {
+	const QString text = value(QStringLiteral("terminal/program_notifications"), QString()).toString();
+	for (int i = 0; i < 3; ++i)
+		if (text == QLatin1String(BSSH_PROGRAM_NOTIFICATION_KEYS[i])) return program_notifications_t(i);
+	return default_program_notifications();
+}
+
+bool bssh_app_settings::program_notifications_chosen() const {
+	return contains(QStringLiteral("terminal/program_notifications"));
+}
+
+void bssh_app_settings::set_program_notifications(program_notifications_t how) {
+	store(QStringLiteral("terminal/program_notifications"), QLatin1String(BSSH_PROGRAM_NOTIFICATION_KEYS[int(how)]));
+}
+
+void bssh_app_settings::forget_program_notifications() {
+	QSettings file(m_path, QSettings::IniFormat);
+	file.remove(QStringLiteral("terminal/program_notifications"));
+}
+
 bool bssh_app_settings::offer_multiplexer_sessions() const {
 	return value(QStringLiteral("terminal/offer_multiplexer_sessions"), true).toBool();
 }

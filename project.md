@@ -7238,6 +7238,20 @@ remote's title if it gave one.
   `session_registry_test::a_kitty_notification_answers_its_program`
   (the platform forced with `force_rich_notifications`, so no desktop is
   asked), sabotages in `tool/sabotage/kitty-notify.toml`.
+- **On Android too, and a setting, 2026-12-15** (the holder: "yes post
+  notifications but add options to deactivate"). A program's notification
+  -- OSC 99's, 9's and 777's -- is posted on its own channel
+  (*Notifications from programs*, an urgent one for `u=2`), no longer
+  folded into the sessions' status line: buttons as actions, an expiry,
+  a dismissal and a button told back by broadcast, a tap by
+  `BsshNotifyActivity`, which reports it, brings BeerSSH forward and
+  finishes -- from Android 12 a notification's broadcast may not open an
+  activity. **Settings, Terminal, Notifications from programs**:
+  Default (their own), their own, plain (folded into the status line on a
+  phone, the tray's balloon on a desktop, nothing coming back, and `p=?`
+  saying title and body only), or off; stored only when chosen. A host's
+  own switch stays its `notifications` terminal feature.
+  `session_registry_test::program_notifications_follow_the_setting`.
 
 ### 7.0e Back to the last prompt: OSC 133 -- **[BUILT 2026-12-14]**
 

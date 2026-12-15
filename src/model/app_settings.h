@@ -525,6 +525,25 @@ public:
 	 * (sec 10.2a). ON by default: nothing is shown where there are none,
 	 * so it costs nobody who does not use them anything but a listing.
 	 */
+	/*
+	 * Notifications a program in a terminal asks for (OSC 9, 777 and
+	 * kitty's 99): their own, with buttons and answers back where the
+	 * platform has them -- the default, the holder's answer of 2026-12-15
+	 * -- a plain message (folded into the sessions' status line on
+	 * Android, the tray's balloon on a desktop), or none. A choice, stored
+	 * only when made: forgotten, it follows the default as that moves.
+	 */
+	enum program_notifications_t {
+		PROGRAM_NOTIFICATIONS_OWN,
+		PROGRAM_NOTIFICATIONS_PLAIN,
+		PROGRAM_NOTIFICATIONS_OFF
+	};
+	static program_notifications_t default_program_notifications() { return PROGRAM_NOTIFICATIONS_OWN; }
+	program_notifications_t program_notifications() const;
+	bool program_notifications_chosen() const;
+	void set_program_notifications(program_notifications_t how);
+	void forget_program_notifications();
+
 	bool offer_multiplexer_sessions() const;
 	void set_offer_multiplexer_sessions(bool offer);
 

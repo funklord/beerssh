@@ -222,6 +222,35 @@ void gone(JNIEnv *, jclass) {
 	}, Qt::QueuedConnection);
 }
 
+/*
+ * A program's notification clicked, a button pressed or it dismissed
+ * (BsshNotify), from Android's main thread: queued to Qt's, where the
+ * sessions that showed them are.
+ */
+void notification_event(JNIEnv *, jclass, jint handle, jint button, jboolean closed) {
+	if (!qApp) return;
+	const quint32 which = quint32(handle);
+	const int pressed = int(button);
+	const bool gone_now = closed == JNI_TRUE;
+	QMetaObject::invokeMethod(qApp, [which, pressed, gone_now] {
+		bssh_platform *platform = bssh_platform::instance();
+		if (!platform) return;
+		if (gone_now) emit platform->notification_closed(which);
+		else emit platform->notification_activated(which, pressed);
+	}, Qt::QueuedConnection);
+}
+
+bool notify_bridge_ready() {
+	static const bool ready = [] {
+		const JNINativeMethod method = {
+			"nativeEvent", "(IIZ)V", reinterpret_cast<void *>(notification_event)
+		};
+		QJniEnvironment env;
+		return env.registerNativeMethods("se/vibes/beerssh/BsshNotify", &method, 1);
+	}();
+	return ready;
+}
+
 void foreground_changed(JNIEnv *, jclass, jboolean foreground) {
 	if (g_foreground_changed) g_foreground_changed(foreground == JNI_TRUE);
 }
@@ -558,6 +587,49 @@ public:
 		        BSSH_SERVICE_CLASS, "updateStatus",
 		        "(Landroid/content/Context;Ljava/lang/String;)V",
 		        context.object(), status.object<jstring>());
+	}
+
+	/*
+	 * A program's own notification (OSC 99, 9, 777), posted apart from the
+	 * sessions' status line where the holder's setting says so (the
+	 * holder, 2026-12-15): buttons, an urgency, an expiry, and a tap,
+	 * a button or a dismissal told back.
+	 */
+	QByteArray notification_support() const override {
+		return "a=focus,report:c=1:o=always,unfocused,invisible:p=title,body,?,close,alive,buttons:u=0,1,2:w=1";
+	}
+
+	quint32 platform_notify_rich(const bssh_rich_notification_t &notification) override {
+		const QJniObject context = android_context();
+		if (!context.isValid() || !notify_bridge_ready()) {
+			platform_notify(notification.title, notification.body);
+			return 0;
+		}
+		const quint32 handle = ++m_notification_handle;
+		QJniEnvironment env;
+		jobjectArray buttons = env->NewObjectArray(jsize(notification.buttons.size()),
+		                                            env->FindClass("java/lang/String"), nullptr);
+		for (int i = 0; i < notification.buttons.size(); ++i)
+			env->SetObjectArrayElement(buttons, i, QJniObject::fromString(notification.buttons.at(i)).object<jstring>());
+		QJniObject::callStaticMethod<void>(
+		        "se/vibes/beerssh/BsshNotify", "post",
+		        "(Landroid/content/Context;ILjava/lang/String;Ljava/lang/String;[Ljava/lang/String;IJ)V",
+		        context.object(), jint(handle), QJniObject::fromString(notification.title).object<jstring>(),
+		        QJniObject::fromString(notification.body).object<jstring>(), buttons, jint(notification.urgency),
+		        jlong(notification.expire_ms));
+		env->DeleteLocalRef(buttons);
+		if (env.checkAndClearExceptions()) {
+			platform_notify(notification.title, notification.body);
+			return 0;
+		}
+		return handle;
+	}
+
+	void platform_close_notification(quint32 handle) override {
+		const QJniObject context = android_context();
+		if (!context.isValid()) return;
+		QJniObject::callStaticMethod<void>("se/vibes/beerssh/BsshNotify", "cancel",
+		                                   "(Landroid/content/Context;I)V", context.object(), jint(handle));
 	}
 
 	void platform_notify(const QString &title, const QString &body) override {
@@ -959,6 +1031,7 @@ private:
 	mutable bssh_appearance_t m_last_scheme = BSSH_APPEARANCE_UNKNOWN;
 	bool m_keep_alive;
 	QString m_status;
+	quint32 m_notification_handle = 0;
 };
 
 bssh_platform *bssh_platform::instance() {

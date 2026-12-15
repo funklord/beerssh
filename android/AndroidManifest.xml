@@ -228,6 +228,14 @@
 			starting it, and an exported service is a component any other
 			app can poke.
 		-->
+		<!-- A tap on a program's notification (BsshNotify): reported, then BeerSSH in front. -->
+		<activity android:name="se.vibes.beerssh.BsshNotifyActivity"
+		          android:exported="false"
+		          android:excludeFromRecents="true"
+		          android:noHistory="true"
+		          android:taskAffinity=""
+		          android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density|touchscreen|colorMode|grammaticalGender|fontWeightAdjustment|assetsPaths|resourcesUnused"
+		          android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
 		<service android:name="se.vibes.beerssh.BsshService"
 		         android:exported="false"
 		         android:foregroundServiceType="connectedDevice"/>

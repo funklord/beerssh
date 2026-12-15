@@ -140,7 +140,11 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	 * ones nothing comes back, and p=? says so.
 	 */
 	if (bssh_platform *platform = bssh_platform::instance()) {
-		m_emulator->set_kitty_notification_support(platform->notification_support());
+		/* What p=? says: the platform's where they are its own, title and body otherwise. */
+		m_emulator->set_kitty_notification_support(
+		        bssh_app_settings().program_notifications() == bssh_app_settings::PROGRAM_NOTIFICATIONS_OWN
+		                ? platform->notification_support()
+		                : bssh_platform::plain_notification_support());
 		connect(platform, &bssh_platform::notification_activated, this, [this](quint32 handle, int button) {
 			const auto found = m_shown_notifications.constFind(handle);
 			if (found == m_shown_notifications.constEnd()) return;
@@ -945,6 +949,8 @@ void bssh_session::open_remote_shell() {
 void bssh_session::show_kitty_notification(const bssh_kitty_notification_t &notification) {
 	bssh_platform *platform = bssh_platform::instance();
 	if (!platform) return;
+	const bssh_app_settings::program_notifications_t how = bssh_app_settings().program_notifications();
+	if (how == bssh_app_settings::PROGRAM_NOTIFICATIONS_OFF) return;
 	const bool app_active = QGuiApplication::applicationState() == Qt::ApplicationActive;
 	const bool wanted = notification.occasion == "always"
 	                    || (notification.occasion == "unfocused" && !app_active)
@@ -968,6 +974,11 @@ void bssh_session::show_kitty_notification(const bssh_kitty_notification_t &noti
 		} else {
 			++it;
 		}
+	}
+	/* Plain where the setting says: the words, and nothing comes back. */
+	if (how == bssh_app_settings::PROGRAM_NOTIFICATIONS_PLAIN) {
+		platform->notify(shown.title, shown.body);
+		return;
 	}
 	const quint32 handle = platform->notify_rich(shown);
 	if (handle == 0) return;

@@ -1947,3 +1947,55 @@ void session_registry_test::a_kitty_notification_answers_its_program() {
 	emit bssh_platform::instance()->notification_activated(8, 0);
 	QCOMPARE(fake->written(), QByteArray());
 }
+
+/*
+ * Notifications from programs, as the setting says (the holder,
+ * 2026-12-15, "post notifications but add options to deactivate"): their
+ * own by default, where nothing is stored; plain shows the words and
+ * nothing comes back; off shows none, OSC 99's or OSC 9's.
+ */
+void session_registry_test::program_notifications_follow_the_setting() {
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	bssh_platform::force_rich_notifications(9);
+	const auto restore = qScopeGuard([] {
+		bssh_platform::force_rich_notifications(0);
+		bssh_ssh_session::set_factory(nullptr);
+		bssh_app_settings().forget_program_notifications();
+	});
+	bssh_app_settings().forget_program_notifications();
+	QVERIFY(!bssh_app_settings().program_notifications_chosen());
+	QCOMPARE(bssh_app_settings().program_notifications(), bssh_app_settings::PROGRAM_NOTIFICATIONS_OWN);
+
+	QSignalSpy notified(bssh_platform::instance(), &bssh_platform::notified);
+	const auto ask = [&fake](const QByteArray &title) {
+		bssh_profile_t profile;
+		profile.host = QStringLiteral("jobs.example.com");
+		auto *session = new bssh_session(profile);
+		session->connect_to_host();
+		fake->simulate_key_auth_success();
+		fake->emit_chunk("\x1b]99;i=t:a=report;" + title + "\x1b\\");
+		return session;
+	};
+
+	QScopedPointer<bssh_session> own(ask("own"));
+	QVERIFY(bssh_platform::last_forced_notification().title.endsWith(QStringLiteral("own")));
+	QCOMPARE(notified.count(), 1);
+
+	bssh_platform::force_rich_notifications(9);
+	bssh_app_settings().set_program_notifications(bssh_app_settings::PROGRAM_NOTIFICATIONS_PLAIN);
+	QScopedPointer<bssh_session> plain(ask("plain"));
+	QCOMPARE(notified.count(), 2);
+	QVERIFY(bssh_platform::last_forced_notification().title.isEmpty());
+	fake->clear_written();
+	fake->emit_chunk("\x1b]99;i=q:p=?;\x1b\\");
+	QVERIFY2(fake->written().contains("p=title,body,?") && !fake->written().contains("buttons"),
+	         fake->written().constData());
+
+	bssh_app_settings().set_program_notifications(bssh_app_settings::PROGRAM_NOTIFICATIONS_OFF);
+	QScopedPointer<bssh_session> off(ask("off"));
+	QCOMPARE(notified.count(), 2);
+}

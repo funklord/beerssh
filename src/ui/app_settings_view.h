@@ -191,6 +191,7 @@ private:
 	QPushButton *m_keyboard_reset;
 	QCheckBox *m_warn_multiline_paste;
 	QComboBox *m_keep_sessions_on_close;
+	QComboBox *m_program_notifications = nullptr;
 	/* The media player (player_choice.h), with Custom's command, its
 	 * terminal, and the terminal a player run in one is started in. */
 	QComboBox *m_player = nullptr;
