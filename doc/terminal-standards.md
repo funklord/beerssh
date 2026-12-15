@@ -192,7 +192,7 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | DECSCA, DECSED, DECSEL selective erase | VT220 | **yes** | **no** -- not emitted |
-| DECFRA DECERA DECCRA DECCARA rectangle edits | VT420 | **no** -- DECFRA/DECERA/DECCRA/DECCARA unhandled | **no** -- not emitted |
+| DECFRA DECERA DECCRA DECCARA rectangle edits | VT420 | **partial** -- DECFRA, DECERA, DECSERA and DECCRA (vterm-patch/0034); not DECCARA or DECRARA | **no** -- not emitted |
 
 ### Text
 

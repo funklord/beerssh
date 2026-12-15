@@ -1,0 +1,29 @@
+# DECFRA, DECERA, DECSERA and DECCRA (vterm-patch/0034).
+
+[[sabotage]]
+name = "DECFRA fills nothing"
+file = "vterm/src/state.c"
+find = "          putglyph(state, chars, 1, (VTermPos){ .row = row, .col = col });"
+replace = "          ;"
+expect = "rectangles_are_filled_erased_and_copied"
+
+[[sabotage]]
+name = "DECCRA copies nothing"
+file = "vterm/src/screen.c"
+find = "  .moverect    = &copyrect,"
+replace = ""
+expect = "rectangles_are_filled_erased_and_copied"
+
+[[sabotage]]
+name = "DECSERA erases protected cells"
+file = "vterm/src/state.c"
+find = "      erase(state, rect, 1);"
+replace = "      erase(state, rect, 0);"
+expect = "rectangles_are_filled_erased_and_copied"
+
+[[sabotage]]
+name = "a control character fills"
+file = "vterm/src/state.c"
+find = "      if(ch < 32 || (ch > 126 && ch < 160) || ch > 255)\n        break;"
+replace = ""
+expect = "rectangles_are_filled_erased_and_copied"

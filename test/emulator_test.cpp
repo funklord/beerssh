@@ -4663,3 +4663,41 @@ void emulator_test::x10_and_pixel_mouse_modes_report_as_asked() {
 	emulator.send_mouse_move(1, 5, 0, QPoint(50, 20));
 	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[<35;6;2M"));
 }
+
+/* DECFRA, DECERA, DECSERA and DECCRA (vterm-patch/0034). */
+void emulator_test::rectangles_are_filled_erased_and_copied() {
+	bssh_emulator emulator(10, 6);
+	const auto text = [&emulator](int row) {
+		QString line;
+		for (int col = 0; col < 10; ++col) {
+			const char32_t ch = emulator.screen().cell(row, col).ch;
+			line += QChar(ch ? char16_t(ch) : u' ');
+		}
+		return line;
+	};
+
+	/* Fill rows 2-3, columns 3-5 with 'x', in red. */
+	emulator.feed(QByteArrayLiteral("\x1b[31m\x1b[120;2;3;3;5$x\x1b[0m"));
+	QCOMPARE(text(1), QStringLiteral("  xxx     "));
+	QCOMPARE(text(2), QStringLiteral("  xxx     "));
+	QCOMPARE(emulator.screen().cell(1, 2).fg.kind, bssh_color_t::INDEXED);
+
+	/* Copy them to row 5, column 9: the third column is off the edge. */
+	emulator.feed(QByteArrayLiteral("\x1b[2;3;3;5;1;5;9;1$v"));
+	QCOMPARE(text(4), QStringLiteral("        xx"));
+	QCOMPARE(text(5), QStringLiteral("        xx"));
+	QCOMPARE(text(1), QStringLiteral("  xxx     "));
+
+	/* Erase the middle column of the first block. */
+	emulator.feed(QByteArrayLiteral("\x1b[2;4;3;4$z"));
+	QCOMPARE(text(1), QStringLiteral("  x x     "));
+
+	/* A protected cell survives DECSERA and not DECERA. */
+	emulator.feed(QByteArrayLiteral("\x1b[1;1H\x1b[1\"qP\x1b[0\"qQ\x1b[1;1;1;2${"));
+	QCOMPARE(text(0).left(2), QStringLiteral("P "));
+
+	/* A control character does not fill; a rectangle inside out does nothing. */
+	emulator.feed(QByteArrayLiteral("\x1b[7;1;1;1;1$x\x1b[5;5;1;1$z"));
+	QCOMPARE(text(0).left(2), QStringLiteral("P "));
+	QCOMPARE(text(4), QStringLiteral("        xx"));
+}

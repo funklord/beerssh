@@ -1,0 +1,156 @@
+Rectangle editing: DECFRA, DECERA, DECSERA and DECCRA
+
+The VT420's rectangular area operations were not parsed, so a program
+using them -- vttest, editors drawing boxes, some dashboards -- left the
+screen as it was.
+
+DECFRA fills a rectangle with a graphic character in the current pen;
+DECERA erases one, DECSERA erases one leaving protected cells; DECCRA
+copies one to another place, through the state's moverect, which the
+screen now gives it: the cells copied, the source left, the destination
+damaged -- not the embedder's moverect, which is told about scrolls. Rectangles are one-based and inclusive, default to
+the page, are relative to the margins under DECOM and are clamped to
+the screen; the page numbers are read and set aside, there being one.
+
+DECCARA and DECRARA, which change attributes in a rectangle, are not
+here: the state has no cells to change them in.
+
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -1210,9 +1210,25 @@
+   return 0;
+ }
+ 
++/* DECCRA's copy (state.c): cells to another place, the source left as it
++ * was, only the destination damaged. Not the embedder's moverect, which
++ * is told about scrolls, and a copy is not one. */
++static int copyrect(VTermRect dest, VTermRect src, void *user)
++{
++  VTermScreen *screen = user;
++
++  if(screen->damage_merge != VTERM_DAMAGE_SCROLL)
++    vterm_screen_flush_damage(screen);
++
++  moverect_internal(dest, src, screen);
++  damagerect(screen, dest);
++  return 1;
++}
++
+ static VTermStateCallbacks state_cbs = {
+   .putglyph    = &putglyph,
+   .movecursor  = &movecursor,
++  .moverect    = &copyrect,
+   .premove     = &premove,
+   .scrollrect  = &scrollrect,
+   .erase       = &erase,
+--- a/src/state.c
++++ b/src/state.c
+@@ -56,6 +56,38 @@
+       return;
+ }
+ 
++/* The rectangle a DECFRA, DECERA, DECSERA or DECCRA names: top, left,
++ * bottom, right, one-based and inclusive, defaulting to the whole page,
++ * relative to the margins under DECOM, clamped to the screen. Returns
++ * false for one with nothing in it. */
++static int rect_from_args(VTermState *state, const long args[], int argcount, VTermRect *rect)
++{
++  int top    = argcount > 0 ? CSI_ARG_OR(args[0], 1) : 1;
++  int left   = argcount > 1 ? CSI_ARG_OR(args[1], 1) : 1;
++  int bottom = argcount > 2 ? CSI_ARG_OR(args[2], state->rows) : state->rows;
++  int right  = argcount > 3 ? CSI_ARG_OR(args[3], state->cols) : state->cols;
++  if(top < 1) top = 1;
++  if(left < 1) left = 1;
++
++  if(state->mode.origin) {
++    top    += state->scrollregion_top;
++    bottom += state->scrollregion_top;
++    left   += SCROLLREGION_LEFT(state);
++    right  += SCROLLREGION_LEFT(state);
++  }
++
++  if(bottom > state->rows) bottom = state->rows;
++  if(right > state->cols) right = state->cols;
++  if(top > bottom || left > right)
++    return 0;
++
++  rect->start_row = top - 1;
++  rect->end_row   = bottom;
++  rect->start_col = left - 1;
++  rect->end_col   = right;
++  return 1;
++}
++
+ static VTermState *vterm_state_new(VTerm *vt)
+ {
+   VTermState *state = vterm_allocator_malloc(vt, sizeof(VTermState));
+@@ -1869,6 +1901,69 @@
+ 
+     break;
+ 
++  case INTERMED('$', 0x78): // DECFRA - fill a rectangle with a character
++    {
++      long ch = CSI_ARG_OR(args[0], 0);
++      /* Graphic characters only, as the VT420 takes them: anything else
++       * would write a control into the screen. */
++      if(ch < 32 || (ch > 126 && ch < 160) || ch > 255)
++        break;
++      if(!rect_from_args(state, args + 1, argcount - 1, &rect))
++        break;
++      uint32_t chars[2] = { (uint32_t)ch, 0 };
++      for(int row = rect.start_row; row < rect.end_row; row++)
++        for(int col = rect.start_col; col < rect.end_col; col++)
++          putglyph(state, chars, 1, (VTermPos){ .row = row, .col = col });
++    }
++    break;
++
++  case INTERMED('$', 0x7A): // DECERA - erase a rectangle
++    if(rect_from_args(state, args, argcount, &rect))
++      erase(state, rect, 0);
++    break;
++
++  case INTERMED('$', 0x7B): // DECSERA - erase a rectangle, leaving protected cells
++    if(rect_from_args(state, args, argcount, &rect))
++      erase(state, rect, 1);
++    break;
++
++  case INTERMED('$', 0x76): // DECCRA - copy a rectangle
++    {
++      /* Source top;left;bottom;right;page, then destination top;left;page.
++       * One page here, so the pages are read and set aside. */
++      VTermRect src;
++      if(!rect_from_args(state, args, argcount, &src))
++        break;
++      int top  = argcount > 5 ? CSI_ARG_OR(args[5], 1) : 1;
++      int left = argcount > 6 ? CSI_ARG_OR(args[6], 1) : 1;
++      if(top < 1) top = 1;
++      if(left < 1) left = 1;
++      if(state->mode.origin) {
++        top  += state->scrollregion_top;
++        left += SCROLLREGION_LEFT(state);
++      }
++      VTermRect dest = {
++        .start_row = top - 1,
++        .start_col = left - 1,
++        .end_row   = top - 1 + (src.end_row - src.start_row),
++        .end_col   = left - 1 + (src.end_col - src.start_col),
++      };
++      /* What lands off the screen is not copied. */
++      if(dest.start_row >= state->rows || dest.start_col >= state->cols)
++        break;
++      if(dest.end_row > state->rows) {
++        src.end_row -= dest.end_row - state->rows;
++        dest.end_row = state->rows;
++      }
++      if(dest.end_col > state->cols) {
++        src.end_col -= dest.end_col - state->cols;
++        dest.end_col = state->cols;
++      }
++      if(state->callbacks && state->callbacks->moverect)
++        (*state->callbacks->moverect)(dest, src, state->cbdata);
++    }
++    break;
++
+   case INTERMED('\'', 0x7D): // DECIC
+     count = CSI_ARG_COUNT(args[0]);
+ 
