@@ -320,6 +320,12 @@ public:
 	 */
 	bool alternate_screen() const;
 
+	/* DEC 1007: whether the wheel is arrow keys on the alternate screen. */
+	bool alternate_scroll() const;
+
+	/* OSC 22's current pointer name; empty for the terminal's own. */
+	QString pointer_shape() const;
+
 	/*
 	 * Focus reporting, DEC mode 1004 (sec 7.1, tier 1).
 	 *
@@ -637,6 +643,13 @@ signals:
 	 * change, only how they are painted.
 	 */
 	void reverse_video_changed(bool reverse);
+
+	/*
+	 * OSC 22: the mouse pointer a program asks for over its screen, by
+	 * name (CSS's names, and the X11 cursor-font names xterm takes).
+	 * Empty: the terminal's own.
+	 */
+	void pointer_shape_changed(const QString &name);
 
 private:
 	bssh_emulator_private *m_private;

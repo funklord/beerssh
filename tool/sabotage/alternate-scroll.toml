@@ -1,0 +1,23 @@
+# DEC 1007, alternate scroll (doc/terminal-standards.md): the wheel as
+# arrows on the alternate screen is a mode a program can reset and ask.
+
+[[sabotage]]
+name = "the mode is ignored by the wheel"
+file = "src/ui/terminal_view.cpp"
+find = "\tif (m_emulator->alternate_screen() && m_emulator->alternate_scroll()) {\n"
+replace = "\tif (m_emulator->alternate_screen()) {\n"
+expect = "the_wheel_scrolls_a_program_that_did_not_ask_for_the_mouse"
+
+[[sabotage]]
+name = "DECRQM does not know it"
+file = "src/term/emulator_vterm.cpp"
+find = "\tcase 1007:\n\t\treturn self->alternate_scroll ? 1 : 2;\n"
+replace = ""
+expect = "the_wheel_scrolls_a_program_that_did_not_ask_for_the_mouse"
+
+[[sabotage]]
+name = "a reset leaves it off"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tself->alternate_scroll = true;\n"
+replace = ""
+expect = "the_wheel_scrolls_a_program_that_did_not_ask_for_the_mouse"

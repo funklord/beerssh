@@ -112,7 +112,8 @@ struct bssh_cell_t {
 	enum style_t : quint8 {
 		UNDERLINE_STYLE = 0x07, /* an underline_t */
 		CONCEAL         = 0x08, /* SGR 8: drawn as a space, copied as text */
-		PROMPT          = 0x10  /* written while a shell drew its prompt (OSC 133) */
+		PROMPT          = 0x10, /* written while a shell drew its prompt (OSC 133) */
+		OVERLINE        = 0x20  /* SGR 53: a line over the cell */
 	};
 	quint8 style;
 

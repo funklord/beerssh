@@ -17,6 +17,7 @@
 #include <vterm.h>
 
 #include "term/graphics_internal.h"
+#include "term/pointer_shape.h"
 #include "session/screen_model.h"
 #include "term/vterm_modes.h"
 
@@ -111,6 +112,19 @@ struct bssh_emulator_private {
 	 * where SIGWINCH arrives whenever the signal does.
 	 */
 	bool in_band_resize = false;
+
+	/*
+	 * DEC 1007, alternate scroll: the wheel as arrow keys on the
+	 * alternate screen (terminal_view's wheel_to_program). On by
+	 * default, as it was before it was a mode -- less, man and nano
+	 * scroll -- and a program that wants the wheel left alone says
+	 * CSI ? 1007 l.
+	 */
+	bool alternate_scroll = true;
+
+	/* OSC 22: the pointer asked for, and kitty's stack of them. */
+	QString pointer_shape;
+	QStringList pointer_stack;
 	void report_size();
 
 	/*
@@ -655,6 +669,12 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		 */
 		self->modify_other_keys = 0;
 		self->in_band_resize = false;
+		self->alternate_scroll = true;
+		self->pointer_stack.clear();
+		if (!self->pointer_shape.isEmpty()) {
+			self->pointer_shape.clear();
+			emit self->owner->pointer_shape_changed(QString());
+		}
 		for (QList<int> &stack : self->kitty_stacks) {
 			stack.clear();
 			stack.append(0);
@@ -764,6 +784,8 @@ int decrqm_state(const bssh_emulator_private *self, int mode) {
 	if (dec_mode_is_off(self, mode)) return 0;
 
 	switch (mode) {
+	case 1007:
+		return self->alternate_scroll ? 1 : 2;
 	case 2048:
 		/* In-band resize, ours as 2026 is, and part of the window-size
 		 * reports: off, it is not recognised. */
@@ -990,6 +1012,18 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 	 * to guess, and a guess about the display is one nobody can check.
 	 */
 	/*
+	 * DA3, the tertiary device attributes: the terminal's unit ID, which
+	 * a VT420 answers as DCS ! | <8 hex digits> ST. Answered as xterm
+	 * answers it, with zeros -- there is no unit, and a fixed number is
+	 * no fingerprint. Unanswered, a program that asks waits for a reply
+	 * that never comes (vttest's DA3 page does).
+	 */
+	if (command == 'c' && lead == "=" && inter.isEmpty() && (argcount == 0 || CSI_ARG_OR(args[0], 0) == 0)) {
+		self->reply(QByteArrayLiteral("\x1bP!|00000000\x1b\\"));
+		return 1;
+	}
+
+	/*
 	 * The title stack, CSI 22 ; Ps t to push and CSI 23 ; Ps t to pop,
 	 * which a full-screen program uses to give the tab back the title it
 	 * found: qtty pushes on entry and pops on exit, so without it the tab
@@ -1059,6 +1093,12 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 		 * decrqm_state, which answers 0 for the same modes.
 		 */
 		if (argcount > 0 && lead == "?" && dec_mode_is_off(self, int(args[0]))) {
+			return 1;
+		}
+
+		/* DEC 1007: the wheel as arrows on the alternate screen. */
+		if (lead == "?" && argcount > 0 && args[0] == 1007) {
+			self->alternate_scroll = command == 'h';
 			return 1;
 		}
 
@@ -1379,11 +1419,56 @@ int on_osc_notify(int command, const QByteArray &payload, bssh_emulator_private 
 	return 1;
 }
 
+/*
+ * OSC 22, the mouse pointer's shape (xterm; kitty's push and pop):
+ * "name" or "=name" sets it, ">name" pushes it, "<" pops back to the one
+ * before, and an empty name is the terminal's own. A program drawing a
+ * text field, a link or a resizable split says so with the pointer, as a
+ * desktop program does. kitty's "?" query asks which names are known:
+ * answered for each name asked, 1 or 0.
+ */
+const int BSSH_MAX_POINTER_STACK = 16;
+
+int on_osc_pointer(const QByteArray &payload, bssh_emulator_private *self) {
+	if (payload.startsWith('?')) {
+		QByteArray answer;
+		for (const QByteArray &name : payload.mid(1).split(',')) {
+			if (!answer.isEmpty()) answer += ',';
+			answer += bssh_known_pointer(QString::fromLatin1(name)) ? '1' : '0';
+		}
+		self->reply(QByteArrayLiteral("\x1b]22;") + answer + QByteArrayLiteral("\x1b\\"));
+		return 1;
+	}
+
+	QString name;
+	if (payload.startsWith('<')) {
+		if (!self->pointer_stack.isEmpty()) self->pointer_stack.removeLast();
+		name = self->pointer_stack.isEmpty() ? QString() : self->pointer_stack.last();
+	} else {
+		const bool push = payload.startsWith('>');
+		name = QString::fromLatin1(payload.startsWith('>') || payload.startsWith('=') ? payload.mid(1) : payload)
+		               .section(QLatin1Char(','), 0, 0).trimmed();
+		if (!name.isEmpty() && !bssh_known_pointer(name)) return 1;
+		if (push) {
+			if (self->pointer_stack.size() >= BSSH_MAX_POINTER_STACK) self->pointer_stack.removeFirst();
+			self->pointer_stack.append(name);
+		} else if (self->pointer_stack.isEmpty()) {
+			self->pointer_stack.append(name);
+		} else {
+			self->pointer_stack.last() = name;
+		}
+	}
+	if (name == self->pointer_shape) return 1;
+	self->pointer_shape = name;
+	emit self->owner->pointer_shape_changed(name);
+	return 1;
+}
+
 int on_osc(int command, VTermStringFragment frag, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
 	if (command != 1337 && command != 8 && command != 4
 	    && command != 10 && command != 11 && command != 12 && command != 7
-	    && command != 9 && command != 777 && command != 133) {
+	    && command != 9 && command != 777 && command != 133 && command != 22) {
 		return 0;
 	}
 
@@ -1410,6 +1495,7 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 	if (!bssh_accumulate(self->osc_buffer, self->osc_oversized, frag)) return 1;
 
 	if (command == 9 || command == 777) return on_osc_notify(command, self->osc_buffer, self);
+	if (command == 22) return on_osc_pointer(self->osc_buffer, self);
 
 	/*
 	 * Where the shell is (sec 6.4): OSC 7, and iTerm2's CurrentDir for the
@@ -1943,6 +2029,7 @@ int pop_line(bssh_emulator_private *self, int cols, VTermScreenCell *cells, bool
 		                             ? (source.underline() ? source.underline() : 1) : 0;
 		cells[col].attrs.conceal = (source.style & bssh_cell_t::CONCEAL) ? 1 : 0;
 		cells[col].attrs.prompt = (source.style & bssh_cell_t::PROMPT) ? 1 : 0;
+		cells[col].attrs.overline = (source.style & bssh_cell_t::OVERLINE) ? 1 : 0;
 		cells[col].ul = colour(source.underline_colour(), default_fg);
 		cells[col].attrs.reverse = (source.attrs & bssh_cell_t::INVERSE) ? 1 : 0;
 		cells[col].attrs.blink = (source.attrs & bssh_cell_t::BLINK) ? 1 : 0;
@@ -2059,6 +2146,7 @@ bssh_cell_t bssh_emulator_private::convert_cell(const VTermScreenCell &source) c
 	}
 	if (source.attrs.conceal) cell.style |= bssh_cell_t::CONCEAL;
 	if (source.attrs.prompt) cell.style |= bssh_cell_t::PROMPT;
+	if (source.attrs.overline) cell.style |= bssh_cell_t::OVERLINE;
 	return cell;
 }
 
@@ -3626,6 +3714,14 @@ void bssh_emulator::reset_modes() {
 	m_private->notify_damaged();
 }
 
+QString bssh_emulator::pointer_shape() const {
+	return m_private->pointer_shape;
+}
+
+bool bssh_emulator::alternate_scroll() const {
+	return m_private->alternate_scroll;
+}
+
 bool bssh_emulator::alternate_screen() const {
 	return m_private->alt_screen;
 }
@@ -4183,7 +4279,7 @@ QByteArray bssh_emulator::export_state() {
 	out << p->pending_output << p->pending_input << p->title << p->title_stack;
 	out << p->kitty_stacks[0] << p->kitty_stacks[1];
 	out << qint32(p->modify_other_keys) << p->mouse_reporting << qint32(p->mouse_mode)
-	    << p->alt_screen << p->sync_output << p->in_band_resize;
+	    << p->alt_screen << p->sync_output << p->in_band_resize << p->alternate_scroll;
 	out << p->graphics.data << p->graphics.controls << p->graphics.abandoned;
 	out << p->apc_buffer << p->osc_buffer << p->apc_oversized << p->osc_oversized
 	    << p->dcs_oversized << p->selection_buffer << p->selection_oversized << p->dcs_buffer;
@@ -4268,7 +4364,9 @@ bool bssh_emulator::import_state(const QByteArray &state) {
 	in >> pending_output >> pending_input >> title >> title_stack >> kitty_stacks[0] >> kitty_stacks[1];
 	if (title_stack.size() > BSSH_MAX_TITLE_STACK) return false;
 	bool in_band_resize = false;
-	in >> modify_other_keys >> mouse_reporting >> mouse_mode >> alt_screen >> sync_output >> in_band_resize;
+	bool alternate_scroll = true;
+	in >> modify_other_keys >> mouse_reporting >> mouse_mode >> alt_screen >> sync_output >> in_band_resize
+	   >> alternate_scroll;
 	in >> graphics_data >> graphics_controls >> graphics_abandoned;
 	in >> apc_buffer >> osc_buffer >> apc_oversized >> osc_oversized >> dcs_oversized
 	   >> selection_buffer >> selection_oversized >> dcs_buffer;
@@ -4368,6 +4466,7 @@ bool bssh_emulator::import_state(const QByteArray &state) {
 
 	/* A synchronised frame in progress keeps its hold, and its timeout. */
 	p->in_band_resize = in_band_resize;
+	p->alternate_scroll = alternate_scroll;
 	if (sync_output) p->begin_sync();
 	else p->sync_output = false;
 

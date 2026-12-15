@@ -112,6 +112,7 @@ private slots:
 	void a_long_press_reaches_the_menu_even_when_the_remote_has_the_mouse();
 	void the_wheel_goes_to_the_remote_when_it_asked_for_the_mouse();
 	void the_alternate_screen_has_no_history_to_scroll_into();
+	void the_pointer_is_the_one_the_program_asked_for();
 	void session_records_what_the_client_wrote();
 	void session_reports_every_state_on_the_way_up();
 	void a_hosts_resolved_font_reaches_its_view();

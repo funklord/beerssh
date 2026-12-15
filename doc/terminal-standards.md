@@ -65,7 +65,7 @@ qtty asks about first it does without when the answer is no.
 | Double underline (SGR 21 / 4:2) | ECMA-48 / kitty | **yes** -- two lines | **no** -- not emitted |
 | Curly, dotted, dashed underline (SGR 4:3 4:4 4:5) | kitty / vte | **yes** -- curly, dotted, dashed, each drawn as itself | **no** -- plain SGR 4 only |
 | Underline colour (SGR 58 / 59) | kitty / vte | **yes** -- 58 in 38's forms; 59 back to the text's | **no** -- no SGR 58/59 |
-| Overline (SGR 53 / 55) | ECMA-48 | **no** -- SGR 53/55 unhandled | **no** -- no SGR 53 |
+| Overline (SGR 53 / 55) | ECMA-48 | **yes** -- drawn along the cell's top; in DECRQSS (vterm-patch/0031) | **no** -- no SGR 53 |
 | 16 colours, bright 90-97 / 100-107 | aixterm | **yes** | **uses** -- 30-37/40-47 and aixterm 90-97/100-107; no bold-as-bright |
 | 256 colours (38;5 / 48;5) | xterm | **yes** | **uses** -- 38;5 / 48;5 when depth is 256 |
 | 24-bit colour, semicolon and colon forms (38;2 / 38:2::) | ITU T.416 / xterm | **yes** -- 38;2, 38:2:r:g:b and ITU 38:2:id:r:g:b | **detects** -- XTGETTCAP RGB/Tc, then env; semicolon form only |
@@ -104,7 +104,7 @@ qtty asks about first it does without when the answer is no.
 | SGR encoding (?1006) | xterm | **yes** | **uses** -- SGR decoding; DECRQM asked, but ?1006h sent regardless |
 | urxvt encoding (?1015) | urxvt | **yes** -- urxvt +32 fixed (vterm-patch/0025) | **no** -- not used |
 | SGR pixel coordinates (?1016) | xterm | **no** -- SGR pixel mode not recognised | **no** -- cell coordinates only |
-| Alternate scroll: wheel as arrow keys on the alternate screen (?1007) | xterm | **partial** -- always on (3 arrows/notch); ?1007 itself not recognised | **no** -- ?1007 not used; wheel comes via SGR mouse |
+| Alternate scroll: wheel as arrow keys on the alternate screen (?1007) | xterm | **yes** -- set by default (3 arrows a notch), DECRQM answered, reset by a program or RIS sets it back | **no** -- ?1007 not used; wheel comes via SGR mouse |
 
 ### Keyboard
 
@@ -133,7 +133,7 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | DA1 primary device attributes (CSI c) | VT100 | **yes** -- ?1;2;4c with sixel, else libvterm's ?1;2c | **uses** -- sent as reply fence; attribute 4 taken as sixel |
 | DA2 secondary device attributes (CSI > c) | VT220 | **yes** -- answers >0;100;0c | **no** -- not sent |
-| DA3 tertiary device attributes (CSI = c) | VT420 | **no** -- CSI = c unanswered | **no** -- not sent |
+| DA3 tertiary device attributes (CSI = c) | VT420 | **yes** -- unit ID answered as zeros, as xterm | **no** -- not sent |
 | DSR status (CSI 5 n) and CPR cursor position (CSI 6 n), DECXCPR (CSI ? 6 n) | VT100 | **yes** -- DECXCPR omits page parameter | **no** -- no CSI 5n/6n |
 | DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
@@ -159,7 +159,7 @@ qtty asks about first it does without when the answer is no.
 | OSC 133 prompt and command marks | FinalTerm | **partial** -- A/B mark prompts, jumped to; C/D exit status unused | **no** -- no OSC 133 |
 | Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- 9 and 777 notify, when not looked at; no 99 | **no** -- no OSC 9/777/99 |
 | OSC 9;4 progress bar | ConEmu / Windows Terminal | **no** -- OSC 9;4 not handled | **no** -- no OSC 9;4 |
-| OSC 22 mouse pointer shape | xterm / kitty | **no** -- OSC 22 not handled | **no** -- no OSC 22 |
+| OSC 22 mouse pointer shape | xterm / kitty | **yes** -- CSS and X11 names, kitty's push, pop and ? query; unknown names refused | **no** -- no OSC 22 |
 | OSC 66 text sizing | kitty | **no** -- OSC 66 not handled | **no** -- no OSC 66 |
 
 ### Graphics

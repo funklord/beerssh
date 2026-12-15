@@ -1,0 +1,8 @@
+# DA3 (doc/terminal-standards.md): answered, with zeros.
+
+[[sabotage]]
+name = "DA3 unanswered"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tself->reply(QByteArrayLiteral(\"\\x1bP!|00000000\\x1b\\\\\"));\n"
+replace = ""
+expect = "the_unit_id_is_answered_with_zeros"

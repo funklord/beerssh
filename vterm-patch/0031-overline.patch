@@ -1,0 +1,171 @@
+Overline, SGR 53 and 55
+
+ECMA-48 has a line over the text as it has one under it: SGR 53 sets it
+and 55 clears it. Prompts and status lines use it to draw a rule above a
+row without spending a row on it (tmux's status-style overline, kitty
+and foot's prompts). libvterm parsed neither, so the text came out plain
+and the rule was simply missing.
+
+A pen and cell attribute like the rest: set by 53, cleared by 55 and by
+SGR 0, saved and restored by DECSC and DECRC, reported in DECRQSS, and
+carried through the screen, the history and an exported cell.
+VTERM_ATTR_OVERLINE, VTermScreenCellAttrs.overline.
+
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -250,6 +250,7 @@
+   VTERM_ATTR_DIM,        // bool:   2, 22
+   VTERM_ATTR_UNDERLINE_COLOR, // color: 58 59
+   VTERM_ATTR_PROMPT,     // bool:   OSC 133 A to B, vterm_state_set_prompt
++  VTERM_ATTR_OVERLINE,   // bool:   53, 55
+ 
+   VTERM_N_ATTRS
+ } VTermAttr;
+@@ -526,6 +527,7 @@
+     unsigned int baseline  : 2;
+     unsigned int dim       : 1; /* SGR 2, faint */
+     unsigned int prompt    : 1; /* written while a shell drew its prompt (OSC 133) */
++    unsigned int overline  : 1; /* SGR 53 */
+ } VTermScreenCellAttrs;
+ 
+ enum {
+@@ -634,8 +636,9 @@
+   VTERM_ATTR_DIM_MASK        = 1 << 12,
+   VTERM_ATTR_UNDERLINE_COLOR_MASK = 1 << 13,
+   VTERM_ATTR_PROMPT_MASK     = 1 << 14,
++  VTERM_ATTR_OVERLINE_MASK   = 1 << 15,
+ 
+-  VTERM_ALL_ATTRS_MASK = (1 << 15) - 1
++  VTERM_ALL_ATTRS_MASK = (1 << 16) - 1
+ } VTermAttrMask;
+ 
+ int vterm_screen_get_attrs_extent(const VTermScreen *screen, VTermRect *extent, VTermPos pos, VTermAttrMask attrs);
+--- a/src/pen.c
++++ b/src/pen.c
+@@ -189,6 +189,7 @@
+   state->pen.small = 0;     setpenattr_bool(state, VTERM_ATTR_SMALL, 0);
+   state->pen.baseline = 0;  setpenattr_int (state, VTERM_ATTR_BASELINE, 0);
+   state->pen.dim = 0;       setpenattr_bool(state, VTERM_ATTR_DIM, 0);
++  state->pen.overline = 0;  setpenattr_bool(state, VTERM_ATTR_OVERLINE, 0);
+ 
+   state->pen.fg = state->default_fg;  setpenattr_col(state, VTERM_ATTR_FOREGROUND, state->default_fg);
+   state->pen.bg = state->default_bg;  setpenattr_col(state, VTERM_ATTR_BACKGROUND, state->default_bg);
+@@ -223,6 +224,7 @@
+     setpenattr_int (state, VTERM_ATTR_FONT,      state->pen.font);
+     setpenattr_bool(state, VTERM_ATTR_SMALL,     state->pen.small);
+     setpenattr_int (state, VTERM_ATTR_BASELINE,  state->pen.baseline);
++    setpenattr_bool(state, VTERM_ATTR_OVERLINE,  state->pen.overline);
+ 
+     setpenattr_col( state, VTERM_ATTR_FOREGROUND, state->pen.fg);
+     setpenattr_col( state, VTERM_ATTR_BACKGROUND, state->pen.bg);
+@@ -479,6 +481,16 @@
+       setpenattr_col(state, VTERM_ATTR_BACKGROUND, state->pen.bg);
+       break;
+ 
++    case 53: // Overline on
++      state->pen.overline = 1;
++      setpenattr_bool(state, VTERM_ATTR_OVERLINE, 1);
++      break;
++
++    case 55: // Overline off
++      state->pen.overline = 0;
++      setpenattr_bool(state, VTERM_ATTR_OVERLINE, 0);
++      break;
++
+     case 73: // Superscript
+     case 74: // Subscript
+     case 75: // Superscript/subscript off
+@@ -588,6 +600,9 @@
+   if(state->pen.underline == VTERM_UNDERLINE_DOUBLE)
+     args[argi++] = 21;
+ 
++  if(state->pen.overline)
++    args[argi++] = 53;
++
+   argi = vterm_state_getpen_color(&state->pen.fg, argi, args, true);
+ 
+   argi = vterm_state_getpen_color(&state->pen.bg, argi, args, false);
+@@ -668,6 +683,10 @@
+     val->boolean = state->pen.prompt;
+     return 1;
+ 
++  case VTERM_ATTR_OVERLINE:
++    val->boolean = state->pen.overline;
++    return 1;
++
+   case VTERM_ATTR_SMALL:
+     val->boolean = state->pen.small;
+     return 1;
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -35,6 +35,7 @@
+ 
+   unsigned int dim            : 1; /* last, so an exported cell keeps its layout */
+   unsigned int prompt         : 1; /* OSC 133: a shell prompt */
++  unsigned int overline       : 1; /* SGR 53 */
+ } ScreenPen;
+ 
+ /* Internal representation of a screen cell */
+@@ -513,6 +514,9 @@
+   case VTERM_ATTR_PROMPT:
+     screen->pen.prompt = val->boolean;
+     return 1;
++  case VTERM_ATTR_OVERLINE:
++    screen->pen.overline = val->boolean;
++    return 1;
+   case VTERM_ATTR_UNDERLINE_COLOR:
+     screen->pen.ul = val->color;
+     return 1;
+@@ -652,6 +656,7 @@
+   dst->pen.bold      = src->attrs.bold;
+   dst->pen.dim       = src->attrs.dim;
+   dst->pen.prompt    = src->attrs.prompt;
++  dst->pen.overline  = src->attrs.overline;
+   dst->pen.underline = src->attrs.underline;
+   dst->pen.italic    = src->attrs.italic;
+   dst->pen.blink     = src->attrs.blink;
+@@ -1039,6 +1044,7 @@
+         dst->pen.bold      = src->attrs.bold;
+         dst->pen.dim       = src->attrs.dim;
+         dst->pen.prompt    = src->attrs.prompt;
++        dst->pen.overline  = src->attrs.overline;
+         dst->pen.underline = src->attrs.underline;
+         dst->pen.italic    = src->attrs.italic;
+         dst->pen.blink     = src->attrs.blink;
+@@ -1350,6 +1356,7 @@
+   cell->attrs.bold      = intcell->pen.bold;
+   cell->attrs.dim       = intcell->pen.dim;
+   cell->attrs.prompt    = intcell->pen.prompt;
++  cell->attrs.overline  = intcell->pen.overline;
+   cell->attrs.underline = intcell->pen.underline;
+   cell->attrs.italic    = intcell->pen.italic;
+   cell->attrs.blink     = intcell->pen.blink;
+@@ -1504,6 +1511,8 @@
+ {
+   if((attrs & VTERM_ATTR_BOLD_MASK)       && (a->pen.bold != b->pen.bold))
+     return 1;
++  if((attrs & VTERM_ATTR_OVERLINE_MASK)   && (a->pen.overline != b->pen.overline))
++    return 1;
+   if((attrs & VTERM_ATTR_DIM_MASK)        && (a->pen.dim != b->pen.dim))
+     return 1;
+   if((attrs & VTERM_ATTR_UNDERLINE_MASK)  && (a->pen.underline != b->pen.underline))
+--- a/src/vterm.c
++++ b/src/vterm.c
+@@ -281,6 +281,7 @@
+     case VTERM_ATTR_DIM:        return VTERM_VALUETYPE_BOOL;
+     case VTERM_ATTR_UNDERLINE_COLOR: return VTERM_VALUETYPE_COLOR;
+     case VTERM_ATTR_PROMPT:     return VTERM_VALUETYPE_BOOL;
++    case VTERM_ATTR_OVERLINE:   return VTERM_VALUETYPE_BOOL;
+ 
+     case VTERM_N_ATTRS: return 0;
+   }
+--- a/src/vterm_internal.h
++++ b/src/vterm_internal.h
+@@ -53,6 +53,7 @@
+   unsigned int baseline:2;
+   unsigned int dim:1; /* last, so an exported pen keeps its layout */
+   unsigned int prompt:1; /* OSC 133 A to B; not cleared by SGR 0 */
++  unsigned int overline:1; /* SGR 53 */
+ };
+ 
+ struct VTermState

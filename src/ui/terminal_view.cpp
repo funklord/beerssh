@@ -3,6 +3,7 @@
 #include <QScrollPrepareEvent>
 #include "ui/touch_metrics.h"
 #include "ui/terminal_view.h"
+#include "term/pointer_shape.h"
 #include "term/box_drawing.h"
 #include "ui/multiplexer_drawer.h"
 #include "ui/pane_corner.h"
@@ -650,12 +651,22 @@ void bssh_terminal_view::attach_scrollback(const bssh_scrollback *scrollback) {
 	update();
 }
 
+void bssh_terminal_view::show_pointer(const QString &name) {
+	if (name.isEmpty()) {
+		unsetCursor();
+	} else {
+		setCursor(QCursor(Qt::CursorShape(bssh_pointer_qt_shape(name))));
+	}
+}
+
 void bssh_terminal_view::attach_emulator(bssh_emulator *emulator) {
 	if (m_emulator == emulator) return;
 
 	disconnect(m_alternate_screen_connection);
 	disconnect(m_scrollback_connection);
+	disconnect(m_pointer_connection);
 	m_emulator = emulator;
+	if (!m_emulator) show_pointer(QString());
 
 	/*
 	 * Entering the alternate screen takes the history away (see
@@ -684,6 +695,14 @@ void bssh_terminal_view::attach_emulator(bssh_emulator *emulator) {
 		 * was left. Blank rows under a scrollbar claiming otherwise,
 		 * until the next byte of output repaired it.
 		 */
+		/*
+		 * OSC 22: the pointer the program asks for over its screen
+		 * (term/pointer_shape.h). Empty is the view's own, the arrow.
+		 */
+		m_pointer_connection = connect(m_emulator, &bssh_emulator::pointer_shape_changed, this,
+		                               [this](const QString &name) { show_pointer(name); });
+		show_pointer(m_emulator->pointer_shape());
+
 		m_scrollback_connection =
 		        connect(m_emulator, &bssh_emulator::scrollback_changed, this, [this] {
 			/*
@@ -917,7 +936,7 @@ bool bssh_terminal_view::wheel_to_program(int notches, const QPoint &at,
 	 * most expects it to scroll (seen in less, 2026-11-02). Sent as keys,
 	 * so the program's cursor-key mode decides how they are spelled.
 	 */
-	if (m_emulator->alternate_screen()) {
+	if (m_emulator->alternate_screen() && m_emulator->alternate_scroll()) {
 		const int key = notches > 0 ? bssh_emulator::KEY_UP : bssh_emulator::KEY_DOWN;
 		for (int i = 0; i < qAbs(notches) * 3; ++i) m_emulator->send_key(key, 0);
 		return true;
@@ -2731,6 +2750,10 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			 * 2026-11-13; until then struck text showed as plain. */
 			if (cell.attrs & bssh_cell_t::STRIKE)
 				painter.fillRect(x, y + m_strike_y, width, m_strike_width, fg);
+			/* SGR 53, along the cell's top edge at the strike's weight:
+			 * a rule over a row without a row of its own. */
+			if (cell.style & bssh_cell_t::OVERLINE)
+				painter.fillRect(x, y, width, m_strike_width, fg);
 		}
 
 		flush_run();

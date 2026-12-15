@@ -73,6 +73,9 @@ typedef struct bssh_screen_cell {
 	 * conceal, a repaint carries them and the wire's history does not. */
 	uint8_t underline;
 	bssh_screen_color_t underline_colour;
+	/* SGR 53, 1 or 0: the attribute byte above is full. A repaint carries
+	 * it and the wire's history does not, as conceal. */
+	uint8_t overline;
 } bssh_screen_cell_t;
 
 typedef struct bssh_screen_model bssh_screen_model_t;

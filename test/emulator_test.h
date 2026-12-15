@@ -77,8 +77,11 @@ private slots:
 	void in_band_resize_reports_in_the_stream();
 	void a_program_can_ask_for_a_notification();
 	void underline_styles_and_colours_reach_the_cell_and_stay();
+	void overline_reaches_the_cell_and_stays();
 	void every_spelling_of_a_direct_colour_is_the_same_colour();
 	void a_pushed_title_comes_back_when_popped();
+	void the_unit_id_is_answered_with_zeros();
+	void a_program_chooses_the_pointer_over_its_screen();
 	void the_last_column_survives_the_canonical_erase();
 	void resize_keeps_existing_text();
 	void a_rotation_and_back_keeps_the_prompt();

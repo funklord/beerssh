@@ -1,0 +1,43 @@
+# SGR 53 and 55, overline (vterm-patch/0031, doc/terminal-standards.md).
+
+[[sabotage]]
+name = "SGR 53 sets nothing"
+file = "vterm/src/pen.c"
+find = "    case 53: // Overline on\n      state->pen.overline = 1;"
+replace = "    case 53: // Overline on"
+expect = "overline_reaches_the_cell_and_stays"
+
+[[sabotage]]
+name = "the cell drops it"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (source.attrs.overline) cell.style |= bssh_cell_t::OVERLINE;\n"
+replace = ""
+expect = "overline_reaches_the_cell_and_stays"
+
+[[sabotage]]
+name = "a reflow drops it"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tcells[col].attrs.overline = (source.style & bssh_cell_t::OVERLINE) ? 1 : 0;\n"
+replace = ""
+expect = "overline_reaches_the_cell_and_stays"
+
+[[sabotage]]
+name = "the repaint drops it"
+file = "src/session/screen_model.c"
+find = "\tif (cell->overline) put_text(sink, \";53\");\n"
+replace = ""
+expect = "a_repaint_draws_the_servers_screen_on_a_fresh_client"
+
+[[sabotage]]
+name = "it is not drawn"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\t\tpainter.fillRect(x, y, width, m_strike_width, fg);\n"
+replace = "\t\t\t\t;\n"
+expect = "underline_styles_colours_and_conceal_are_drawn"
+
+[[sabotage]]
+name = "the repaint does not see it change"
+file = "src/session/screen_model.c"
+find = "\t       && a->overline == b->overline;"
+replace = ";"
+expect = "a_repaint_draws_the_servers_screen_on_a_fresh_client"

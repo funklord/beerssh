@@ -1234,6 +1234,8 @@ private:
 	 * which is somebody else's connection between the same two objects.
 	 */
 	QMetaObject::Connection m_alternate_screen_connection;
+	QMetaObject::Connection m_pointer_connection;
+	void show_pointer(const QString &name);
 
 	/*
 	 * Held for the same reason: the view's own connection, dropped when

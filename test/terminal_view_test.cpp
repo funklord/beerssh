@@ -2714,6 +2714,10 @@ void terminal_view_test::underline_styles_colours_and_conceal_are_drawn() {
 	QVERIFY(!has_red(drawn("\x1b[4mWord_gy\x1b[0m")));
 
 	QCOMPARE(drawn("\x1b[8mWord_gy\x1b[0m"), drawn(""));
+
+	/* SGR 53: a line over the word, in the text's colour -- red here. */
+	QVERIFY(has_red(drawn("\x1b[53;38;2;255;0;0m        \x1b[0m")));
+	QVERIFY(!has_red(drawn("\x1b[38;2;255;0;0m        \x1b[0m")));
 }
 
 void terminal_view_test::faint_text_draws_fainter_than_plain_text() {
@@ -6657,6 +6661,20 @@ void terminal_view_test::the_wheel_scrolls_a_program_that_did_not_ask_for_the_mo
 	QCOMPARE(notch(1, Qt::ShiftModifier), QByteArray());
 	view.set_input_mode(BSSH_INPUT_SELECT);
 	QCOMPARE(notch(1, Qt::NoModifier), QByteArray());
+	view.set_input_mode(BSSH_INPUT_CLICK);
+
+	/*
+	 * DEC 1007 is the mode this is (doc/terminal-standards.md): set by
+	 * default, known to DECRQM, and a program that resets it gets no
+	 * arrows from the wheel. A reset sets it again.
+	 */
+	emulator.feed(QByteArrayLiteral("\x1b[?1007$p"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?1007;1$y"));
+	emulator.feed(QByteArrayLiteral("\x1b[?1007l\x1b[?1007$p"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?1007;2$y"));
+	QCOMPARE(notch(1, Qt::NoModifier), QByteArray());
+	emulator.feed(QByteArrayLiteral("\x1b" "c"));
+	QVERIFY(emulator.alternate_scroll());
 }
 
 /*
@@ -6730,4 +6748,21 @@ void terminal_view_test::a_drag_scrolls_a_full_screen_program_on_touch() {
 	const QByteArray sent = drag(6);
 	QCOMPARE(sent.count("\x1b[<64;"), 2);
 	QVERIFY2(!sent.contains("\x1b[A"), sent.constData());
+}
+
+/* OSC 22 reaches the view's pointer, and a reset gives the view's back. */
+void terminal_view_test::the_pointer_is_the_one_the_program_asked_for() {
+	bssh_terminal_view view;
+	show_and_resize(view, 320, 160);
+	bssh_emulator emulator(view.cols(), view.rows());
+	view.attach_screen(&emulator.screen());
+	view.attach_emulator(&emulator);
+	QCOMPARE(view.cursor().shape(), Qt::ArrowCursor);
+
+	emulator.feed(QByteArrayLiteral("\x1b]22;pointer\x1b\\"));
+	QCOMPARE(view.cursor().shape(), Qt::PointingHandCursor);
+	emulator.feed(QByteArrayLiteral("\x1b]22;ns-resize\x1b\\"));
+	QCOMPARE(view.cursor().shape(), Qt::SizeVerCursor);
+	emulator.feed(QByteArrayLiteral("\x1b]22;\x1b\\"));
+	QCOMPARE(view.cursor().shape(), Qt::ArrowCursor);
 }

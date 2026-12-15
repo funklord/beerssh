@@ -776,6 +776,11 @@ QString screen_difference(const bssh_emulator &client, const bssh_screen_model_t
 				        .arg(row).arg(col).arg(theirs.underline).arg(concealed)
 				        .arg(int(mine.underline())).arg(bool(mine.style & bssh_cell_t::CONCEAL));
 			}
+			/* Overline (vterm-patch/0031). */
+			if (bool(theirs.overline) != bool(mine.style & bssh_cell_t::OVERLINE)) {
+				return QStringLiteral("cell %1,%2: overline %3 against %4")
+				        .arg(row).arg(col).arg(theirs.overline).arg(bool(mine.style & bssh_cell_t::OVERLINE));
+			}
 			if (ch != mine.ch || theirs.width != mine.width || attrs != drawn || !(color(theirs.fg) == mine.fg)
 			    || !(color(theirs.bg) == mine.bg)) {
 				return QStringLiteral("cell %1,%2: U+%3 w%4 a%5 against U+%6 w%7 a%8")
@@ -981,6 +986,7 @@ void emulator_test::a_repaint_draws_the_servers_screen_on_a_fresh_client() {
 		QByteArrayLiteral("\x1b[38;5;208m256 orange\x1b[48;2;10;20;30m on truecolor\x1b[0m \x1b[2;5;7mdim blink rev\x1b[0m\r\n"),
 		QByteArrayLiteral("\x1b[4:3;58:2::200:0:0mcurly red\x1b[4:4;58;5;3m dotted\x1b[4:5;59m dashed\x1b[21m dbl"
 		                  "\x1b[24;8m hidden\x1b[0m\r\n"),
+		QByteArrayLiteral("\x1b[53mover\x1b[55m not\x1b[53;1m bold over\x1b[0m plain\r\n"),
 		QByteArray("wide \xe4\xb8\xad\xe6\x96\x87 and combining e\xcc\x81 and \xf0\x9f\x98\x80\r\n"),
 		QByteArrayLiteral("\x1b[5;10Hplaced\x1b[2;1H\x1b[K\x1b[3;3r\x1b[3;1Hscroll\nregion\n\x1b[r"),
 		QByteArrayLiteral("\x1b[44m\x1b[8;1H\x1b[Kblue line to the edge\x1b[0m\x1b[9;40Hz"),
@@ -4465,4 +4471,80 @@ void emulator_test::a_narrowed_terminal_rewraps_and_a_widened_one_joins_again() 
 	QCOMPARE(row(emulator, 1), QStringLiteral("green and a line long enough to wrap twice when narrow"));
 	QCOMPARE(row(emulator, 2), QStringLiteral("last"));
 	QCOMPARE(emulator.screen().cell(1, 0).fg, green.fg);
+}
+
+/* DA3 (doc/terminal-standards.md): a unit ID, zeros as xterm gives. */
+void emulator_test::the_unit_id_is_answered_with_zeros() {
+	bssh_emulator emulator(20, 4);
+	emulator.feed(QByteArrayLiteral("\x1b[=c"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1bP!|00000000\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b[=0c"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1bP!|00000000\x1b\\"));
+
+	/* Nothing leaks onto the screen, and other numbers are not this. */
+	emulator.feed(QByteArrayLiteral("\x1b[=5c"));
+	QCOMPARE(emulator.take_output(), QByteArray());
+	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t(' '));
+}
+
+/*
+ * OSC 22 (doc/terminal-standards.md): set, kitty's push and pop, a reset,
+ * names it does not know refused, and the query.
+ */
+void emulator_test::a_program_chooses_the_pointer_over_its_screen() {
+	bssh_emulator emulator(20, 4);
+	QSignalSpy changed(&emulator, &bssh_emulator::pointer_shape_changed);
+
+	emulator.feed(QByteArrayLiteral("\x1b]22;pointer\x1b\\"));
+	QCOMPARE(emulator.pointer_shape(), QStringLiteral("pointer"));
+	emulator.feed(QByteArrayLiteral("\x1b]22;>text\x1b\\"));
+	QCOMPARE(emulator.pointer_shape(), QStringLiteral("text"));
+	emulator.feed(QByteArrayLiteral("\x1b]22;<\x1b\\"));
+	QCOMPARE(emulator.pointer_shape(), QStringLiteral("pointer"));
+
+	/* Unknown: refused, the pointer as it was. */
+	emulator.feed(QByteArrayLiteral("\x1b]22;sparkles\x1b\\"));
+	QCOMPARE(emulator.pointer_shape(), QStringLiteral("pointer"));
+
+	emulator.feed(QByteArrayLiteral("\x1b]22;?hand2,sparkles\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b]22;1,0\x1b\\"));
+
+	emulator.feed(QByteArrayLiteral("\x1b]22;\x1b\\"));
+	QCOMPARE(emulator.pointer_shape(), QString());
+	QCOMPARE(changed.count(), 4);
+
+	emulator.feed(QByteArrayLiteral("\x1b]22;wait\x1b\\\x1b" "c"));
+	QCOMPARE(emulator.pointer_shape(), QString());
+	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t(' '));
+}
+
+/*
+ * SGR 53 and 55, overline (vterm-patch/0031): into the cell, cleared by 55
+ * and by SGR 0, through a reflow and another process, and in DECRQSS.
+ */
+void emulator_test::overline_reaches_the_cell_and_stays() {
+	bssh_emulator emulator(30, 3);
+	/* Long enough that at two columns its head goes to the history and back. */
+	emulator.feed(QByteArrayLiteral("\x1b[53mA\x1b[55mB\x1b[53;4mC\x1b[0mDEFGHIJ\r\n"));
+
+	const auto check = [](const bssh_emulator &e, const char *when) {
+		const bool want[] = { true, false, true, false };
+		for (int col = 0; col < 4; ++col) {
+			const QByteArray where = QByteArray(when) + " col " + QByteArray::number(col);
+			QVERIFY2(bool(e.screen().cell(0, col).style & bssh_cell_t::OVERLINE) == want[col], where.constData());
+		}
+		QVERIFY2(e.screen().cell(0, 2).underline() == bssh_cell_t::UNDERLINE_SINGLE, when);
+	};
+	check(emulator, "as fed");
+	emulator.resize(2, 3);
+	emulator.resize(30, 3);
+	check(emulator, "after a reflow");
+	bssh_emulator copy(30, 3);
+	QVERIFY(copy.import_state(emulator.export_state()));
+	check(copy, "in another process");
+
+	emulator.take_output();
+	emulator.feed(QByteArrayLiteral("\x1b[0;53m\x1bP$qm\x1b\\"));
+	const QByteArray reply = emulator.take_output();
+	QVERIFY2(reply.contains("53"), reply.constData());
 }

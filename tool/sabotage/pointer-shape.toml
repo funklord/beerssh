@@ -1,0 +1,29 @@
+# OSC 22 (doc/terminal-standards.md): the program's pointer.
+
+[[sabotage]]
+name = "the view keeps its arrow"
+file = "src/ui/terminal_view.cpp"
+find = "\t\tsetCursor(QCursor(Qt::CursorShape(bssh_pointer_qt_shape(name))));\n"
+replace = ""
+expect = "the_pointer_is_the_one_the_program_asked_for"
+
+[[sabotage]]
+name = "a pop does not go back"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (!self->pointer_stack.isEmpty()) self->pointer_stack.removeLast();\n"
+replace = ""
+expect = "a_program_chooses_the_pointer_over_its_screen"
+
+[[sabotage]]
+name = "an unknown name is taken"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (!name.isEmpty() && !bssh_known_pointer(name)) return 1;\n"
+replace = ""
+expect = "a_program_chooses_the_pointer_over_its_screen"
+
+[[sabotage]]
+name = "a reset keeps the pointer"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (!self->pointer_shape.isEmpty()) {\n\t\t\tself->pointer_shape.clear();\n"
+replace = "\t\tif (false) {\n\t\t\tself->pointer_shape.clear();\n"
+expect = "a_program_chooses_the_pointer_over_its_screen"

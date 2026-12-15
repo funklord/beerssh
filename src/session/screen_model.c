@@ -412,6 +412,7 @@ static void convert(const VTermScreenCell *source, bssh_screen_cell_t *out) {
 	if (cell.attrs.dim) attrs |= BSSH_SCREEN_DIM;
 	if (cell.attrs.conceal) attrs |= BSSH_SCREEN_CONCEAL;
 	out->attrs = attrs;
+	out->overline = cell.attrs.overline ? 1 : 0;
 	out->fg = color_of(&cell.fg);
 	out->bg = color_of(&cell.bg);
 	if (cell.attrs.underline) {
@@ -524,6 +525,7 @@ static int on_popline4(int cols, VTermScreenCell *cells, bool *continuation, voi
 		to->attrs.italic = !!(from->attrs & BSSH_SCREEN_ITALIC);
 		to->attrs.underline = (from->attrs & BSSH_SCREEN_UNDERLINE) ? (from->underline ? from->underline : 1) : 0;
 		to->attrs.conceal = !!(from->attrs & BSSH_SCREEN_CONCEAL);
+		to->attrs.overline = from->overline ? 1 : 0;
 		to->ul = default_fg;
 		if (from->underline_colour.kind == BSSH_SCREEN_COLOR_INDEXED)
 			vterm_color_indexed(&to->ul, from->underline_colour.index);
@@ -642,7 +644,8 @@ static void put_color(sink_t *sink, const bssh_screen_color_t *color, int which)
 static int same_style(const bssh_screen_cell_t *a, const bssh_screen_cell_t *b) {
 	return a->attrs == b->attrs && !memcmp(&a->fg, &b->fg, sizeof a->fg) && !memcmp(&a->bg, &b->bg, sizeof a->bg)
 	       && a->underline == b->underline
-	       && !memcmp(&a->underline_colour, &b->underline_colour, sizeof a->underline_colour);
+	       && !memcmp(&a->underline_colour, &b->underline_colour, sizeof a->underline_colour)
+	       && a->overline == b->overline;
 }
 
 /* From a reset, so nothing set for an earlier cell can leak into this one. */
@@ -662,6 +665,7 @@ static void put_style(sink_t *sink, const bssh_screen_cell_t *cell) {
 	if (cell->attrs & BSSH_SCREEN_REVERSE) put_text(sink, ";7");
 	if (cell->attrs & BSSH_SCREEN_CONCEAL) put_text(sink, ";8");
 	if (cell->attrs & BSSH_SCREEN_STRIKE) put_text(sink, ";9");
+	if (cell->overline) put_text(sink, ";53");
 	put_color(sink, &cell->fg, 1);
 	put_color(sink, &cell->bg, 0);
 	if (cell->attrs & BSSH_SCREEN_UNDERLINE) put_color(sink, &cell->underline_colour, 58);
@@ -697,6 +701,7 @@ static void put_pen(sink_t *sink, const struct VTermPen *pen) {
 	if (pen->reverse) cell.attrs |= BSSH_SCREEN_REVERSE;
 	if (pen->conceal) cell.attrs |= BSSH_SCREEN_CONCEAL;
 	if (pen->strike) cell.attrs |= BSSH_SCREEN_STRIKE;
+	if (pen->overline) cell.overline = 1;
 	cell.fg = color_of(&pen->fg);
 	cell.bg = color_of(&pen->bg);
 	if (pen->underline) {
