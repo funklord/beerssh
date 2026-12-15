@@ -2293,6 +2293,7 @@ void graphics_test::a_local_program_may_name_a_file_and_a_remote_one_may_not() {
 		local.feed(kitty_escape("Ga=t,t=f,f=32,s=2,v=2,i=15", system_file.toUtf8()));
 		QCOMPARE(answer(local), QByteArrayLiteral("\x1b_Gi=15;EBADF:Failed to read image file\x1b\\"));
 	}
+#ifndef Q_OS_WIN
 	/* Not a regular file: a FIFO, whose read would wait for ever, refused. */
 	const QString fifo = dir.filePath(QStringLiteral("fifo"));
 	QVERIFY(::mkfifo(QFile::encodeName(fifo).constData(), 0600) == 0);
@@ -2301,6 +2302,7 @@ void graphics_test::a_local_program_may_name_a_file_and_a_remote_one_may_not() {
 	/* Whatever happened, nothing is left waiting on it. */
 	const int writer = ::open(QFile::encodeName(fifo).constData(), O_WRONLY | O_NONBLOCK);
 	if (writer >= 0) ::close(writer);
+#endif
 
 	/* A program over SSH: refused alike, the named file untouched. */
 	bssh_emulator remote(40, 10);
