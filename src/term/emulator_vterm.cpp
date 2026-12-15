@@ -154,6 +154,9 @@ struct bssh_emulator_private {
 	/* OSC 133: the commands a shell marked, oldest first. */
 	QList<bssh_emulator::command_mark_t> command_marks;
 	bool prompt_clicks = false;
+
+	/* kitty's t=f, t=t and t=s allowed: the program runs on this machine. */
+	bool local_media = false;
 	void shell_mark(const QByteArray &text);
 	qint64 cursor_line() const;
 
@@ -1293,6 +1296,7 @@ int on_apc(VTermStringFragment frag, void *user) {
 	 */
 	if (!self->features.enabled(bssh_term_features_t::KITTY_GRAPHICS)) return 1;
 
+	self->graphics.allow_media = self->local_media;
 	self->apply_graphics(bssh_parse_kitty(self->apc_buffer, self->graphics,
 	                                       self->cell_width, self->cell_height, !self->replaying()));
 	return 1;
@@ -3034,8 +3038,9 @@ void bssh_emulator_private::decode_elsewhere(const bssh_graphics_result_t &resul
 	        << QCoreApplication::translate("bssh_emulator", "picture of %1 bytes of base64 decoded off the drawing thread")
 	                   .arg(data.size());
 	bssh_emulator_private *self = this;
-	QThreadPool::globalInstance()->start([alive, self, generation, data, controls] {
-		const QImage image = bssh_decode_kitty_image(data, controls);
+	const bool allow_media = local_media;
+	QThreadPool::globalInstance()->start([alive, self, generation, data, controls, allow_media] {
+		const QImage image = bssh_decode_kitty_image(data, controls, allow_media);
 		/* Back on the emulator's thread, and only if it is still there:
 		 * its private part lives exactly as long as it does. */
 		QMetaObject::invokeMethod(QCoreApplication::instance(), [alive, self, generation, image, controls] {
@@ -4810,6 +4815,10 @@ void bssh_emulator::answer_notifications_alive(const QByteArray &id, const QList
 		list += one;
 	}
 	m_private->reply("\x1b]99;i=" + id + ":p=alive;" + list + "\x1b\\");
+}
+
+void bssh_emulator::set_local_media(bool local) {
+	m_private->local_media = local;
 }
 
 void bssh_emulator::set_kitty_notification_support(const QByteArray &keys) {

@@ -472,6 +472,9 @@ bool bssh_session::wants_media_socket() const {
 }
 
 void bssh_session::wire_transport() {
+	/* Files and shared memory for kitty's pictures only from a program on this machine. */
+	m_emulator->set_local_media(m_transport && m_transport->kind() == QStringLiteral("local"));
+
 	/*
 	 * The media channel: its address and token go into the a=q answer,
 	 * and what arrives on it is played like the in-band sound. Gone with

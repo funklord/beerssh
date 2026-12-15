@@ -135,6 +135,14 @@ struct bssh_graphics_transmission_t {
 	 * reads as the terminal having stopped accepting images.
 	 */
 	bool abandoned = false;
+
+	/*
+	 * Whether t=f, t=t and t=s may name a file or a shared-memory object
+	 * to read the picture from: only where the program runs on this
+	 * machine (a local terminal). Over SSH a path names a file on the
+	 * phone or the desktop, not the server, and is refused.
+	 */
+	bool allow_media = false;
 };
 
 /*
@@ -200,7 +208,20 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
                                          int cell_width, int cell_height, bool may_defer = false);
 
 /* A kitty transmission's base64 as a picture: zlib, PNG or raw pixels. */
-QImage bssh_decode_kitty_image(const QByteArray &base64, const QMap<QString, QString> &controls);
+QImage bssh_decode_kitty_image(const QByteArray &base64, const QMap<QString, QString> &controls,
+                               bool allow_media = false);
+
+/*
+ * The bytes t=f, t=t or t=s name, as kitty and Ghostty read them: a
+ * regular file only, links followed, nothing under /proc, /sys or /dev
+ * but /dev/shm; S= bytes from O=, at most BSSH_MAX_MEDIUM_BYTES; a t=t
+ * file removed after, but only one in a temporary directory whose name
+ * says tty-graphics-protocol, and a t=s object always. Empty on any
+ * refusal, which every caller answers the same way, so a program learns
+ * nothing about what is there.
+ */
+QByteArray bssh_read_kitty_medium(const QString &medium, const QByteArray &name, qint64 size, qint64 offset);
+const qint64 BSSH_MAX_MEDIUM_BYTES = 64 * 1024 * 1024;
 
 /* What a decoded transmission does: transmit, place, frame, or an error. */
 bssh_graphics_result_t bssh_kitty_decoded(const QImage &image, bool had_data,

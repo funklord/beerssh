@@ -1,7 +1,13 @@
 #include <QByteArray>
 #include <QImage>
 #include <QMap>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QLoggingCategory>
 #include <QString>
+
+#include <sys/stat.h>
 
 #include <zlib.h>
 
@@ -106,9 +112,74 @@ QByteArray inflate_bounded(const QByteArray &compressed, qint64 ceiling) {
  */
 } /* namespace */
 
-QImage bssh_decode_kitty_image(const QByteArray &base64, const QMap<QString, QString> &controls) {
+Q_LOGGING_CATEGORY(bssh_graphics_log, "bssh.graphics", QtInfoMsg)
+
+QByteArray bssh_read_kitty_medium(const QString &medium, const QByteArray &name, qint64 size, qint64 offset) {
+	const QString given = QString::fromUtf8(name);
+	if (given.isEmpty() || given.contains(QChar(0))) return QByteArray();
+	QString path = given;
+	if (medium == QStringLiteral("s")) {
+		/* POSIX shared memory by its name, which Linux keeps in /dev/shm. */
+		if (given.contains(QLatin1Char('/')) && !given.startsWith(QLatin1Char('/'))) return QByteArray();
+		path = QStringLiteral("/dev/shm/") + (given.startsWith(QLatin1Char('/')) ? given.mid(1) : given);
+	}
+	const QString real = QFileInfo(path).canonicalFilePath();
+	if (real.isEmpty()) {
+		qCInfo(bssh_graphics_log, "kitty graphics: %s names nothing", qPrintable(path));
+		return QByteArray();
+	}
+	if (real.startsWith(QStringLiteral("/proc/")) || real.startsWith(QStringLiteral("/sys/"))
+	    || (real.startsWith(QStringLiteral("/dev/")) && !real.startsWith(QStringLiteral("/dev/shm/")))) {
+		qCInfo(bssh_graphics_log, "kitty graphics: %s refused, under /proc, /sys or /dev", qPrintable(real));
+		return QByteArray();
+	}
+	struct stat info;
+	if (::stat(QFile::encodeName(real).constData(), &info) != 0 || !S_ISREG(info.st_mode)) {
+		qCInfo(bssh_graphics_log, "kitty graphics: %s refused, not a regular file", qPrintable(real));
+		return QByteArray();
+	}
+	if (offset < 0 || size < 0 || offset > qint64(info.st_size)) return QByteArray();
+	const qint64 wanted = size > 0 ? size : qint64(info.st_size) - offset;
+	if (wanted <= 0 || wanted > BSSH_MAX_MEDIUM_BYTES) {
+		qCInfo(bssh_graphics_log, "kitty graphics: %s refused, %lld bytes", qPrintable(real),
+		       static_cast<long long>(wanted));
+		return QByteArray();
+	}
+	QFile file(real);
+	if (!file.open(QIODevice::ReadOnly) || !file.seek(offset)) return QByteArray();
+	const QByteArray bytes = file.read(wanted);
+	file.close();
+
+	/* Removed once read: shared memory always, a temporary file only where kitty would. */
+	const QString temporary = QFileInfo(QDir::tempPath()).canonicalFilePath();
+	const bool removable = medium == QStringLiteral("s")
+	                       || (medium == QStringLiteral("t") && real.contains(QStringLiteral("tty-graphics-protocol"))
+	                           && (real.startsWith(temporary + QLatin1Char('/')) || real.startsWith(QStringLiteral("/tmp/"))
+	                               || real.startsWith(QStringLiteral("/dev/shm/"))));
+	if (removable) QFile::remove(real);
+	qCDebug(bssh_graphics_log, "kitty graphics: %lld bytes read from %s%s", static_cast<long long>(bytes.size()),
+	        qPrintable(real), removable ? ", and removed" : "");
+	return bytes;
+}
+
+QImage bssh_decode_kitty_image(const QByteArray &base64, const QMap<QString, QString> &controls, bool allow_media) {
 	QByteArray decoded = QByteArray::fromBase64(base64);
 	if (decoded.isEmpty()) return QImage();
+
+	/*
+	 * t=f, t=t, t=s: the payload names where the picture is, on this
+	 * machine. Only for a local terminal; over SSH, refused.
+	 */
+	const QString medium = controls.value(QStringLiteral("t"), QStringLiteral("d"));
+	if (medium != QStringLiteral("d")) {
+		if (!allow_media || (medium != QStringLiteral("f") && medium != QStringLiteral("t") && medium != QStringLiteral("s"))) {
+			qCInfo(bssh_graphics_log, "kitty graphics: medium t=%s refused for a remote program", qPrintable(medium));
+			return QImage();
+		}
+		decoded = bssh_read_kitty_medium(medium, decoded, controls.value(QStringLiteral("S")).toLongLong(),
+		                                 controls.value(QStringLiteral("O")).toLongLong());
+		if (decoded.isEmpty()) return QImage();
+	}
 
 	/*
 	 * o=z: zlib-compressed, which qtty sends wherever the terminal says
@@ -252,8 +323,10 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	if (action == QStringLiteral("q")) {
 		result.action = bssh_graphics_result_t::ACKNOWLEDGE;
 		result.id = controls.value(QStringLiteral("i")).toInt();
-		if (bssh_decode_kitty_image(data, controls).isNull())
-			result.error = QByteArrayLiteral("EINVAL:could not load that image");
+		if (bssh_decode_kitty_image(data, controls, transmission.allow_media).isNull())
+			result.error = controls.value(QStringLiteral("t"), QStringLiteral("d")) != QStringLiteral("d")
+			                       ? QByteArrayLiteral("EBADF:Failed to read image file")
+			                       : QByteArrayLiteral("EINVAL:could not load that image");
 		return result;
 	}
 
@@ -330,7 +403,9 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 	 * without a keystroke or a repaint. The emulator holds the input
 	 * after it, in order, until the decode is back.
 	 */
-	if (may_defer && had_data && transmission.data.size() > BSSH_KITTY_DEFER_BYTES) {
+	/* A file or shared memory is read off the drawing thread, whatever its size. */
+	const bool from_medium = controls.value(QStringLiteral("t"), QStringLiteral("d")) != QStringLiteral("d");
+	if (may_defer && had_data && (transmission.data.size() > BSSH_KITTY_DEFER_BYTES || from_medium)) {
 		result.action = bssh_graphics_result_t::DECODE;
 		result.data = transmission.data;
 		result.controls = controls;
@@ -340,7 +415,8 @@ bssh_graphics_result_t bssh_parse_kitty(const QByteArray &payload,
 		return result;
 	}
 
-	const QImage image = had_data ? bssh_decode_kitty_image(transmission.data, controls) : QImage();
+	const QImage image = had_data ? bssh_decode_kitty_image(transmission.data, controls, transmission.allow_media)
+	                              : QImage();
 	transmission.data.clear();
 	transmission.controls.clear();
 	return bssh_kitty_decoded(image, had_data, controls, cell_width, cell_height);
@@ -375,7 +451,10 @@ bssh_graphics_result_t bssh_kitty_decoded(const QImage &image, bool had_data,
 	if (image.isNull()) {
 		if (result.id > 0) {
 			result.action = bssh_graphics_result_t::ACKNOWLEDGE;
-			result.error = QByteArrayLiteral("EINVAL:could not load that image");
+			/* kitty's one answer for every medium that could not be read. */
+			result.error = controls.value(QStringLiteral("t"), QStringLiteral("d")) != QStringLiteral("d")
+			                       ? QByteArrayLiteral("EBADF:Failed to read image file")
+			                       : QByteArrayLiteral("EINVAL:could not load that image");
 		}
 		return result;
 	}

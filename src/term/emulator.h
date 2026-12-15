@@ -386,6 +386,14 @@ public:
 	void set_kitty_notification_support(const QByteArray &keys);
 
 	/*
+	 * Whether the program runs on this machine, so kitty graphics may name
+	 * a file or shared memory to read (t=f, t=t, t=s), as kitty, Ghostty
+	 * and WezTerm allow. Off by default and over SSH, where a path would
+	 * name a file here, not on the server.
+	 */
+	void set_local_media(bool local);
+
+	/*
 	 * Whether the shell's prompt now waiting asked for a click on it to
 	 * move the cursor there (OSC 133 A with kitty's click_events=1 or 2),
 	 * as kitty and Ghostty do it: by arrow keys. Off once the command

@@ -1,0 +1,48 @@
+# kitty's t=f, t=t, t=s (doc/terminal-standards.md, Graphics): only for a
+# program on this machine, with kitty's and Ghostty's checks.
+
+[[sabotage]]
+name = "a remote program may name a file"
+file = "src/term/graphics.cpp"
+find = '''		if (!allow_media || (medium != QStringLiteral("f")'''
+replace = '''		if ((medium != QStringLiteral("f")'''
+expect = "a_local_program_may_name_a_file_and_a_remote_one_may_not"
+
+[[sabotage]]
+name = "/proc and /sys are read"
+file = "src/term/graphics.cpp"
+find = '''	if (real.startsWith(QStringLiteral("/proc/")) || real.startsWith(QStringLiteral("/sys/"))'''
+replace = '''	if (false'''
+expect = "a_local_program_may_name_a_file_and_a_remote_one_may_not"
+
+[[sabotage]]
+name = "a FIFO is opened"
+file = "src/term/graphics.cpp"
+find = '''	if (::stat(QFile::encodeName(real).constData(), &info) != 0 || !S_ISREG(info.st_mode)) {'''
+replace = '''	if (::stat(QFile::encodeName(real).constData(), &info) != 0) {'''
+expect = "a_local_program_may_name_a_file_and_a_remote_one_may_not"
+
+[[sabotage]]
+name = "any temporary file is removed"
+file = "src/term/graphics.cpp"
+find = '''	                       || (medium == QStringLiteral("t") && real.contains(QStringLiteral("tty-graphics-protocol"))'''
+replace = '''	                       || (medium == QStringLiteral("t")'''
+expect = "a_local_program_may_name_a_file_and_a_remote_one_may_not"
+
+[[sabotage]]
+name = "the offset is ignored"
+file = "src/term/graphics.cpp"
+find = '''	if (!file.open(QIODevice::ReadOnly) || !file.seek(offset)) return QByteArray();'''
+replace = '''	if (!file.open(QIODevice::ReadOnly)) return QByteArray();'''
+expect = "a_local_program_may_name_a_file_and_a_remote_one_may_not"
+
+[[sabotage]]
+name = "a refusal says why"
+file = "src/term/graphics.cpp"
+find = '''			                       ? QByteArrayLiteral("EBADF:Failed to read image file")
+			                       : QByteArrayLiteral("EINVAL:could not load that image");
+		}'''
+replace = '''			                       ? QByteArrayLiteral("EBADF:not a regular file")
+			                       : QByteArrayLiteral("EINVAL:could not load that image");
+		}'''
+expect = "a_local_program_may_name_a_file_and_a_remote_one_may_not"

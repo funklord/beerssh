@@ -15,6 +15,7 @@ class graphics_test : public QObject {
 	Q_OBJECT
 
 private slots:
+	void a_local_program_may_name_a_file_and_a_remote_one_may_not();
 	void a_declared_size_that_overflows_is_refused();
 	void a_small_payload_that_decodes_huge_is_refused();
 	void a_chunked_transmission_cannot_grow_without_end();

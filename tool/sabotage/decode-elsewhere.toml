@@ -4,7 +4,7 @@
 [[sabotage]]
 name = "decoded on the drawing thread"
 file = "src/term/graphics.cpp"
-find = "\tif (may_defer && had_data && transmission.data.size() > BSSH_KITTY_DEFER_BYTES) {\n"
+find = "\tif (may_defer && had_data && (transmission.data.size() > BSSH_KITTY_DEFER_BYTES || from_medium)) {\n"
 replace = "\tif (false) {\n"
 expect = "a_large_picture_is_decoded_elsewhere_and_lands_in_order"
 

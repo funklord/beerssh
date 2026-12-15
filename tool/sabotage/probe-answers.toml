@@ -12,8 +12,8 @@
 [[sabotage]]
 name = "the kitty graphics query goes unanswered"
 file = "src/term/graphics.cpp"
-find = "\tif (action == QStringLiteral(\"q\")) {\n\t\tresult.action = bssh_graphics_result_t::ACKNOWLEDGE;\n\t\tresult.id = controls.value(QStringLiteral(\"i\")).toInt();\n\t\tif (bssh_decode_kitty_image(data, controls).isNull())\n\t\t\tresult.error = QByteArrayLiteral(\"EINVAL:could not load that image\");\n\t\treturn result;\n\t}"
-replace = "\t(void)0;"
+find = "\tif (action == QStringLiteral(\"q\")) {\n\t\tresult.action = bssh_graphics_result_t::ACKNOWLEDGE;\n\t\tresult.id = controls.value(QStringLiteral(\"i\")).toInt();\n\t\tif (bssh_decode_kitty_image(data, controls, transmission.allow_media).isNull())"
+replace = "\tif (false) {\n\t\tresult.action = bssh_graphics_result_t::ACKNOWLEDGE;\n\t\tresult.id = controls.value(QStringLiteral(\"i\")).toInt();\n\t\tif (bssh_decode_kitty_image(data, controls, transmission.allow_media).isNull())"
 expect = "the_kitty_graphics_query_is_answered"
 
 # And the answer itself, which is a separate line and a separate way to

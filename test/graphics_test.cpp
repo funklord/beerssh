@@ -11,6 +11,9 @@
 #include "ui/terminal_view.h"
 #include "term/screen.h"
 #include <climits>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include "graphics_test.h"
 #include "term/emulator.h"
@@ -2209,4 +2212,101 @@ void graphics_test::a_large_picture_is_decoded_elsewhere_and_lands_in_order() {
 	replay.set_quiet(false);
 	QVERIFY(!replay.decoding_picture());
 	QCOMPARE(replay.images().count(), 1);
+}
+
+/*
+ * kitty's t=f, t=t and t=s (doc/terminal-standards.md, Graphics), as kitty
+ * and Ghostty read them, and only for a program on this machine: a file
+ * read, a temporary one removed only where its name says it may be,
+ * shared memory read and removed; /proc, a FIFO and a remote program all
+ * answered with the one EBADF, the file left alone.
+ */
+void graphics_test::a_local_program_may_name_a_file_and_a_remote_one_may_not() {
+	QTemporaryDir dir(QDir::tempPath() + QStringLiteral("/bssh-graphics-XXXXXX"));
+	QVERIFY(dir.isValid());
+	/* Blue but for the last pixel, red: read from the wrong place, it shows. */
+	const QByteArray pixels = rgba_of(2, 2, qRgb(0, 0, 255)).left(12) + rgba_of(1, 1, qRgb(255, 0, 0));
+	const auto write = [](const QString &path, const QByteArray &bytes) {
+		QFile file(path);
+		return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+	};
+	/* The answer, once the read off the drawing thread is back: 5 s at most. */
+	const auto answer = [](bssh_emulator &emulator) {
+		QByteArray out;
+		for (int waited = 0; waited < 5000 && !out.contains("\x1b\\"); waited += 20) {
+			out += emulator.take_output();
+			if (!out.contains("\x1b\\")) QTest::qWait(20);
+		}
+		return out;
+	};
+
+	bssh_emulator local(40, 10);
+	local.set_cell_pixels(8, 16);
+	local.set_local_media(true);
+
+	/* A plain file: read, the picture kept, the file still there. */
+	const QString plain = dir.filePath(QStringLiteral("picture.rgba"));
+	QVERIFY(write(plain, QByteArray("head") + pixels));
+	local.feed(kitty_escape("Ga=t,t=f,f=32,s=2,v=2,O=4,i=11", plain.toUtf8()));
+	QCOMPARE(answer(local), QByteArrayLiteral("\x1b_Gi=11;OK\x1b\\"));
+	QVERIFY(QFile::exists(plain));
+	local.feed(QByteArrayLiteral("\x1b_Ga=p,i=11,q=2\x1b\\"));
+	QCOMPARE(shown_pixel(local, 0, 0), qRgb(0, 0, 255));
+	QCOMPARE(shown_pixel(local, 1, 1), qRgb(255, 0, 0));
+
+	/* A temporary one, named as kitty asks: read and removed. Not so named: kept. */
+	const QString temporary = dir.filePath(QStringLiteral("tty-graphics-protocol-1.rgba"));
+	QVERIFY(write(temporary, pixels));
+	local.feed(kitty_escape("Ga=t,t=t,f=32,s=2,v=2,i=12", temporary.toUtf8()));
+	QCOMPARE(answer(local), QByteArrayLiteral("\x1b_Gi=12;OK\x1b\\"));
+	QVERIFY(!QFile::exists(temporary));
+	local.feed(kitty_escape("Ga=t,t=t,f=32,s=2,v=2,i=13", plain.toUtf8() + QByteArray()));
+	answer(local);
+	QVERIFY(QFile::exists(plain));
+
+	/* Shared memory by its name: read and removed. */
+	const QByteArray shm_name = "bssh-graphics-test-" + QByteArray::number(QCoreApplication::applicationPid());
+	if (QFileInfo(QStringLiteral("/dev/shm")).isDir()) {
+		QVERIFY(write(QStringLiteral("/dev/shm/") + QString::fromLatin1(shm_name), pixels));
+		local.feed(kitty_escape("Ga=t,t=s,f=32,s=2,v=2,i=14", shm_name));
+		QCOMPARE(answer(local), QByteArrayLiteral("\x1b_Gi=14;OK\x1b\\"));
+		QVERIFY(!QFile::exists(QStringLiteral("/dev/shm/") + QString::fromLatin1(shm_name)));
+	}
+
+	/*
+	 * The system's files: /sys's say 4096 bytes and hold text enough for
+	 * a 2x2 picture, so only the rule refuses them.
+	 */
+	QString system_file;
+	for (const QString &candidate : { QStringLiteral("/sys/devices/system/cpu/cpu0/topology/core_cpus_list"),
+	                                  QStringLiteral("/sys/devices/system/cpu/modalias"),
+	                                  QStringLiteral("/sys/kernel/mm/transparent_hugepage/enabled"),
+	                                  QStringLiteral("/sys/power/state") }) {
+		QFile probe(candidate);
+		if (probe.open(QIODevice::ReadOnly) && probe.readAll().size() >= 16) {
+			system_file = candidate;
+			break;
+		}
+	}
+	if (system_file.isEmpty()) qWarning("no /sys file of 16 bytes here: the /sys rule goes unchecked");
+	if (!system_file.isEmpty()) {
+		local.feed(kitty_escape("Ga=t,t=f,f=32,s=2,v=2,i=15", system_file.toUtf8()));
+		QCOMPARE(answer(local), QByteArrayLiteral("\x1b_Gi=15;EBADF:Failed to read image file\x1b\\"));
+	}
+	/* Not a regular file: a FIFO, whose read would wait for ever, refused. */
+	const QString fifo = dir.filePath(QStringLiteral("fifo"));
+	QVERIFY(::mkfifo(QFile::encodeName(fifo).constData(), 0600) == 0);
+	local.feed(kitty_escape("Ga=t,t=f,f=32,s=2,v=2,S=16,i=16", fifo.toUtf8()));
+	QCOMPARE(answer(local), QByteArrayLiteral("\x1b_Gi=16;EBADF:Failed to read image file\x1b\\"));
+	/* Whatever happened, nothing is left waiting on it. */
+	const int writer = ::open(QFile::encodeName(fifo).constData(), O_WRONLY | O_NONBLOCK);
+	if (writer >= 0) ::close(writer);
+
+	/* A program over SSH: refused alike, the named file untouched. */
+	bssh_emulator remote(40, 10);
+	remote.set_cell_pixels(8, 16);
+	QVERIFY(write(temporary, pixels));
+	remote.feed(kitty_escape("Ga=t,t=t,f=32,s=2,v=2,i=17", temporary.toUtf8()));
+	QCOMPARE(answer(remote), QByteArrayLiteral("\x1b_Gi=17;EBADF:Failed to read image file\x1b\\"));
+	QVERIFY(QFile::exists(temporary));
 }
