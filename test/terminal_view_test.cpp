@@ -6868,3 +6868,55 @@ void terminal_view_test::a_pixel_mouse_hears_a_move_within_a_cell() {
 	QCOMPARE(xs.at(1), xs.at(0) + 1);
 	QVERIFY(xs.at(0) > view.cell_width() * 2 - 2);
 }
+
+/*
+ * DECDWL and DECDHL: the line's cells carry its size, and it is drawn
+ * twice as wide -- ink in cells 2 and 3 for two letters -- and DECDHL's
+ * halves differ, each its half of a taller glyph.
+ */
+void terminal_view_test::double_size_lines_are_drawn_double() {
+	const auto drawn = [](const QByteArray &bytes, bssh_emulator *keep) {
+		bssh_emulator local(20, 3);
+		bssh_emulator &emulator = keep ? *keep : local;
+		emulator.feed(bytes + "\x1b[?25l");
+		bssh_terminal_view view;
+		QJsonObject settings;
+		settings.insert(QStringLiteral("font_family"), QStringLiteral("dejavu-sans-mono"));
+		settings.insert(QStringLiteral("font_size"), 11);
+		bssh_apply_appearance(&view, settings);
+		view.attach_screen(&emulator.screen());
+		view.set_colour_scheme(QStringLiteral("default"));
+		view.resize(20 * 16, 3 * 32);
+		view.show();
+		if (!QTest::qWaitForWindowExposed(&view)) return QImage();
+		QImage image = view.grab().toImage();
+		image.setText(QStringLiteral("cw"), QString::number(view.cell_width()));
+		image.setText(QStringLiteral("ch"), QString::number(view.cell_height()));
+		return image;
+	};
+	const auto ink = [](const QImage &image, int x0, int x1, int y0, int y1) {
+		const QRgb background = image.pixel(image.width() - 1, image.height() - 1);
+		for (int y = y0; y < y1; ++y)
+			for (int x = x0; x < x1; ++x)
+				if (image.pixel(x, y) != background) return true;
+		return false;
+	};
+
+	bssh_emulator wide(20, 3);
+	const QImage plain = drawn("WW", nullptr);
+	const QImage doubled = drawn("\x1b#6WW", &wide);
+	QVERIFY(wide.screen().cell(0, 0).style & bssh_cell_t::LINE_WIDE);
+	const int cw = plain.text(QStringLiteral("cw")).toInt(), ch = plain.text(QStringLiteral("ch")).toInt();
+	QVERIFY(!ink(plain, 2 * cw + 2, 4 * cw, 2, ch - 1));
+	QVERIFY(ink(doubled, 2 * cw + 2, 4 * cw, 2, ch - 1));
+
+	bssh_emulator tall(20, 3);
+	const QImage halves = drawn("\x1b#3W\r\n\x1b#4W", &tall);
+	QCOMPARE(int(tall.screen().cell(0, 0).style & bssh_cell_t::LINE_SIZE), int(bssh_cell_t::LINE_TALL));
+	QCOMPARE(int(tall.screen().cell(1, 0).style & bssh_cell_t::LINE_SIZE), int(bssh_cell_t::LINE_SIZE));
+	QVERIFY(ink(halves, 0, 2 * cw, 0, ch));
+	QVERIFY(ink(halves, 0, 2 * cw, ch, 2 * ch));
+	/* Row for row, below the grid's one-pixel inset (BSSH_GRID_INSET_PX):
+	 * the top half and the bottom half of one tall W are not alike. */
+	QVERIFY(halves.copy(0, 1, 2 * cw, ch) != halves.copy(0, 1 + ch, 2 * cw, ch));
+}

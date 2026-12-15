@@ -2633,6 +2633,25 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		int regional_run = 0;
 		int flag_drawn_to = -1;
 
+		/*
+		 * DEC's double-size lines: libvterm lays such a line out in half
+		 * the columns, and it is drawn twice as wide -- DECDHL's halves
+		 * twice as tall as well, each showing its half -- by scaling the
+		 * row, clipped to its own band. Drawn at normal size until
+		 * 2026-12-15.
+		 */
+		const quint8 line_size = cell_at(0).style & bssh_cell_t::LINE_SIZE;
+		if (line_size) {
+			const int top = row * m_cell_height;
+			const bool tall = line_size & bssh_cell_t::LINE_TALL;
+			const bool lower = line_size == bssh_cell_t::LINE_SIZE;
+			painter.save();
+			painter.setClipRect(QRect(0, top, cols * m_cell_width, m_cell_height), Qt::IntersectClip);
+			painter.translate(0, top - (lower ? m_cell_height : 0));
+			painter.scale(2, tall ? 2 : 1);
+			painter.translate(0, -top);
+		}
+
 		bssh_kitty_placeholder_t left_placeholder;
 		for (int col = 0; col < cols; ++col) {
 			const bssh_cell_t &cell = cell_at(col);
@@ -2894,6 +2913,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		}
 
 		flush_run();
+		if (line_size) painter.restore();
 	}
 
 	/* The second of the two image passes: everything at z >= 0, over the
@@ -2908,6 +2928,16 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		const int x = m_screen->cursor_col() * m_cell_width;
 		const int y = m_screen->cursor_row() * m_cell_height;
 		const bssh_cell_t &cell = m_screen->cell(m_screen->cursor_row(), m_screen->cursor_col());
+
+		/* On a double-size line the cursor is as wide as its cell. */
+		const bool cursor_doubled = cell.style & bssh_cell_t::LINE_SIZE;
+		if (cursor_doubled) {
+			painter.save();
+			painter.scale(2, 1);
+		}
+		const auto unscale = qScopeGuard([&painter, cursor_doubled] {
+			if (cursor_doubled) painter.restore();
+		});
 
 		/*
 		 * Underline and bar are thin marks laid over the cell, so the

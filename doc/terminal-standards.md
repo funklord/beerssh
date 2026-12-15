@@ -185,7 +185,7 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| DECDHL / DECDWL double height and width lines | VT100 | **no** -- half-width row layout only; drawn at normal size | **no** -- not emitted |
+| DECDHL / DECDWL double height and width lines | VT100 | **partial** -- drawn double, the cursor with them; a kept shell's repaint and a reflow draw them at normal size | **no** -- not emitted |
 
 ### Rectangles
 

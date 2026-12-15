@@ -2249,6 +2249,10 @@ bssh_cell_t bssh_emulator_private::convert_cell(const VTermScreenCell &source) c
 	if (source.attrs.conceal) cell.style |= bssh_cell_t::CONCEAL;
 	if (source.attrs.prompt) cell.style |= bssh_cell_t::PROMPT;
 	if (source.attrs.overline) cell.style |= bssh_cell_t::OVERLINE;
+	/* DECDHL top, DECDHL bottom, DECDWL: see bssh_cell_t::LINE_SIZE. */
+	if (source.attrs.dhl == 1) cell.style |= bssh_cell_t::LINE_TALL;
+	else if (source.attrs.dhl == 2) cell.style |= bssh_cell_t::LINE_SIZE;
+	else if (source.attrs.dwl) cell.style |= bssh_cell_t::LINE_WIDE;
 	return cell;
 }
 

@@ -1,0 +1,22 @@
+# DECDWL and DECDHL (doc/terminal-standards.md): drawn double.
+
+[[sabotage]]
+name = "the line's size is not kept"
+file = "src/term/emulator_vterm.cpp"
+find = "\telse if (source.attrs.dwl) cell.style |= bssh_cell_t::LINE_WIDE;\n"
+replace = ""
+expect = "double_size_lines_are_drawn_double"
+
+[[sabotage]]
+name = "drawn at normal size"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tpainter.scale(2, tall ? 2 : 1);\n"
+replace = ""
+expect = "double_size_lines_are_drawn_double"
+
+[[sabotage]]
+name = "both halves draw the top"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tpainter.translate(0, top - (lower ? m_cell_height : 0));\n"
+replace = "\t\t\tpainter.translate(0, top);\n"
+expect = "double_size_lines_are_drawn_double"

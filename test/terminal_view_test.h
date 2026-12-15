@@ -116,6 +116,7 @@ private slots:
 	void a_placeholder_cell_draws_its_piece_of_the_picture();
 	void blinking_text_blinks_and_only_while_it_is_there();
 	void a_pixel_mouse_hears_a_move_within_a_cell();
+	void double_size_lines_are_drawn_double();
 	void session_records_what_the_client_wrote();
 	void session_reports_every_state_on_the_way_up();
 	void a_hosts_resolved_font_reaches_its_view();

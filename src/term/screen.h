@@ -113,7 +113,15 @@ struct bssh_cell_t {
 		UNDERLINE_STYLE = 0x07, /* an underline_t */
 		CONCEAL         = 0x08, /* SGR 8: drawn as a space, copied as text */
 		PROMPT          = 0x10, /* written while a shell drew its prompt (OSC 133) */
-		OVERLINE        = 0x20  /* SGR 53: a line over the cell */
+		OVERLINE        = 0x20, /* SGR 53: a line over the cell */
+		/*
+		 * The line the cell is on, DEC's double sizes: LINE_WIDE alone
+		 * is DECDWL, LINE_TALL alone DECDHL's top half, both its bottom.
+		 * Every cell of a line carries it, as libvterm keeps it.
+		 */
+		LINE_WIDE       = 0x40,
+		LINE_TALL       = 0x80,
+		LINE_SIZE       = 0xc0
 	};
 	quint8 style;
 
