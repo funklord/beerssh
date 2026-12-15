@@ -874,6 +874,55 @@ void terminal_view_test::shrinking_the_scrollback_brings_the_view_back_with_it()
 }
 
 /*
+ * OSC 133 past the prompt marks, as kitty, Ghostty and foot use it: the
+ * exit status a shell reports (D) kept by its command, a failed one marked
+ * beside its prompt; the last command's output selected whole; and a click
+ * on the line being typed moving the cursor there by arrow keys, where
+ * the prompt asked for it (click_events=1) -- never once the command runs.
+ */
+void terminal_view_test::a_commands_status_output_and_clicks_follow_its_marks() {
+	bssh_terminal_view view;
+	show_and_resize(view, 640, 320);
+
+	bssh_emulator emulator(view.cols(), view.rows());
+	view.attach_screen(&emulator.screen());
+	view.attach_scrollback(&emulator.scrollback());
+	view.attach_emulator(&emulator);
+
+	emulator.feed("\x1b]133;A\x07$ \x1b]133;B\x07true\r\n\x1b]133;C\x07");
+	emulator.feed("\x1b]133;D;0\x07");
+	emulator.feed("\x1b]133;A\x07$ \x1b]133;B\x07" "false\r\n\x1b]133;C\x07one\r\ntwo\r\n");
+	emulator.feed("\x1b]133;D;1\x07");
+	emulator.feed("\x1b]133;A;k=s\x07> \r\n");
+	emulator.feed("\x1b]133;A;click_events=1\x07$ \x1b]133;B\x07" "abcdef");
+
+	const QList<bssh_emulator::command_mark_t> marks = emulator.command_marks();
+	QCOMPARE(marks.size(), 3);
+	QCOMPARE(marks.at(0).status, 0);
+	QCOMPARE(marks.at(1).status, 1);
+	QCOMPARE(marks.at(1).line, marks.at(0).line + 1);
+	QCOMPARE(marks.at(2).status, -1);
+
+	QVERIFY(view.select_command_output());
+	QCOMPARE(view.selection_text().trimmed(), QStringLiteral("one\ntwo"));
+
+	/* Click two cells left of the cursor, on the prompt's line: two Lefts. */
+	QVERIFY(emulator.clicks_move_cursor());
+	emulator.take_output();
+	const QRect cursor = view.cursor_cell_rect();
+	view.clear_selection();
+	QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier,
+	                  QPoint(cursor.left() - 2 * view.cell_width() + 1, cursor.center().y()));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[D\x1b[D"));
+
+	/* Running, the click is the terminal's again. */
+	emulator.feed("\r\n\x1b]133;C\x07");
+	QVERIFY(!emulator.clicks_move_cursor());
+	QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, QPoint(cursor.left() + 1, cursor.center().y()));
+	QCOMPARE(emulator.take_output(), QByteArray());
+}
+
+/*
  * Previous and next prompt (sec 7.0e): each jump puts the line a marked
  * prompt starts on at the top, back through the history and forward again
  * to the live screen, and says when there is none further. A prompt that

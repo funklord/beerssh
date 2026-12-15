@@ -1,0 +1,37 @@
+# OSC 133 past prompt marks (doc/terminal-standards.md, OSC): exit status
+# per command, the last command's output selected, and click_events.
+
+[[sabotage]]
+name = "an exit status is not kept"
+file = "src/term/emulator_vterm.cpp"
+find = '''		command_marks.last().status = status;'''
+replace = '''		;'''
+expect = "a_commands_status_output_and_clicks_follow_its_marks"
+
+[[sabotage]]
+name = "a continuation prompt starts a command"
+file = "src/term/emulator_vterm.cpp"
+find = '''			if (part == "k=s" || part == "k=c") return;'''
+replace = '''			;'''
+expect = "a_commands_status_output_and_clicks_follow_its_marks"
+
+[[sabotage]]
+name = "the output includes its prompt"
+file = "src/ui/terminal_view.cpp"
+find = '''	while (start <= last && prompt_on(start)) ++start;'''
+replace = '''	;'''
+expect = "a_commands_status_output_and_clicks_follow_its_marks"
+
+[[sabotage]]
+name = "a running command still takes clicks"
+file = "src/term/emulator_vterm.cpp"
+find = '''	if (kind == "C" || kind == "D") prompt_clicks = false;'''
+replace = '''	;'''
+expect = "a_commands_status_output_and_clicks_follow_its_marks"
+
+[[sabotage]]
+name = "a click moves the cursor the wrong way"
+file = "src/ui/terminal_view.cpp"
+find = '''		m_emulator->send_key(col > from ? bssh_emulator::KEY_RIGHT : bssh_emulator::KEY_LEFT, 0);'''
+replace = '''		m_emulator->send_key(col > from ? bssh_emulator::KEY_LEFT : bssh_emulator::KEY_RIGHT, 0);'''
+expect = "a_commands_status_output_and_clicks_follow_its_marks"

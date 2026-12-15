@@ -7115,6 +7115,13 @@ void bssh_main_window::build_menu_bar() {
 		if (m_terminal_view) m_terminal_view->jump_to_prompt(1);
 	});
 	m_session_actions.append(next_prompt);
+	/* Its output whole, ready to copy, as kitty and Ghostty offer it. */
+	QAction *command_output = view->addAction(tr("Select Last Command's &Output"));
+	command_output->setObjectName(QStringLiteral("menu_select_command_output"));
+	connect(command_output, &QAction::triggered, this, [this] {
+		if (m_terminal_view) m_terminal_view->select_command_output();
+	});
+	m_session_actions.append(command_output);
 
 	view->addSeparator();
 

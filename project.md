@@ -7244,6 +7244,19 @@ Down, set in Shortcuts), so the touch corner's menus have them too
   none, so a prompt that wrapped is one prompt.
 - **Not carried by a kept shell's history wire or its repaint**, for
   sec 7.0c's reason: lines fetched from a helper have no marks.
+- **Past the prompt, 2026-12-15** (the holder: kitty, Ghostty and foot
+  do more). D's exit status is kept per command and a failed one is
+  marked with a red bar beside its prompt line, as Ghostty marks it; View
+  has Select Last Command's Output, from the line after the prompt to the
+  line before the next, as kitty's and Ghostty's selection takes it; and
+  kitty's `click_events=1` or `2` on A makes a click on the line being
+  typed move the cursor there by arrow keys, until C. `k=s`/`k=c`
+  continuation prompts start no command. **The statuses are a list of
+  lines** -- the option rejected above for the marks themselves -- since a
+  cell has no bit left for them: kept by the line A was on and forgotten
+  at a resize, so a phone turned loses the red bars, never the prompts.
+  `terminal_view_test::a_commands_status_output_and_clicks_follow_its_marks`,
+  sabotages in `tool/sabotage/shell-marks.toml`.
 
 ### 7.1 Modern terminal extensions — **[DECIDED to support, tiered]**
 

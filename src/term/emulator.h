@@ -338,6 +338,28 @@ public:
 	 */
 	bool kitty_virtual_placement(int image_id, int placement_id, QImage *image, int *cols, int *rows) const;
 
+	/*
+	 * Each command a shell marked with OSC 133 (sec 7.0e): the line its
+	 * prompt started on, counted as the view counts lines (the history's
+	 * base, then the history, then the screen), and the exit status its
+	 * D reported, -1 where none came. Oldest first, at most
+	 * BSSH_MAX_COMMAND_MARKS; forgotten when the terminal is resized,
+	 * since lines are counted again then, and on a reset.
+	 */
+	struct command_mark_t {
+		qint64 line;
+		int status;
+	};
+	QList<command_mark_t> command_marks() const;
+
+	/*
+	 * Whether the shell's prompt now waiting asked for a click on it to
+	 * move the cursor there (OSC 133 A with kitty's click_events=1 or 2),
+	 * as kitty and Ghostty do it: by arrow keys. Off once the command
+	 * starts (C) or ends (D).
+	 */
+	bool clicks_move_cursor() const;
+
 	/* OSC 9;4's state and percent, as progress_changed() last said. */
 	int progress_state() const;
 	int progress_percent() const;

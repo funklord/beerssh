@@ -189,6 +189,9 @@ public:
 	int cell_width() const { return m_cell_width; }
 	int cell_height() const { return m_cell_height; }
 
+	/* Where the cursor cell is drawn, in widget coordinates. */
+	QRect cursor_cell_rect() const;
+
 	/*
 	 * The resolved base font the grid draws with, exposed so a test can
 	 * confirm what the view actually built -- the font is painted rather
@@ -511,6 +514,8 @@ public:
 	 * line is not currently on screen.
 	 */
 	bool cell_at(const QPoint &point, qint64 &line, int &col) const;
+	/* A click on the line being typed, where the shell asked for it. */
+	bool click_moves_cursor(const QPoint &point);
 	QRect cell_rect(qint64 line, int col) const;
 	void set_scroll_offset(int lines);
 	void scroll_by(int lines);
@@ -634,6 +639,16 @@ public:
 	 * this is line zero to the last line rather than anything special.
 	 */
 	void select_all();
+
+	/*
+	 * The output of a command a shell marked (OSC 133): from the line
+	 * after its prompt to the line before the next one, as Ghostty's
+	 * triple-click and kitty's last-command-output take it. The command
+	 * whose prompt is at or above `line`, or with -1 the last one that
+	 * finished -- the one before the prompt now waiting. False, and the
+	 * selection as it was, where there is no such output.
+	 */
+	bool select_command_output(qint64 line = -1);
 
 	/*
 	 * Find (project.md sec 6.4): search the scrollback and the screen for
@@ -1445,9 +1460,6 @@ private:
 	 * happens where it is.
 	 */
 	void hold_cursor_on();
-
-	/* Where the cursor cell is drawn, in widget coordinates. */
-	QRect cursor_cell_rect() const;
 
 	/* The drawer on the right edge, inside the scrollbar: a handle closed,
 	 * the height of the terminal open. */

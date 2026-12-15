@@ -38,6 +38,9 @@ int kitty_modifier_bits(quint8 modifiers) {
 /* A frame held for its sound: why it waited, and for how long. */
 Q_LOGGING_CATEGORY(bssh_media_hold_log, "bssh.media.hold", QtInfoMsg)
 
+/* The commands a shell marked with OSC 133 that are remembered, newest kept. */
+const int BSSH_MAX_COMMAND_MARKS = 1000;
+
 /* A terminal written out for another build to read (export_rendering). */
 Q_LOGGING_CATEGORY(bssh_term_log, "bssh.term", QtInfoMsg)
 
@@ -145,6 +148,12 @@ struct bssh_emulator_private {
 
 	/* OSC 99: the pieces of kitty notifications not yet finished, by id. */
 	QHash<QByteArray, QPair<QByteArray, QByteArray>> pending_notifications;
+
+	/* OSC 133: the commands a shell marked, oldest first. */
+	QList<bssh_emulator::command_mark_t> command_marks;
+	bool prompt_clicks = false;
+	void shell_mark(const QByteArray &text);
+	qint64 cursor_line() const;
 
 	/* OSC 9;4: the progress a program reports. */
 	int progress_state = 0;
@@ -1606,6 +1615,7 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 			else if (kind == 'B' || kind == 'C' || kind == 'D')
 				vterm_state_set_prompt(vterm_obtain_state(self->vt), 0);
 		}
+		if (bssh_accumulate(self->osc_buffer, self->osc_oversized, frag)) self->shell_mark(self->osc_buffer);
 		return 1;
 	}
 
@@ -2630,6 +2640,8 @@ void bssh_emulator::resize(int cols, int rows) {
 	m_private->resizing = true;
 	vterm_screen_callbacks_pushline_with_cells(m_private->vts);
 	vterm_set_size(m_private->vt, rows, cols);
+	/* Lines are counted again after a reflow: the marks would point elsewhere. */
+	m_private->command_marks.clear();
 	vterm_screen_callbacks_pushline_without_cells(m_private->vts);
 	m_private->resizing = false;
 	if (narrower_or_wider) m_private->scrollback.rewrap(cols, row_is_continuation(0));
@@ -3936,6 +3948,8 @@ void bssh_emulator::reset_modes() {
 	 */
 	m_private->graphics = bssh_graphics_transmission_t();
 	m_private->kitty_kept.clear();
+	m_private->command_marks.clear();
+	m_private->prompt_clicks = false;
 	m_private->kitty_virtual.clear();
 
 	/* A frame held for its sound is let go: the reset is the cure for a stuck one. */
@@ -4684,6 +4698,51 @@ QByteArray bssh_emulator::export_rendering() {
 	qCDebug(bssh_term_log, "rendered the terminal for another build: %d history lines, %lld bytes",
 	        history, static_cast<long long>(out.size()));
 	return out;
+}
+
+qint64 bssh_emulator_private::cursor_line() const {
+	VTermPos cursor;
+	vterm_state_get_cursorpos(vterm_obtain_state(vt), &cursor);
+	return scrollback.base() + scrollback.count() + cursor.row;
+}
+
+/*
+ * OSC 133 whole: A (or kitty's P) starts a command where the cursor is,
+ * unless it is a continuation prompt (k=s, k=c), and D;status ends the
+ * latest with its exit status. Kept per command so a failed one can be
+ * shown (Ghostty marks it; kitty and Ghostty jump between them).
+ */
+void bssh_emulator_private::shell_mark(const QByteArray &text) {
+	const QList<QByteArray> parts = text.split(';');
+	const QByteArray kind = parts.value(0);
+	if (kind == "C" || kind == "D") prompt_clicks = false;
+	if (kind == "A" || kind == "P") {
+		for (const QByteArray &part : parts.mid(1))
+			if (part == "click_events=1" || part == "click_events=2") prompt_clicks = true;
+		for (const QByteArray &part : parts.mid(1))
+			if (part == "k=s" || part == "k=c") return;
+		const qint64 line = cursor_line();
+		if (!command_marks.isEmpty() && command_marks.last().line == line) return;
+		command_marks.append({ line, -1 });
+		while (command_marks.size() > BSSH_MAX_COMMAND_MARKS) command_marks.removeFirst();
+		return;
+	}
+	if (kind == "D" && !command_marks.isEmpty() && command_marks.last().status < 0) {
+		bool number = false;
+		const int status = parts.value(1).toInt(&number);
+		if (!number) return;
+		command_marks.last().status = status;
+		qCDebug(bssh_term_log, "a command ended with status %d", status);
+		if (status != 0) notify_damaged();
+	}
+}
+
+bool bssh_emulator::clicks_move_cursor() const {
+	return m_private->prompt_clicks;
+}
+
+QList<bssh_emulator::command_mark_t> bssh_emulator::command_marks() const {
+	return m_private->command_marks;
 }
 
 QByteArray bssh_emulator::export_state() {

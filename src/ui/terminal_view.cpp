@@ -2916,6 +2916,20 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		if (line_size) painter.restore();
 	}
 
+	/*
+	 * A command that failed, as its shell reported (OSC 133 D): a bar
+	 * down the left of its prompt's line, as Ghostty marks one. Over the
+	 * cells' backgrounds, in the grid's first pixels, so it takes no column.
+	 */
+	if (m_emulator) {
+		const qint64 top = line_for_row(0);
+		for (const bssh_emulator::command_mark_t &mark : m_emulator->command_marks()) {
+			if (mark.status <= 0 || mark.line < top || mark.line >= top + rows) continue;
+			painter.fillRect(QRect(0, int(mark.line - top) * m_cell_height, qMax(2, m_cell_width / 4), m_cell_height),
+			                 QColor(0xe0, 0x40, 0x40));
+		}
+	}
+
 	/* The second of the two image passes: everything at z >= 0, over the
 	 * text it covers. The z < 0 pass ran before the cells were drawn. */
 	draw_images(painter, offset, false);
@@ -3245,6 +3259,59 @@ bool bssh_terminal_view::has_selection() const {
 
 void bssh_terminal_view::set_long_press_menu(bool enabled) {
 	m_long_press->set_enabled(enabled);
+}
+
+bool bssh_terminal_view::select_command_output(qint64 line) {
+	if (!m_screen) return false;
+	const int cols = m_screen->cols();
+	const auto prompt_on = [this, cols](qint64 at) {
+		for (int col = 0; col < cols; ++col)
+			if (cell_for_line(at, col).style & bssh_cell_t::PROMPT) return true;
+		return false;
+	};
+	const qint64 history = m_scrollback ? m_scrollback->count() : 0;
+	const qint64 first = history_base() + history - available_history();
+	const qint64 last = history_base() + history + m_screen->rows() - 1;
+
+	/* The prompt the output belongs to: at or above the line asked about,
+	 * or with -1 the one before the prompt at the bottom. */
+	qint64 prompt = -1;
+	if (line < 0) {
+		qint64 at = last;
+		while (at >= first && !prompt_on(at)) --at;
+		while (at >= first && prompt_on(at)) --at;
+		line = at;
+	}
+	for (qint64 at = qMin(line, last); at >= first; --at) {
+		if (prompt_on(at)) {
+			prompt = at;
+			break;
+		}
+	}
+	if (prompt < 0) return false;
+
+	qint64 start = prompt;
+	while (start <= last && prompt_on(start)) ++start;
+	qint64 end = start;
+	while (end <= last && !prompt_on(end)) ++end;
+	--end;
+	/* A prompt with no output after it, or one still waiting for a command. */
+	while (end >= start) {
+		bool blank = true;
+		for (int col = 0; col < cols && blank; ++col)
+			blank = cell_for_line(end, col).attrs & bssh_cell_t::UNWRITTEN;
+		if (!blank) break;
+		--end;
+	}
+	if (end < start) return false;
+
+	m_selection_anchor_line = start;
+	m_selection_anchor_col = 0;
+	m_selection_focus_line = end;
+	m_selection_focus_col = qMax(0, cols - 1);
+	update();
+	note_selection_changed();
+	return true;
 }
 
 void bssh_terminal_view::select_all() {
@@ -4293,8 +4360,34 @@ void bssh_terminal_view::mouseReleaseEvent(QMouseEvent *event) {
 	}
 
 	m_selecting = false;
+	/* A click, not a drag, on a prompt that asked for clicks to move its cursor. */
+	if (!has_selection() && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier)
+		click_moves_cursor(event->pos());
 	note_selection_changed();
 	event->accept();
+}
+
+/*
+ * kitty's click_events (OSC 133 A), as kitty and Ghostty answer it: the
+ * cursor moved along the line being typed by as many arrow keys as there
+ * are characters between it and the click. Only on the live screen, the
+ * cursor's own line, and never in a program reading the mouse itself.
+ */
+bool bssh_terminal_view::click_moves_cursor(const QPoint &point) {
+	if (!m_emulator || !m_screen || !m_emulator->clicks_move_cursor()) return false;
+	if (m_scroll_offset != 0 || m_emulator->mouse_reporting()) return false;
+	qint64 line = 0;
+	int col = 0;
+	if (!cell_at(point, line, col)) return false;
+	if (line != line_for_row(m_screen->cursor_row())) return false;
+	const int from = m_screen->cursor_col();
+	if (col == from) return false;
+	int steps = 0;
+	for (int at = qMin(col, from); at < qMax(col, from); ++at)
+		if (m_screen->cell(m_screen->cursor_row(), at).width != 0) ++steps;
+	for (int i = 0; i < steps; ++i)
+		m_emulator->send_key(col > from ? bssh_emulator::KEY_RIGHT : bssh_emulator::KEY_LEFT, 0);
+	return steps > 0;
 }
 
 void bssh_terminal_view::request_input_panel() {
