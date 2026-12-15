@@ -8463,7 +8463,9 @@ void bssh_main_window::update_window_title() {
 	 * cause: the title was a side effect of an event rather than a
 	 * function of what is on screen.
 	 */
-	setWindowTitle(bssh_expand_window_title(m_window_title_format, m_current));
+	/* A program's OSC 9;4 progress in front, where a taskbar shows it. */
+	const QString progress = m_current ? m_current->progress_prefix() : QString();
+	setWindowTitle(progress + bssh_expand_window_title(m_window_title_format, m_current));
 }
 
 void bssh_main_window::update_status() {

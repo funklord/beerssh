@@ -399,7 +399,7 @@ void bssh_pane_bar::refresh() {
 	for (int i = 0; i < m_bar->count(); ++i) {
 		bssh_session *session = session_at(i);
 		if (!session) continue;
-		m_bar->setTabText(i, session->title());
+		m_bar->setTabText(i, session->tab_title());
 		m_bar->setTabToolTip(i, bssh_plain_tooltip(session->profile().target()));
 		m_bar->setTabIcon(i, QIcon(bssh_tab_status::dot(size, bssh_tab_status::state_for(session))));
 	}

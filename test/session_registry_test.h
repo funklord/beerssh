@@ -44,6 +44,7 @@ private slots:
 	void a_store_view_touches_nothing_of_the_users();
 	void a_bell_rings_whoever_is_looking_unless_silenced();
 	void a_notification_reaches_whoever_is_not_looking();
+	void a_programs_progress_is_on_its_tab();
 	void turning_scrollback_off_actually_turns_it_off();
 
 	/* sec 8.3's window title, which is a format rather than a choice. */

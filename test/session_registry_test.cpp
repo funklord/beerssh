@@ -1874,3 +1874,22 @@ void session_registry_test::the_terminals_list_names_a_host_one_on() {
 	QVERIFY2(texts.contains(QStringLiteral("far  (1 window)  on box")), qPrintable(texts.join(QLatin1Char('|'))));
 	QVERIFY2(texts.contains(QStringLiteral("work  (3 windows)")), qPrintable(texts.join(QLatin1Char('|'))));
 }
+
+/* OSC 9;4 in front of the tab's title, and a change says the title changed. */
+void session_registry_test::a_programs_progress_is_on_its_tab() {
+	bssh_profile_t profile;
+	profile.name = QStringLiteral("build");
+	profile.host = QStringLiteral("example.invalid");
+	bssh_session session(profile);
+	QSignalSpy changed(&session, &bssh_session::title_changed);
+
+	QCOMPARE(session.tab_title(), QStringLiteral("build"));
+	session.emulator()->feed(QByteArrayLiteral("\x1b]9;4;1;45\x07"));
+	QCOMPARE(session.tab_title(), QStringLiteral("45% build"));
+	QCOMPARE(session.title(), QStringLiteral("build"));
+	QCOMPARE(changed.count(), 1);
+	session.emulator()->feed(QByteArrayLiteral("\x1b]9;4;3\x07"));
+	QCOMPARE(session.tab_title(), QStringLiteral("busy build"));
+	session.emulator()->feed(QByteArrayLiteral("\x1b]9;4;0\x07"));
+	QCOMPARE(session.tab_title(), QStringLiteral("build"));
+}

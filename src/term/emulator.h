@@ -326,6 +326,10 @@ public:
 	/* OSC 22's current pointer name; empty for the terminal's own. */
 	QString pointer_shape() const;
 
+	/* OSC 9;4's state and percent, as progress_changed() last said. */
+	int progress_state() const;
+	int progress_percent() const;
+
 	/*
 	 * Focus reporting, DEC mode 1004 (sec 7.1, tier 1).
 	 *
@@ -587,6 +591,13 @@ signals:
 	 * the screen are known (sec 7.0d).
 	 */
 	void notification_requested(const QString &title, const QString &body);
+
+	/*
+	 * OSC 9;4, a program's progress (ConEmu's, which Windows Terminal,
+	 * winget, cargo and systemd send): state 0 none, 1 going, 2 failed,
+	 * 3 going with no measure, 4 paused; percent 0 to 100.
+	 */
+	void progress_changed(int state, int percent);
 
 	/* The media APC's sound, for whoever plays it. */
 	void media_stream_opened(int stream, int rate, int channels);

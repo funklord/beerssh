@@ -148,6 +148,9 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	connect(m_emulator, &bssh_emulator::media_stream_closed, m_media_audio,
 	        [this](int stream) { m_media_audio->close(stream); });
 
+	/* OSC 9;4: a change of progress is a change of what the tab says. */
+	connect(m_emulator, &bssh_emulator::progress_changed, this, [this] { emit title_changed(); });
+
 	connect(m_emulator, &bssh_emulator::title_changed, this, [this](const QString &title) {
 		m_remote_title = title;
 		emit title_changed();
@@ -268,6 +271,22 @@ void bssh_session::set_settings(const QJsonObject &settings) {
 	}
 
 	emit settings_changed();
+}
+
+QString bssh_session::progress_prefix() const {
+	const int state = m_emulator->progress_state();
+	const int percent = m_emulator->progress_percent();
+	switch (state) {
+	case 1: return tr("%1% ").arg(percent);
+	case 2: return tr("failed %1% ").arg(percent);
+	case 3: return tr("busy ");
+	case 4: return tr("paused %1% ").arg(percent);
+	default: return QString();
+	}
+}
+
+QString bssh_session::tab_title() const {
+	return progress_prefix() + title();
 }
 
 QString bssh_session::title() const {

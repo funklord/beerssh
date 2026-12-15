@@ -108,6 +108,14 @@ public:
 	 */
 	QString title() const;
 
+	/*
+	 * title() with what a program's OSC 9;4 says in front of it -- "45% ",
+	 * "failed 45% ", "busy ", "paused 45% " -- for a tab and a window
+	 * title. Not part of title(), which is also what is saved.
+	 */
+	QString tab_title() const;
+	QString progress_prefix() const;
+
 	bssh_ssh_session::state_t state() const;
 	bool is_live() const;
 

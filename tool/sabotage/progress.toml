@@ -1,0 +1,36 @@
+# OSC 9;4 (doc/terminal-standards.md): a program's progress on its tab.
+
+[[sabotage]]
+name = "the progress is taken for a message"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (command == 9 && payload.startsWith(\"4;\")) {\n"
+replace = "\tif (false) {\n"
+expect = "a_programs_progress_is_kept_until_it_ends"
+
+[[sabotage]]
+name = "the percent is not bounded"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (parts.size() > 2 && !parts.at(2).isEmpty()) percent = qBound(0, parts.at(2).toInt(), 100);\n"
+replace = "\t\tif (parts.size() > 2 && !parts.at(2).isEmpty()) percent = parts.at(2).toInt();\n"
+expect = "a_programs_progress_is_kept_until_it_ends"
+
+[[sabotage]]
+name = "a reset leaves it"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (self->progress_state != 0) {\n\t\t\tself->progress_state = 0;\n"
+replace = "\t\tif (false) {\n\t\t\tself->progress_state = 0;\n"
+expect = "a_programs_progress_is_kept_until_it_ends"
+
+[[sabotage]]
+name = "the tab does not show it"
+file = "src/model/session.cpp"
+find = "\treturn progress_prefix() + title();\n"
+replace = "\treturn title();\n"
+expect = "a_programs_progress_is_on_its_tab"
+
+[[sabotage]]
+name = "the tab is not told"
+file = "src/model/session.cpp"
+find = "\tconnect(m_emulator, &bssh_emulator::progress_changed, this, [this] { emit title_changed(); });\n"
+replace = ""
+expect = "a_programs_progress_is_on_its_tab"

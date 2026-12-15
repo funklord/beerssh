@@ -125,6 +125,13 @@ struct bssh_emulator_private {
 	/* OSC 22: the pointer asked for, and kitty's stack of them. */
 	QString pointer_shape;
 	QStringList pointer_stack;
+
+	/* OSC 99: the pieces of kitty notifications not yet finished, by id. */
+	QHash<QByteArray, QPair<QByteArray, QByteArray>> pending_notifications;
+
+	/* OSC 9;4: the progress a program reports. */
+	int progress_state = 0;
+	int progress_percent = 0;
 	void report_size();
 
 	/*
@@ -671,6 +678,12 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		self->in_band_resize = false;
 		self->alternate_scroll = true;
 		self->pointer_stack.clear();
+		self->pending_notifications.clear();
+		if (self->progress_state != 0) {
+			self->progress_state = 0;
+			self->progress_percent = 0;
+			emit self->owner->progress_changed(0, 0);
+		}
 		if (!self->pointer_shape.isEmpty()) {
 			self->pointer_shape.clear();
 			emit self->owner->pointer_shape_changed(QString());
@@ -1399,6 +1412,26 @@ int on_osc_notify(int command, const QByteArray &payload, bssh_emulator_private 
 	if (!self->features.enabled(bssh_term_features_t::NOTIFICATIONS)) return 1;
 
 	QByteArray title, body;
+	/*
+	 * 9;4;state;percent, ConEmu's progress bar: not a message, but the
+	 * one numbered form worth taking. A state past 4 is not one; a
+	 * percent outside 0 to 100 is clamped, an absent one keeps the last.
+	 */
+	if (command == 9 && payload.startsWith("4;")) {
+		const QList<QByteArray> parts = payload.split(';');
+		bool numeric = false;
+		const int state = parts.value(1).toInt(&numeric);
+		if (!numeric || state < 0 || state > 4) return 1;
+		int percent = self->progress_percent;
+		if (parts.size() > 2 && !parts.at(2).isEmpty()) percent = qBound(0, parts.at(2).toInt(), 100);
+		if (state == 0) percent = 0;
+		if (state == self->progress_state && percent == self->progress_percent) return 1;
+		self->progress_state = state;
+		self->progress_percent = percent;
+		emit self->owner->progress_changed(state, percent);
+		return 1;
+	}
+
 	if (command == 9) {
 		int digits = 0;
 		while (digits < payload.size() && payload.at(digits) >= '0' && payload.at(digits) <= '9') ++digits;
@@ -1414,6 +1447,56 @@ int on_osc_notify(int command, const QByteArray &payload, bssh_emulator_private 
 
 	const QString shown_title = notification_text(title, 120);
 	const QString shown_body = notification_text(body, 500);
+	if (shown_title.isEmpty() && shown_body.isEmpty()) return 1;
+	emit self->owner->notification_requested(shown_title, shown_body);
+	return 1;
+}
+
+/*
+ * OSC 99, kitty's notifications: "metadata ; payload", the metadata
+ * colon-separated keys. p= says what the payload is (title, the default,
+ * or body), e=1 that it is base64, d=0 that more of the same notification
+ * (i=) follows; d=1, the default, shows it. The pieces of one are held
+ * until then, a few notifications and a few kilobytes at most: a program
+ * that never finishes one costs no more than that. The p=? query and the
+ * actions, urgency and icons are not taken: what is shown is the title
+ * and the body, as for OSC 9 and 777.
+ */
+const int BSSH_MAX_PENDING_NOTIFICATIONS = 8;
+const int BSSH_MAX_NOTIFICATION_BYTES = 4096;
+
+int on_osc_kitty_notify(const QByteArray &payload, bssh_emulator_private *self) {
+	if (!self->features.enabled(bssh_term_features_t::NOTIFICATIONS)) return 1;
+
+	const int split = payload.indexOf(';');
+	const QByteArray metadata = split < 0 ? payload : payload.left(split);
+	QByteArray data = split < 0 ? QByteArray() : payload.mid(split + 1);
+
+	QHash<QByteArray, QByteArray> keys;
+	for (const QByteArray &pair : metadata.split(':')) {
+		const int equals = pair.indexOf('=');
+		if (equals > 0) keys.insert(pair.left(equals), pair.mid(equals + 1));
+	}
+	const QByteArray kind = keys.value("p", "title");
+	if (kind != "title" && kind != "body") return 1;
+	if (keys.value("e") == "1") data = QByteArray::fromBase64(data);
+
+	const QByteArray id = keys.value("i").left(64);
+	auto found = self->pending_notifications.find(id);
+	if (found == self->pending_notifications.end()) {
+		if (self->pending_notifications.size() >= BSSH_MAX_PENDING_NOTIFICATIONS)
+			self->pending_notifications.erase(self->pending_notifications.begin());
+		found = self->pending_notifications.insert(id, QPair<QByteArray, QByteArray>());
+	}
+	QByteArray &part = kind == "title" ? found->first : found->second;
+	part.append(data.left(qMax(0, BSSH_MAX_NOTIFICATION_BYTES - int(part.size()))));
+
+	if (keys.value("d", "1") == "0") return 1;
+
+	const QPair<QByteArray, QByteArray> whole = *found;
+	self->pending_notifications.erase(found);
+	const QString shown_title = notification_text(whole.first, 120);
+	const QString shown_body = notification_text(whole.second, 500);
 	if (shown_title.isEmpty() && shown_body.isEmpty()) return 1;
 	emit self->owner->notification_requested(shown_title, shown_body);
 	return 1;
@@ -1468,7 +1551,7 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
 	if (command != 1337 && command != 8 && command != 4
 	    && command != 10 && command != 11 && command != 12 && command != 7
-	    && command != 9 && command != 777 && command != 133 && command != 22) {
+	    && command != 9 && command != 777 && command != 133 && command != 22 && command != 99) {
 		return 0;
 	}
 
@@ -1496,6 +1579,7 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 
 	if (command == 9 || command == 777) return on_osc_notify(command, self->osc_buffer, self);
 	if (command == 22) return on_osc_pointer(self->osc_buffer, self);
+	if (command == 99) return on_osc_kitty_notify(self->osc_buffer, self);
 
 	/*
 	 * Where the shell is (sec 6.4): OSC 7, and iTerm2's CurrentDir for the
@@ -3712,6 +3796,14 @@ void bssh_emulator::reset_modes() {
 	m_private->schedule_animation();
 
 	m_private->notify_damaged();
+}
+
+int bssh_emulator::progress_state() const {
+	return m_private->progress_state;
+}
+
+int bssh_emulator::progress_percent() const {
+	return m_private->progress_percent;
 }
 
 QString bssh_emulator::pointer_shape() const {

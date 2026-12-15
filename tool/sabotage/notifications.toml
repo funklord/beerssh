@@ -26,8 +26,8 @@ expect = "a_program_can_ask_for_a_notification"
 [[sabotage]]
 name = "notifications ignore their switch"
 file = "src/term/emulator_vterm.cpp"
-find = "\tif (!self->features.enabled(bssh_term_features_t::NOTIFICATIONS)) return 1;\n"
-replace = ""
+find = "int on_osc_notify(int command, const QByteArray &payload, bssh_emulator_private *self) {\n\tif (!self->features.enabled(bssh_term_features_t::NOTIFICATIONS)) return 1;\n"
+replace = "int on_osc_notify(int command, const QByteArray &payload, bssh_emulator_private *self) {\n"
 expect = "a_program_can_ask_for_a_notification"
 
 [[sabotage]]

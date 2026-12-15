@@ -82,6 +82,8 @@ private slots:
 	void a_pushed_title_comes_back_when_popped();
 	void the_unit_id_is_answered_with_zeros();
 	void a_program_chooses_the_pointer_over_its_screen();
+	void a_programs_progress_is_kept_until_it_ends();
+	void a_kitty_notification_is_shown_when_it_is_whole();
 	void the_last_column_survives_the_canonical_erase();
 	void resize_keeps_existing_text();
 	void a_rotation_and_back_keeps_the_prompt();

@@ -1,0 +1,22 @@
+# OSC 99 (doc/terminal-standards.md): kitty's notifications, in pieces.
+
+[[sabotage]]
+name = "shown before it is whole"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (keys.value(\"d\", \"1\") == \"0\") return 1;\n"
+replace = ""
+expect = "a_kitty_notification_is_shown_when_it_is_whole"
+
+[[sabotage]]
+name = "base64 is shown as it came"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (keys.value(\"e\") == \"1\") data = QByteArray::fromBase64(data);\n"
+replace = ""
+expect = "a_kitty_notification_is_shown_when_it_is_whole"
+
+[[sabotage]]
+name = "a close is shown as a title"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (kind != \"title\" && kind != \"body\") return 1;\n"
+replace = ""
+expect = "a_kitty_notification_is_shown_when_it_is_whole"

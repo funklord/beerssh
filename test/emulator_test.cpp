@@ -4548,3 +4548,63 @@ void emulator_test::overline_reaches_the_cell_and_stays() {
 	const QByteArray reply = emulator.take_output();
 	QVERIFY2(reply.contains("53"), reply.constData());
 }
+
+/*
+ * OSC 9;4 (doc/terminal-standards.md): state and percent, clamped, an
+ * absent percent kept, 0 ending it, a reset ending it; not a notification.
+ */
+void emulator_test::a_programs_progress_is_kept_until_it_ends() {
+	bssh_emulator emulator(20, 3);
+	QSignalSpy progress(&emulator, &bssh_emulator::progress_changed);
+	QSignalSpy notified(&emulator, &bssh_emulator::notification_requested);
+
+	emulator.feed(QByteArrayLiteral("\x1b]9;4;1;45\x07"));
+	QCOMPARE(emulator.progress_state(), 1);
+	QCOMPARE(emulator.progress_percent(), 45);
+	emulator.feed(QByteArrayLiteral("\x1b]9;4;2\x1b\\"));
+	QCOMPARE(emulator.progress_state(), 2);
+	QCOMPARE(emulator.progress_percent(), 45);
+	emulator.feed(QByteArrayLiteral("\x1b]9;4;1;250\x07"));
+	QCOMPARE(emulator.progress_percent(), 100);
+	emulator.feed(QByteArrayLiteral("\x1b]9;4;7;10\x07"));
+	QCOMPARE(emulator.progress_state(), 1);
+	emulator.feed(QByteArrayLiteral("\x1b]9;4;0\x07"));
+	QCOMPARE(emulator.progress_state(), 0);
+	QCOMPARE(progress.count(), 4);
+
+	emulator.feed(QByteArrayLiteral("\x1b]9;4;3\x07\x1b" "c"));
+	QCOMPARE(emulator.progress_state(), 0);
+	QCOMPARE(notified.count(), 0);
+}
+
+/*
+ * OSC 99 (doc/terminal-standards.md): title and body in pieces, base64
+ * or not, shown when d=1 arrives; a single one shown at once; the other
+ * payload kinds and the feature switched off show nothing.
+ */
+void emulator_test::a_kitty_notification_is_shown_when_it_is_whole() {
+	bssh_emulator emulator(20, 3);
+	QSignalSpy spy(&emulator, &bssh_emulator::notification_requested);
+
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=1:d=0;Build\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=1:d=0:p=body;all \x1b\\"));
+	QCOMPARE(spy.count(), 0);
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=1:p=body:e=1;") + QByteArray("done").toBase64() + "\x1b\\");
+	QCOMPARE(spy.count(), 1);
+	QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("Build"));
+	QCOMPARE(spy.at(0).at(1).toString(), QStringLiteral("all done"));
+
+	emulator.feed(QByteArrayLiteral("\x1b]99;;Hello\x1b\\"));
+	QCOMPARE(spy.count(), 2);
+	QCOMPARE(spy.at(1).at(0).toString(), QStringLiteral("Hello"));
+
+	emulator.feed(QByteArrayLiteral("\x1b]99;i=2:p=close;gone\x1b\\\x1b]99;i=3:p=?;what\x1b\\"));
+	QCOMPARE(spy.count(), 2);
+
+	bssh_term_features_t features = emulator.features();
+	features.set(bssh_term_features_t::NOTIFICATIONS, false);
+	emulator.set_features(features);
+	emulator.feed(QByteArrayLiteral("\x1b]99;;Hello\x1b\\"));
+	QCOMPARE(spy.count(), 2);
+	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t(' '));
+}
