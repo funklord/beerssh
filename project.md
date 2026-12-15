@@ -22722,7 +22722,12 @@ source" (going there aborted that install, answered over SSH as
 `installed se.vibes.beerssh` with status 0 -- 1.0 to 1.02-004, the first
 install date kept, beersshd now its installer of record. The third went
 through in five seconds with beersshd in the background and nothing
-asked. A tap first brought back the Settings page the installer's task
+asked. **Seen on the Fold, 2026-12-15**, 1.02-011 to -012: the holder
+tapped Update, then chose to install without Play Protect's scan, and the
+login printed `installed se.vibes.beerssh`, status 0. beersshd then
+installed itself the same way: the login was cut off (ssh's 255) as
+Android replaced the process, and it was serving again within a minute,
+1.02-012, its own installer of record. A tap first brought back the Settings page the installer's task
 still held; the question now opens in a task of its own. The path must be a
 file inside the folder once links are followed, plain characters, ending
 in `.apk`; the answer comes back the way Pair Over Fuzznet's does.

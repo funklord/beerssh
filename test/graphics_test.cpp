@@ -1828,7 +1828,7 @@ void graphics_test::a_rectangle_written_into_the_shown_frame_changes_only_that()
 	emulator.feed(QByteArrayLiteral("\x1b[?2026h")
 	              + kitty_escape(QByteArrayLiteral("Ga=f,i=1,r=1,x=2,y=3,s=2,v=2,X=1,f=32"),
 	                             rgba_of(2, 2, qRgb(0, 255, 0))));
-	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=1;OK\x1b\\"));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=1,r=1;OK\x1b\\"));
 	QCOMPARE(announced.count(), before);
 	emulator.feed(QByteArrayLiteral("\x1b[?2026l"));
 	QCOMPARE(announced.count(), before + 1);
@@ -1841,7 +1841,11 @@ void graphics_test::a_rectangle_written_into_the_shown_frame_changes_only_that()
 
 	/* A frame that does not exist is refused, not invented. */
 	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=f,i=1,r=5,s=1,v=1,f=32"), rgba_of(1, 1, 0)));
-	QVERIFY(emulator.take_output().startsWith("\x1b_Gi=1;ENOENT"));
+	QVERIFY(emulator.take_output().startsWith("\x1b_Gi=1,r=5;ENOENT"));
+
+	/* A transmission names no frame, even with r= in it, as kitty's. */
+	emulator.feed(kitty_escape(QByteArrayLiteral("Ga=t,f=32,s=1,v=1,i=7,r=1"), rgba_of(1, 1, 0)));
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b_Gi=7;OK\x1b\\"));
 }
 
 void graphics_test::frames_are_added_shown_and_composed() {

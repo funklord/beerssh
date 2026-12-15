@@ -38,7 +38,7 @@ qtty asks about first it does without when the answer is no.
 |---|---|---|---|
 | C0 controls: BEL BS HT LF VT FF CR SO SI | ECMA-48 / VT100 | **yes** -- BEL raises bell; SO/SI shift G1/G0 | **partial** -- emits CR LF between rows and BEL for the bell only |
 | Cursor movement: CUU CUD CUF CUB CUP HVP CHA VPA VPR HPA HPR CNL CPL | ECMA-48 | **yes** -- all listed handled by libvterm | **partial** -- CUP only (CSI row;col H); no relative moves |
-| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **no** -- repaints every cell; no ED/EL/ICH/DCH/IL/DL |
+| Erase and edit: ED EL ECH ICH DCH IL DL | ECMA-48 | **yes** | **no** -- writes only the cells that differ from what it last wrote, each run addressed with CUP; no ED/EL/ICH/DCH/IL/DL |
 | Scroll: SU SD, IND NEL RI | ECMA-48 / VT100 | **yes** -- ESC D/E/M hoisted to C1 IND/NEL/RI | **no** -- no SU/SD/IND/RI; scrolling is a repaint |
 | REP (repeat last graphic character) | ECMA-48 | **yes** -- ignored with nothing to repeat (vterm-patch/0019) | **no** -- not emitted; identical cells written out |
 | DECSTBM top and bottom margins | VT100 | **yes** -- invalid region ignored as xterm (patch 0022) | **no** -- no scroll regions set |
@@ -167,7 +167,7 @@ qtty asks about first it does without when the answer is no.
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
 | Sixel images (DCS q) | VT340 | **yes** -- libsixel; not in Android build (BSSH_NO_SIXEL) | **detects** -- DA1 attribute 4, else TERM guess when silent |
-| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks, animation frames (a=f, a=a, a=c, d=f) played and bounded; no file/shm | **detects** -- APC G query i=31 (and zlib i=32) before use |
+| kitty graphics protocol (APC G) | kitty | **partial** -- direct base64, zlib (o=z), store and place (a=t, a=p, p=, C=1, x y w h), every d= but image numbers, answers as q= asks (naming the frame, r=, for a=f and a=a, as kitty's), animation frames (a=f, a=a, a=c, d=f) played and bounded; no file/shm | **detects** -- APC G query i=31 (and zlib i=32) before use; frame edits (a=f, r=1, X=1) where an edit of a stored pixel, i=34, answers OK: a picture replacing the one before it at the same place and size goes out as the rectangle that changed; paced by the OK answers, at most two unanswered, new pictures held rather than queued |
 | kitty graphics query (a=q) | kitty | **yes** -- loads the pixel; OK where a transmit would draw, else EINVAL | **uses** -- i=31 raw and i=32 compressed, answered OK or not |
 | kitty graphics zlib payloads (o=z) | kitty | **yes** -- inflated under the largest image's size | **detects** -- sent compressed only where the i=32 query answered OK and i=33, a payload that will not inflate, did not |
 | kitty Unicode placeholders (U+10EEEE) | kitty | **yes** -- virtual placements (U=1), id in the foreground colour, placement id in the underline colour, row, column and top byte from kitty's diacritics, bare cells following the one before; ids below 2^31 | **detects** -- only inside tmux, with kitty and truecolour proven |
@@ -274,6 +274,32 @@ any good TUI library does: write only cells that changed, move with
 relative and short forms (CUF, CHA, CR), clear with EL and ECH, repeat
 with REP, scroll with a region and SU/SD rather than a repaint, and
 bracket each update in `?2026`.
+
+**qtty's answer** (2026-12-15): agreed, all of it, and built in this order.
+
+- **Store once, place often**: already so -- one `a=T` per picture, `a=p`
+  after it, `a=d,d=a` (lower case) at the head of a frame that has
+  pictures. One frame, one bracket: already so where `?2026` is answered.
+- **Send only what changed**: built. Text is written only where it differs
+  from what qtty last wrote (its 90dda61). A picture that replaces the one
+  before it at the same cells and stored size takes over its id and goes
+  out as `a=f,r=1,X=1` with the rectangle that changed -- nothing at all
+  when no pixel did -- where an edit of a stored pixel (`i=34`) answers
+  `i=34,r=1;OK` and the broken-zlib control is refused. Measured in kitty:
+  the raster example's 12 s went from 1.54 MB to 248 KB, every frame after
+  the first an edit of about 45x17 pixels.
+- **Pace by the answers**: built. Transmissions and edits lose `q=2` where
+  the terminal answered the query; once it has answered a picture, a frame
+  that finds two unanswered holds its new pictures -- the last one at those
+  cells placed again -- and the next frame carries the newest. Text frames
+  carry on meanwhile. Unanswered for 2 s is lost; a terminal that answers
+  no picture in 2 s is not asked again.
+- **EL, ECH, REP, scroll regions**: after the pacing.
+- **The clock**: agreed as written. qtty asks `a=q` in its batched query,
+  fenced by DA1, and gives an application a small sender -- open a stream,
+  write PCM, close it, and stamp a frame with a stream's sample -- which does
+  nothing where the answer did not come. The socket is used where named, and
+  in-band pieces otherwise.
 
 Who builds what: BeerSSH the kitty parts above (store, place, frames,
 replies), the `media` APC with playback, and the forward; qtty the

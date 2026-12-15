@@ -3180,6 +3180,15 @@ void bssh_emulator_private::kitty_answer(const bssh_graphics_result_t &result,
 	QByteArray answer = QByteArrayLiteral("\x1b_Gi=") + QByteArray::number(result.id);
 	const int placement_id = result.controls.value(QStringLiteral("p")).toInt();
 	if (placement_id > 0) answer += ",p=" + QByteArray::number(placement_id);
+	/*
+	 * kitty names the frame in its answer to a=f and a=a, OK or not, and a
+	 * program that asked for an edit of frame 1 reads `i=N,r=1;OK` as the
+	 * yes: qtty sends no frame edits where the r= is missing.
+	 */
+	const int frame = result.controls.value(QStringLiteral("r")).toInt();
+	if (frame > 0 && (result.action == bssh_graphics_result_t::FRAME
+	                  || result.action == bssh_graphics_result_t::ANIMATE))
+		answer += ",r=" + QByteArray::number(frame);
 	reply(answer + ';' + (error.isEmpty() ? QByteArrayLiteral("OK") : error)
 	      + QByteArrayLiteral("\x1b\\"));
 }

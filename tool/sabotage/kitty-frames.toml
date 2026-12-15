@@ -71,3 +71,17 @@ file = "src/term/emulator_vterm.cpp"
 find = "\t\tanimation->frames = animation->frames.mid(0, 1);\n"
 replace = ""
 expect = "frames_are_bounded_and_d_f_drops_them"
+
+[[sabotage]]
+name = "a frame's answer does not name the frame"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tanswer += \",r=\" + QByteArray::number(frame);"
+replace = "\t\t;"
+expect = "a_rectangle_written_into_the_shown_frame_changes_only_that"
+
+[[sabotage]]
+name = "every answer names a frame"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (frame > 0 && (result.action == bssh_graphics_result_t::FRAME"
+replace = "\tif (frame > 0 && (true || result.action == bssh_graphics_result_t::FRAME"
+expect = "a_rectangle_written_into_the_shown_frame_changes_only_that"
