@@ -1,0 +1,39 @@
+Text from the embedder: vterm_state_write_text
+
+kitty's text sizing (OSC 66) carries the text to show inside an OSC,
+which only the embedder parses. To show it, the embedder needs to write
+it at the cursor with the pen, as the stream's own text is written:
+this exposes the state's text path for that. Called from within a
+parser callback it is safe, since only the state is touched.
+
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -488,6 +488,8 @@
+  * A and B, which the embedder parses). Unlike the rest of the pen, SGR 0
+  * leaves it: a prompt resets its colours as it pleases. A reset clears it. */
+ void vterm_state_set_prompt(VTermState *state, int prompt);
++/* Writes text as if it had come in the stream, at the cursor with the pen. */
++void vterm_state_write_text(VTermState *state, const char *bytes, size_t len);
+ int  vterm_state_get_penattr(const VTermState *state, VTermAttr attr, VTermValue *val);
+ int  vterm_state_set_termprop(VTermState *state, VTermProp prop, VTermValue *val);
+ void vterm_state_focus_in(VTermState *state);
+--- a/src/state.c
++++ b/src/state.c
+@@ -2893,3 +2893,17 @@
+       vterm_push_output_sprintf_str(vt, 0, true, "");
+   }
+ }
++
++/* Text from the embedder, through the same path as the stream's own text:
++ * kitty's OSC 66 carries text inside an OSC, which only the embedder parses.
++ * Safe from within a parser callback, since only the state is touched. */
++void vterm_state_write_text(VTermState *state, const char *bytes, size_t len)
++{
++  size_t done = 0;
++  while(done < len) {
++    int eaten = on_text(bytes + done, len - done, state);
++    if(eaten <= 0)
++      break;
++    done += eaten;
++  }
++}

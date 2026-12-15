@@ -160,7 +160,7 @@ qtty asks about first it does without when the answer is no.
 | Desktop notifications: OSC 9, OSC 777, OSC 99 | iTerm2 / urxvt / kitty | **partial** -- all three notify; 9 and 777 when not looked at. 99 as kitty and foot do it on a Linux desktop: i=, title, body and buttons in pieces and base64, a=focus/report, c=1 close reports, p=close, p=alive, p=? (answered with what the platform does), u=, w=, o=, through the desktop's notification service. Not icons or sounds; on Android, and where no service runs, shown plain and nothing reported back | **no** -- no OSC 9/777/99 |
 | OSC 9;4 progress bar | ConEmu / Windows Terminal | **yes** -- in front of the tab's and the window's title: 45%, failed, busy, paused | **no** -- no OSC 9;4 |
 | OSC 22 mouse pointer shape | xterm / kitty | **yes** -- CSS and X11 names, kitty's push, pop and ? query; unknown names refused | **no** -- no OSC 22 |
-| OSC 66 text sizing | kitty | **no** -- OSC 66 not handled | **no** -- no OSC 66 |
+| OSC 66 text sizing | kitty | **partial** -- as foot: the text written with the pen, w= the cells it takes (padded); s=, n/d, v, h read and the text shown at the ordinary size (vterm-patch/0035) | **no** -- no OSC 66 |
 
 ### Graphics
 

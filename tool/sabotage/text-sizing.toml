@@ -1,0 +1,15 @@
+# kitty's OSC 66 at foot's level (doc/terminal-standards.md, OSC).
+
+[[sabotage]]
+name = "w= does not take its cells"
+file = "src/term/emulator_vterm.cpp"
+find = '''			vterm_state_write_text(state, pad.constData(), size_t(pad.size()));'''
+replace = '''			;'''
+expect = "sized_text_takes_the_cells_it_says"
+
+[[sabotage]]
+name = "sized text is not shown"
+file = "src/term/emulator_vterm.cpp"
+find = '''	vterm_state_write_text(state, text.constData(), size_t(text.size()));'''
+replace = '''	;'''
+expect = "sized_text_takes_the_cells_it_says"

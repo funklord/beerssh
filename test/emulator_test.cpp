@@ -2636,6 +2636,29 @@ QString history_text(const bssh_emulator &emulator, int index) {
  * session moved into a build that cannot read the other's export is drawn
  * from (the holder, 2026-12-15: a restart from 1.02-008 lost every screen).
  */
+/*
+ * kitty's OSC 66 as foot does it: the text written with the pen, w= the
+ * cells it takes -- padded where it would take fewer -- and s=, n/d shown
+ * at the ordinary size; what could move the cursor dropped from the text.
+ */
+void emulator_test::sized_text_takes_the_cells_it_says() {
+	bssh_emulator emulator(20, 3);
+	emulator.feed("\x1b[1m\x1b]66;w=3;A\x07" "B");
+	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t('A'));
+	QVERIFY(emulator.screen().cell(0, 0).attrs & bssh_cell_t::BOLD);
+	QCOMPARE(emulator.screen().cell(0, 3).ch, char32_t('B'));
+
+	emulator.feed("\r\n\x1b[0m\x1b]66;s=2:n=1:d=2;Hi\x1b\\" "!");
+	QCOMPARE(emulator.screen().cell(1, 0).ch, char32_t('H'));
+	QCOMPARE(emulator.screen().cell(1, 1).ch, char32_t('i'));
+	QCOMPARE(emulator.screen().cell(1, 2).ch, char32_t('!'));
+
+	emulator.feed("\r\n\x1b]66;w=1;x\ry\x07");
+	QCOMPARE(emulator.screen().cell(2, 0).ch, char32_t('x'));
+	QCOMPARE(emulator.screen().cell(2, 1).ch, char32_t('y'));
+	QCOMPARE(emulator.screen().cursor_col(), 2);
+}
+
 void emulator_test::a_rendering_draws_the_terminal_again_in_a_fresh_one() {
 	bssh_emulator from(20, 4);
 	for (int i = 1; i <= 6; ++i) from.feed("line " + QByteArray::number(i) + "\r\n");

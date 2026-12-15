@@ -7276,6 +7276,29 @@ Down, set in Shortcuts), so the touch corner's menus have them too
   `terminal_view_test::a_commands_status_output_and_clicks_follow_its_marks`,
   sabotages in `tool/sabotage/shell-marks.toml`.
 
+### 7.0f kitty's text sizing, OSC 66, as foot has it -- **[BUILT 2026-12-15]**
+
+The holder asked for it beside kitty, Ghostty, WezTerm and foot (who
+have, measured that day: kitty all of it, foot `w=` only, Ghostty parsing
+it and drawing nothing, WezTerm none). Built to foot's level: the text
+written at the cursor with the pen, and `w=` making it take exactly that
+many cells -- padded where libvterm counts it narrower -- which is what a
+program wants when it and the terminal disagree about an emoji's or a
+cluster's width. `s=`, `n/d`, `v` and `h` are read and the text is shown
+at the ordinary size, as kitty tells programs to expect from a terminal
+without them. The text reaches libvterm through
+`vterm_state_write_text` (`vterm-patch/0035`), which runs the stream's own
+text path from inside the OSC callback without touching the parser.
+
+**Scaled text is the open part, and it is large**: a cell holds one
+character and libvterm's screen two columns at most, so a block of
+`s*w` by `s` cells holding one run of text needs a cell kind the screen,
+the history, a reflow, the export and the view all know -- what kitty
+built as its multicell. Not started; its first step would be that cell
+kind in `bssh_screen` with libvterm's cells under it left blank.
+`emulator_test::sized_text_takes_the_cells_it_says`, sabotages in
+`tool/sabotage/text-sizing.toml`.
+
 ### 7.1 Modern terminal extensions — **[DECIDED to support, tiered]**
 
 VT100/xterm is the floor, not the target. Terminals have moved a long way

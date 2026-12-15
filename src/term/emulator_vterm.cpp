@@ -1605,6 +1605,48 @@ int on_osc_kitty_notify(const QByteArray &payload, bssh_emulator_private *self) 
 }
 
 /*
+ * kitty's text sizing, OSC 66 (doc/terminal-standards.md), as foot does
+ * it: the text written at the cursor with the pen, and with w= taking
+ * exactly that many cells -- the program saying how wide its text is, so
+ * an emoji or a cluster the two sides count differently does not shift
+ * the line. s=, n/d, v and h are read and set aside: the text is shown at
+ * the ordinary size, which a program asking for more must accept from a
+ * terminal that has not got it (kitty's own advice).
+ */
+const int BSSH_MAX_SIZED_TEXT_BYTES = 4096;
+
+int on_osc_text_size(const QByteArray &payload, bssh_emulator_private *self) {
+	const int split = payload.indexOf(';');
+	if (split < 0) return 1;
+	int width = 0;
+	for (const QByteArray &pair : payload.left(split).split(':')) {
+		if (pair.startsWith("w=")) width = qBound(0, pair.mid(2).toInt(), 7);
+	}
+	QByteArray text = payload.mid(split + 1).left(BSSH_MAX_SIZED_TEXT_BYTES);
+	/* Text only: what could move the cursor or start a sequence is dropped.
+	 * libvterm's text path drops C0 itself (measured); this does not lean on it. */
+	text.removeIf([](char c) { return (uchar(c) < 0x20) || uchar(c) == 0x7f; });
+	if (text.isEmpty()) return 1;
+
+	VTermState *state = vterm_obtain_state(self->vt);
+	VTermPos before;
+	vterm_state_get_cursorpos(state, &before);
+	vterm_state_write_text(state, text.constData(), size_t(text.size()));
+	if (width > 0) {
+		VTermPos after;
+		vterm_state_get_cursorpos(state, &after);
+		const int used = after.row == before.row ? after.col - before.col : width;
+		if (used < width) {
+			const QByteArray pad(width - used, ' ');
+			vterm_state_write_text(state, pad.constData(), size_t(pad.size()));
+		}
+		qCDebug(bssh_term_log, "OSC 66: %lld bytes in %d cells, asked for %d", static_cast<long long>(text.size()),
+		        used, width);
+	}
+	return 1;
+}
+
+/*
  * OSC 22, the mouse pointer's shape (xterm; kitty's push and pop):
  * "name" or "=name" sets it, ">name" pushes it, "<" pops back to the one
  * before, and an empty name is the terminal's own. A program drawing a
@@ -1653,7 +1695,8 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
 	if (command != 1337 && command != 8 && command != 4
 	    && command != 10 && command != 11 && command != 12 && command != 7
-	    && command != 9 && command != 777 && command != 133 && command != 22 && command != 99) {
+	    && command != 9 && command != 777 && command != 133 && command != 22 && command != 99
+	    && command != 66) {
 		return 0;
 	}
 
@@ -1682,6 +1725,7 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 
 	if (command == 9 || command == 777) return on_osc_notify(command, self->osc_buffer, self);
 	if (command == 22) return on_osc_pointer(self->osc_buffer, self);
+	if (command == 66) return on_osc_text_size(self->osc_buffer, self);
 	if (command == 99) return on_osc_kitty_notify(self->osc_buffer, self);
 
 	/*
