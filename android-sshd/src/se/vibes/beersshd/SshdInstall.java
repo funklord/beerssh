@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageInstaller;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,6 +20,8 @@ import android.util.Log;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 import java.io.OutputStream;
 
 /*
@@ -38,6 +41,16 @@ import java.io.OutputStream;
  *
  * The answer goes back by nativeInstalled, once; a token the C++ side no
  * longer holds is ignored there, so answering twice is harmless.
+ *
+ * An answer counts only for the install it was made for: the installer's
+ * session id and the package must be the ones this install read and
+ * committed. On the Fold (2026-12-15) a login asking for hydra was told
+ * `installed se.vibes.snurra`, another session's install at the same
+ * moment, and hydra was not installed; twice before that a login waited
+ * past ten minutes with no answer at all. Not reproduced on the API 36
+ * emulator, where two at once were each answered right. So an answer that
+ * names another session or package is logged and dropped, and every
+ * install has a deadline, not only one waiting for a tap.
  */
 public class SshdInstall {
 
@@ -48,6 +61,18 @@ public class SshdInstall {
 	private static final int NOTIFICATION_BASE = 7300;
 	private static final long CONFIRM_MS = 10 * 60 * 1000;
 	private static final long CHECK_MS = 30 * 1000;
+	private static final long ANSWER_MS = 5 * 60 * 1000;
+	private static final String EXTRA_SESSION = "se.vibes.beersshd.session";
+
+	/* What an install committed, until it is answered. */
+	private static final class waiting {
+		int session;
+		String name;
+		long deadline;
+		boolean asked;
+	}
+
+	private static final Map<Long, waiting> g_waiting = new HashMap<>();
 	private static final String TAG = "beersshd.install";
 
 	private static native void nativeInstalled(long token, boolean installed, String message);
@@ -80,6 +105,13 @@ public class SshdInstall {
 		int id;
 		try {
 			id = installer.createSession(params);
+			waiting entry = new waiting();
+			entry.session = id;
+			entry.name = name;
+			entry.deadline = SystemClock.elapsedRealtime() + ANSWER_MS;
+			synchronized (g_waiting) {
+				g_waiting.put(token, entry);
+			}
 			try (PackageInstaller.Session session = installer.openSession(id);
 			     InputStream in = new FileInputStream(file);
 			     OutputStream out = session.openWrite("base.apk", 0, file.length())) {
@@ -90,13 +122,15 @@ public class SshdInstall {
 			}
 		} catch (Exception error) {
 			Log.w(TAG, "install " + token + ": the installer did not take it", error);
-			nativeInstalled(token, false, "the installer did not take it: " + error.getMessage());
+			finish(token, false, "the installer did not take it: " + error.getMessage());
 			return;
 		}
 
 		listen(context);
-		Intent status = new Intent(ACTION).setPackage(context.getPackageName()).putExtra(EXTRA_TOKEN, token)
-			.putExtra(EXTRA_NAME, name);
+		/* Data of its own, so no two installs can share a PendingIntent. */
+		Intent status = new Intent(ACTION).setPackage(context.getPackageName())
+			.setData(Uri.parse("beersshd-install:" + id + "/" + token))
+			.putExtra(EXTRA_TOKEN, token).putExtra(EXTRA_SESSION, id).putExtra(EXTRA_NAME, name);
 		/* Mutable: the installer fills in its answer. */
 		PendingIntent pending = PendingIntent.getBroadcast(context, id, status,
 			PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
@@ -105,8 +139,21 @@ public class SshdInstall {
 			Log.i(TAG, "install " + token + ": session " + id + " committed, waiting for its answer");
 		} catch (Exception error) {
 			Log.w(TAG, "install " + token + ": session " + id + " would not commit", error);
-			nativeInstalled(token, false, "the installer did not take it: " + error.getMessage());
+			finish(token, false, "the installer did not take it: " + error.getMessage());
+			return;
 		}
+		watch(token);
+	}
+
+	/* The one way an install is answered: once, and forgotten after. */
+	private static void finish(long token, boolean installed, String message) {
+		synchronized (g_waiting) {
+			if (g_waiting.remove(token) == null && installed) {
+				Log.w(TAG, "install " + token + ": answered after it was given up on; not passed on");
+				return;
+			}
+		}
+		nativeInstalled(token, installed, message);
 	}
 
 	/* One receiver for every install, for as long as the process lives. */
@@ -119,6 +166,8 @@ public class SshdInstall {
 			}
 		};
 		IntentFilter filter = new IntentFilter(ACTION);
+		/* The status intents carry data, which a filter without it refuses. */
+		filter.addDataScheme("beersshd-install");
 		if (Build.VERSION.SDK_INT >= 33)
 			context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
 		else
@@ -133,42 +182,71 @@ public class SshdInstall {
 		String name = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME);
 		if (name == null) name = intent.getStringExtra(EXTRA_NAME);
 		String message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+		int session = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, intent.getIntExtra(EXTRA_SESSION, -1));
 		Log.i(TAG, "install " + token + ": the installer answered " + status + " for " + name
-			+ (message != null ? " (" + message + ")" : ""));
+			+ " in session " + session + (message != null ? " (" + message + ")" : ""));
+
+		waiting entry;
+		synchronized (g_waiting) {
+			entry = g_waiting.get(token);
+		}
+		if (entry == null) {
+			Log.w(TAG, "install " + token + ": no login waits for this answer; dropped");
+			return;
+		}
+		if (session != entry.session || (name != null && entry.name != null && !name.equals(entry.name))) {
+			Log.w(TAG, "install " + token + ": the answer is for session " + session + " and " + name
+				+ ", not this install's " + entry.session + " and " + entry.name + "; dropped");
+			return;
+		}
 
 		if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
 			Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
 			ask(context, confirm, token, name);
-			give_up_after(token, SystemClock.elapsedRealtime() + CONFIRM_MS);
+			synchronized (g_waiting) {
+				entry.deadline = SystemClock.elapsedRealtime() + CONFIRM_MS;
+				entry.asked = true;
+			}
 			return;
 		}
 
 		NotificationManager manager = context.getSystemService(NotificationManager.class);
 		if (manager != null) manager.cancel(NOTIFICATION_BASE + (int) (token % 1000));
 		if (status == PackageInstaller.STATUS_SUCCESS)
-			nativeInstalled(token, true, "installed " + (name != null ? name : "the package"));
+			finish(token, true, "installed " + (name != null ? name : "the package"));
 		else
-			nativeInstalled(token, false, message != null ? message : "the installer said " + status);
+			finish(token, false, message != null ? message : "the installer said " + status);
 	}
 
 	/*
-	 * Ten minutes by the clock that counts sleep. A delay posted once runs
-	 * on uptime, which stops while the phone sleeps -- the Fold was up 6d3h
-	 * and awake 3d17h of it (2026-12-14) -- so a login asked at night waited
-	 * past twelve minutes and was still waiting. Looked at every half
-	 * minute the process runs instead, so the answer goes within half a
-	 * minute of the phone next being awake past the limit.
+	 * Each install's deadline -- five minutes for the installer to answer,
+	 * ten from the moment it asks the phone's holder -- by the clock that
+	 * counts sleep. A delay posted once runs on uptime, which stops while
+	 * the phone sleeps -- the Fold was up 6d3h and awake 3d17h of it
+	 * (2026-12-14) -- so a login asked at night waited past twelve minutes
+	 * and was still waiting. Looked at every half minute the process runs
+	 * instead, so the answer goes within half a minute of the phone next
+	 * being awake past the limit.
 	 */
-	private static void give_up_after(final long token, final long deadline) {
+	private static void watch(final long token) {
 		final Handler handler = new Handler(Looper.getMainLooper());
 		handler.postDelayed(new Runnable() {
 			@Override
 			public void run() {
-				if (SystemClock.elapsedRealtime() >= deadline) {
-					Log.w(TAG, "install " + token + ": not confirmed on the phone within ten minutes");
-					nativeInstalled(token, false, "not confirmed on the phone within ten minutes");
-				} else
-					handler.postDelayed(this, CHECK_MS);
+				boolean asked;
+				synchronized (g_waiting) {
+					waiting entry = g_waiting.get(token);
+					if (entry == null) return;
+					if (SystemClock.elapsedRealtime() < entry.deadline) {
+						handler.postDelayed(this, CHECK_MS);
+						return;
+					}
+					asked = entry.asked;
+				}
+				final String why = asked ? "not confirmed on the phone within ten minutes"
+				                         : "the installer gave no answer within five minutes";
+				Log.w(TAG, "install " + token + ": " + why);
+				finish(token, false, why);
 			}
 		}, CHECK_MS);
 	}

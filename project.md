@@ -22745,7 +22745,18 @@ times, without asking. Not reproduced on the API 36 emulator, where the
 same line with a 68 MB APK took six seconds. The Java half logged nothing,
 so each step now does, as `beersshd.install` in logcat (`ssh ... logcat -d`
 reads it): the next hang says whether the installer was handed the file,
-committed, or never answered. A tap first brought back the Settings page the installer's task
+committed, or never answered. **And one answered with another's**, the same day,
+reported by hydra's session: its login asking for hydra was told `installed
+se.vibes.snurra`, snurra's session installing at the same moment, and hydra
+stayed as it was; sent again alone, it went through. Two installs at once
+on the emulator were each answered right, before and after, so the cause
+on the Fold is still unseen. What is fixed is what a login can be told: an
+answer counts only for the install whose installer session and package it
+names (each status intent has data of its own, so no two can share a
+PendingIntent), anything else is logged and dropped, and every install has
+a deadline -- five minutes for the installer to answer, ten once it asks
+the phone's holder -- so a login is told something rather than waiting
+for ever. A tap first brought back the Settings page the installer's task
 still held; the question now opens in a task of its own. The path must be a
 file inside the folder once links are followed, plain characters, ending
 in `.apk`; the answer comes back the way Pair Over Fuzznet's does.
