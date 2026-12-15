@@ -4,6 +4,7 @@
 #include <QScrollPrepareEvent>
 #include "ui/touch_metrics.h"
 #include "ui/terminal_view.h"
+#include "term/bidi.h"
 #include "term/pointer_shape.h"
 #include "term/kitty_diacritics.h"
 #include "term/grapheme.h"
@@ -575,7 +576,7 @@ QRect bssh_terminal_view::cursor_cell_rect() const {
 	 * not match left a band of the cursor cell never repainted while it
 	 * blinked -- twice a second, until a full update came.
 	 */
-	return QRect(grid_origin_x() + m_screen->cursor_col() * m_cell_width,
+	return QRect(grid_origin_x() + visual_column(m_screen->cursor_row(), m_screen->cursor_col()) * m_cell_width,
 	             BSSH_GRID_INSET_PX + m_screen->cursor_row() * m_cell_height,
 	             m_cell_width, m_cell_height);
 }
@@ -2617,11 +2618,35 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			run_text.clear();
 		};
 
-		const auto cell_at = [&](int at) -> const bssh_cell_t & {
+		const auto logical_cell = [&](int at) -> const bssh_cell_t & {
 			static const bssh_cell_t blank;
 			if (at >= cols) return blank;
 			return from_history ? (at < history_line.size() ? history_line.at(at) : blank)
 			                    : (screen_row >= 0 ? m_screen->cell(screen_row, at) : blank);
+		};
+
+		/*
+		 * Right-to-left text in its order where the program asked for it
+		 * (BDSM, CSI 8 h): the row drawn as bssh_bidi_visual_order puts it,
+		 * a bracket in right-to-left text mirrored. The grid is untouched.
+		 */
+		QList<bssh_cell_t> reordered;
+		if (m_emulator && m_emulator->bidi_implicit()) {
+			QList<bssh_cell_t> logical;
+			logical.reserve(cols);
+			for (int col = 0; col < cols; ++col) logical.append(logical_cell(col));
+			QList<bool> mirrored;
+			const QList<int> visual = bssh_bidi_visual_order(logical, &mirrored);
+			for (int at = 0; at < visual.size(); ++at) {
+				bssh_cell_t cell = logical.at(visual.at(at));
+				if (mirrored.at(at)) cell.ch = QChar::mirroredChar(cell.ch);
+				reordered.append(cell);
+			}
+		}
+		const auto cell_at = [&](int at) -> const bssh_cell_t & {
+			static const bssh_cell_t blank;
+			if (!reordered.isEmpty()) return at < reordered.size() ? reordered.at(at) : blank;
+			return logical_cell(at);
 		};
 
 		/*
@@ -2939,7 +2964,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	 * none on the dark half of a blink (sec 10.2).
 	 */
 	if (m_screen->cursor_visible() && offset == 0 && m_cursor_on) {
-		const int x = m_screen->cursor_col() * m_cell_width;
+		const int x = visual_column(m_screen->cursor_row(), m_screen->cursor_col()) * m_cell_width;
 		const int y = m_screen->cursor_row() * m_cell_height;
 		const bssh_cell_t &cell = m_screen->cell(m_screen->cursor_row(), m_screen->cursor_col());
 
@@ -4373,6 +4398,15 @@ void bssh_terminal_view::mouseReleaseEvent(QMouseEvent *event) {
  * are characters between it and the click. Only on the live screen, the
  * cursor's own line, and never in a program reading the mouse itself.
  */
+int bssh_terminal_view::visual_column(int row, int col) const {
+	if (!m_emulator || !m_screen || !m_emulator->bidi_implicit()) return col;
+	QList<bssh_cell_t> line;
+	for (int at = 0; at < m_screen->cols(); ++at) line.append(m_screen->cell(row, at));
+	const QList<int> visual = bssh_bidi_visual_order(line);
+	const int found = visual.indexOf(col);
+	return found < 0 ? col : found;
+}
+
 bool bssh_terminal_view::click_moves_cursor(const QPoint &point) {
 	if (!m_emulator || !m_screen || !m_emulator->clicks_move_cursor()) return false;
 	if (m_scroll_offset != 0 || m_emulator->mouse_reporting()) return false;

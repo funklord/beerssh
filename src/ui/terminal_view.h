@@ -514,6 +514,8 @@ public:
 	 * line is not currently on screen.
 	 */
 	bool cell_at(const QPoint &point, qint64 &line, int &col) const;
+	/* Where a screen cell is drawn, its column reordered as bidi draws it. */
+	int visual_column(int row, int col) const;
 	/* A click on the line being typed, where the shell asked for it. */
 	bool click_moves_cursor(const QPoint &point);
 	QRect cell_rect(qint64 line, int col) const;

@@ -1,0 +1,39 @@
+An ANSI mode libvterm does not know is offered to the embedder
+
+SM and RM (CSI Ps h, CSI Ps l) for a mode other than IRM and LNM were
+dropped where they were parsed, with no fallback asked, so an embedder
+could not take one up; and DECRQM for one (CSI Ps $ p) was answered
+"not recognised" here, whatever the embedder did with it. BDSM (mode 8,
+ECMA-48's bi-directional support mode, which kitty and WezTerm read to
+turn bidi on and off, and qtty sends) is the one wanted now. Both are
+offered the way an unrecognised CSI is: no leader, the mode as the one
+argument, 'h', 'l' or '$' 'p'; declined, they go as before.
+
+--- a/src/state.c
++++ b/src/state.c
+@@ -954,6 +954,12 @@
+     break;
+ 
+   default:
++    /* Offered to the embedder, as an unknown sequence is: BDSM (8) is one. */
++    if(state->fallbacks && state->fallbacks->csi) {
++      long fallback_args[1] = { num };
++      if((*state->fallbacks->csi)(NULL, fallback_args, 1, NULL, val ? 'h' : 'l', state->fbdata))
++        return;
++    }
+     DEBUG_LOG("libvterm: Unknown mode %d\n", num);
+     return;
+   }
+@@ -1761,6 +1767,12 @@
+ 
+   case INTERMED('$', 0x70): // DECRQM for the ANSI modes, which went unanswered
+     val = CSI_ARG_OR(args[0], 0);
++    /* A mode not modelled here is the embedder's to answer, if it takes it. */
++    if(val != 2 && val != 4 && val != 12 && val != 20 && state->fallbacks && state->fallbacks->csi) {
++      long fallback_args[1] = { val };
++      if((*state->fallbacks->csi)(NULL, fallback_args, 1, "$", 'p', state->fbdata))
++        break;
++    }
+     vterm_push_output_sprintf_ctrl(state->vt, C1_CSI, "%d;%d$y", val,
+         val == 4  ? (state->mode.insert ? 1 : 2) :
+         val == 20 ? (state->mode.newline ? 1 : 2) :

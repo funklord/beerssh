@@ -72,6 +72,7 @@ private slots:
 	void shrinking_the_scrollback_brings_the_view_back_with_it();
 	void a_jump_lands_on_the_prompt_before_or_after();
 	void a_commands_status_output_and_clicks_follow_its_marks();
+	void right_to_left_cells_are_drawn_where_their_order_puts_them();
 	void double_click_selects_a_word();
 	void triple_click_selects_the_line();
 	void mouse_goes_to_the_remote_when_it_asks_for_it();

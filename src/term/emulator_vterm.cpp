@@ -157,6 +157,9 @@ struct bssh_emulator_private {
 
 	/* kitty's t=f, t=t and t=s allowed: the program runs on this machine. */
 	bool local_media = false;
+
+	/* BDSM (CSI 8 h): right-to-left text reordered where it is drawn. */
+	bool bidi_implicit = false;
 	void shell_mark(const QByteArray &text);
 	qint64 cursor_line() const;
 
@@ -724,6 +727,8 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		self->in_band_resize = false;
 		self->alternate_scroll = true;
 		self->pointer_stack.clear();
+		self->bidi_implicit = false;
+		self->prompt_clicks = false;
 		self->pending_notifications.clear();
 		for (auto &texts : self->pending_notification_text) texts.clear();
 		if (self->progress_state != 0) {
@@ -915,6 +920,28 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 	 * Declining leaves libvterm to answer, which for every mode it models
 	 * it already does correctly.
 	 */
+	/*
+	 * BDSM, ECMA-48's mode 8 (vterm-patch/0036 hands it here): set, the
+	 * view draws right-to-left text in its order (the BiDi in Terminal
+	 * Emulators recommendation's implicit mode, kitty 1.0's and WezTerm's);
+	 * reset, the program has laid out its text itself, as qtty says with
+	 * CSI 8 l. Reset unless a program sets it: a program that lays out its
+	 * own text and never heard of this mode must not be reordered.
+	 */
+	if (lead.isEmpty() && argcount == 1 && args[0] == 8 && (command == 'h' || command == 'l') && inter.isEmpty()) {
+		const bool implicit = command == 'h';
+		if (implicit != self->bidi_implicit) {
+			self->bidi_implicit = implicit;
+			qCDebug(bssh_term_log, "BDSM: right-to-left text %s", implicit ? "reordered for display" : "left as written");
+			self->notify_damaged();
+		}
+		return 1;
+	}
+	if (lead.isEmpty() && inter == "$" && command == 'p' && argcount == 1 && args[0] == 8) {
+		self->reply(QByteArrayLiteral("\x1b[8;") + (self->bidi_implicit ? "1" : "2") + QByteArrayLiteral("$y"));
+		return 1;
+	}
+
 	if (command == 'p' && inter == "$" && lead == "?") {
 		const int mode = argcount > 0 ? int(args[0]) : 0;
 		const int state = decrqm_state(self, mode);
@@ -4054,6 +4081,7 @@ void bssh_emulator::reset_modes() {
 	m_private->kitty_kept.clear();
 	m_private->command_marks.clear();
 	m_private->prompt_clicks = false;
+	m_private->bidi_implicit = false;
 	m_private->kitty_virtual.clear();
 
 	/* A frame held for its sound is let go: the reset is the cure for a stuck one. */
@@ -4796,6 +4824,7 @@ QByteArray bssh_emulator::export_rendering() {
 	out += "\x1b[" + QByteArray::number(p->screen.cursor_row() + 1) + ';'
 	       + QByteArray::number(p->screen.cursor_col() + 1) + 'H';
 
+	if (p->bidi_implicit) out += "\x1b[8h";
 	if (p->modify_other_keys > 0) out += "\x1b[>4;" + QByteArray::number(p->modify_other_keys) + 'm';
 	if (p->kitty_flags() != 0) out += "\x1b[>" + QByteArray::number(p->kitty_flags()) + 'u';
 	if (!p->title.isEmpty()) out += "\x1b]2;" + p->title.toUtf8() + "\x1b\\";
@@ -4867,6 +4896,10 @@ void bssh_emulator::set_local_media(bool local) {
 
 void bssh_emulator::set_kitty_notification_support(const QByteArray &keys) {
 	m_private->notification_support = keys;
+}
+
+bool bssh_emulator::bidi_implicit() const {
+	return m_private->bidi_implicit;
 }
 
 bool bssh_emulator::clicks_move_cursor() const {

@@ -9,6 +9,7 @@
 #include "term/grapheme.h"
 #include "model/kept_scrollback.h"
 #include "term/emulator.h"
+#include "term/bidi.h"
 #include "session/screen_model.h"
 #ifndef _WIN32
 #include "ssh/pty_session.h"
@@ -2641,6 +2642,49 @@ QString history_text(const bssh_emulator &emulator, int index) {
  * cells it takes -- padded where it would take fewer -- and s=, n/d shown
  * at the ordinary size; what could move the cursor dropped from the text.
  */
+/*
+ * Bidi (BDSM, CSI 8 h), the first step: a line's right-to-left text in
+ * its order for display, the grid as the program wrote it. Digits inside
+ * Hebrew keep theirs, a space between two right-to-left words goes with
+ * them, a bracket inside is mirrored, a line with nothing right-to-left
+ * is left alone; the mode set, asked after and reset.
+ */
+void emulator_test::right_to_left_text_is_drawn_in_its_order_when_asked() {
+	bssh_emulator emulator(20, 3);
+	const auto shown = [&emulator](int row) {
+		QList<bssh_cell_t> line;
+		for (int col = 0; col < 20; ++col) line.append(emulator.screen().cell(row, col));
+		QList<bool> mirrored;
+		const QList<int> visual = bssh_bidi_visual_order(line, &mirrored);
+		if (visual.isEmpty()) return QString();
+		QString text;
+		for (int at = 0; at < visual.size(); ++at) {
+			const char32_t ch = line.at(visual.at(at)).ch;
+			text += QString::fromUcs4(&ch, 1);
+			if (mirrored.at(at)) text += QLatin1Char('~');
+		}
+		return text.trimmed();
+	};
+
+	emulator.feed("ab \xd7\xa9\xd7\x9c\xd7\x95\xd7\x9d 12 cd\r\n");
+	QCOMPARE(shown(0), QString::fromUtf8("ab 12 \xd7\x9d\xd7\x95\xd7\x9c\xd7\xa9 cd"));
+	emulator.feed("\xd7\x90(\xd7\x91)\r\n");
+	QCOMPARE(shown(1), QString::fromUtf8(")~\xd7\x91(~\xd7\x90"));
+	emulator.feed("plain");
+	QCOMPARE(shown(2), QString());
+
+	emulator.take_output();
+	QVERIFY(!emulator.bidi_implicit());
+	emulator.feed("\x1b[8h");
+	QVERIFY(emulator.bidi_implicit());
+	emulator.feed("\x1b[8$p");
+	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[8;1$y"));
+	emulator.feed("\x1b[8l");
+	QVERIFY(!emulator.bidi_implicit());
+	emulator.feed("\x1b[8h\x1b" "c");
+	QVERIFY(!emulator.bidi_implicit());
+}
+
 void emulator_test::sized_text_takes_the_cells_it_says() {
 	bssh_emulator emulator(20, 3);
 	emulator.feed("\x1b[1m\x1b]66;w=3;A\x07" "B");

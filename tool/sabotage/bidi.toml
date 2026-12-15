@@ -1,0 +1,38 @@
+# Bidi, first step (doc/terminal-standards.md, Text): BDSM and the
+# reordering of a line for display.
+
+[[sabotage]]
+name = "BDSM is not taken"
+file = "src/term/emulator_vterm.cpp"
+find = '''		const bool implicit = command == 'h';'''
+replace = '''		const bool implicit = false;'''
+expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
+
+[[sabotage]]
+name = "numbers in right-to-left text are reversed"
+file = "src/term/bidi.cpp"
+find = '''		else if (unit.kind == NUMBER) unit.level = last_strong == RIGHT ? 2 : 0;'''
+replace = '''		else if (unit.kind == NUMBER) unit.level = last_strong == RIGHT ? 1 : 0;'''
+expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
+
+[[sabotage]]
+name = "brackets are not paired"
+file = "src/term/bidi.cpp"
+find = '''		if (before != RIGHT) continue;'''
+replace = '''		continue;'''
+expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
+
+[[sabotage]]
+name = "a reset keeps the mode"
+file = "src/term/emulator_vterm.cpp"
+find = '''		self->bidi_implicit = false;
+		self->prompt_clicks = false;'''
+replace = '''		self->prompt_clicks = false;'''
+expect = "right_to_left_text_is_drawn_in_its_order_when_asked"
+
+[[sabotage]]
+name = "the cursor is drawn where it was written"
+file = "src/ui/terminal_view.cpp"
+find = '''	const int found = visual.indexOf(col);'''
+replace = '''	const int found = -1;'''
+expect = "right_to_left_cells_are_drawn_where_their_order_puts_them"

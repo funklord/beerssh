@@ -43,8 +43,8 @@ expect = "the_alternate_screen_has_no_history_to_scroll_into"
 [[sabotage]]
 name = "the cursor misses its cell by a pixel"
 file = "src/ui/terminal_view.cpp"
-find = "\t\tconst int x = m_screen->cursor_col() * m_cell_width;"
-replace = "\t\tconst int x = m_screen->cursor_col() * m_cell_width - 1;"
+find = "\t\tconst int x = visual_column(m_screen->cursor_row(), m_screen->cursor_col()) * m_cell_width;"
+replace = "\t\tconst int x = visual_column(m_screen->cursor_row(), m_screen->cursor_col()) * m_cell_width - 1;"
 expect = "the_cursor_lands_on_the_cell_it_marks"
 
 # The block punching the character out of itself. Without it a block

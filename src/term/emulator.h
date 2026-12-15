@@ -401,6 +401,9 @@ public:
 	 */
 	bool clicks_move_cursor() const;
 
+	/* BDSM set (CSI 8 h): right-to-left text is reordered where it is drawn. */
+	bool bidi_implicit() const;
+
 	/* OSC 9;4's state and percent, as progress_changed() last said. */
 	int progress_state() const;
 	int progress_percent() const;

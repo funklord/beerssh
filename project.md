@@ -7299,6 +7299,39 @@ kind in `bssh_screen` with libvterm's cells under it left blank.
 `emulator_test::sized_text_takes_the_cells_it_says`, sabotages in
 `tool/sabotage/text-sizing.toml`.
 
+### 7.0g Right-to-left text: bidi, first step -- **[BUILT 2026-12-15]**
+
+The holder asked why there was none. Measured that day: no released
+version of kitty, WezTerm, Ghostty or foot does it; kitty's unreleased
+1.0 does (FriBidi, BDSM, `?2501`, SCP), WezTerm has an experimental mode,
+off by default. The approach is the BiDi in Terminal Emulators
+recommendation's, as theirs is: **the grid stays in the order the program
+wrote it, and only what is drawn is reordered.**
+
+- **Off unless a program sets BDSM** (`CSI 8 h`; `CSI 8 l` resets it,
+  DECRQM answers, a reset ends it). The recommendation makes implicit the
+  default, VTE follows it; rejected here, because every program that lays
+  out its own text -- an editor, qtty, which sends `CSI 8 l` -- would be
+  scrambled by a terminal reordering behind it. libvterm dropped unknown
+  ANSI modes where it parsed them, so `vterm-patch/0036` offers them, and
+  their DECRQM, to the embedder.
+- **A compact UAX 9, written here** (`src/term/bidi.cpp`), for one
+  left-to-right paragraph a line: strong letters, digits inside
+  right-to-left text kept in their own order (level 2), neutrals by the
+  strong characters either side (N1, N2), ASCII bracket pairs (N0),
+  trailing whitespace at the paragraph's level (L1), runs reversed by
+  level (L2), mirrored glyphs. FriBidi, as kitty uses, was the other way:
+  a dependency on both platforms, for embeddings and isolates nothing
+  here asks for yet.
+- **Drawn reordered, the cursor with it**: the view draws a row as the
+  order says and puts the cursor where its cell is drawn.
+- **Not yet, the next steps**: selection, copying and the mouse in the
+  drawn order (they still go by the grid); paragraph direction (SCP,
+  kitty's `?2501` automatic one); explicit embeddings and isolates.
+`emulator_test::right_to_left_text_is_drawn_in_its_order_when_asked`,
+`terminal_view_test::right_to_left_cells_are_drawn_where_their_order_puts_them`,
+sabotages in `tool/sabotage/bidi.toml`.
+
 ### 7.1 Modern terminal extensions — **[DECIDED to support, tiered]**
 
 VT100/xterm is the floor, not the target. Terminals have moved a long way

@@ -880,6 +880,29 @@ void terminal_view_test::shrinking_the_scrollback_brings_the_view_back_with_it()
  * on the line being typed moving the cursor there by arrow keys, where
  * the prompt asked for it (click_events=1) -- never once the command runs.
  */
+/*
+ * Bidi in the view: with BDSM set a right-to-left word's first letter is
+ * drawn at its right end, the cursor after the word is drawn left of it,
+ * and with the mode reset everything is where it was written.
+ */
+void terminal_view_test::right_to_left_cells_are_drawn_where_their_order_puts_them() {
+	bssh_terminal_view view;
+	show_and_resize(view, 640, 320);
+	bssh_emulator emulator(view.cols(), view.rows());
+	view.attach_screen(&emulator.screen());
+	view.attach_scrollback(&emulator.scrollback());
+	view.attach_emulator(&emulator);
+
+	emulator.feed("ab \xd7\x90\xd7\x91\xd7\x92");
+	QCOMPARE(view.visual_column(0, 3), 3);
+	emulator.feed("\x1b[8h");
+	QCOMPARE(view.visual_column(0, 3), 5);
+	QCOMPARE(view.visual_column(0, 5), 3);
+	QCOMPARE(view.visual_column(0, 0), 0);
+	emulator.feed("\x1b[8l");
+	QCOMPARE(view.visual_column(0, 5), 5);
+}
+
 void terminal_view_test::a_commands_status_output_and_clicks_follow_its_marks() {
 	bssh_terminal_view view;
 	show_and_resize(view, 640, 320);
