@@ -4,9 +4,9 @@
 [[sabotage]]
 name = "a state that does not fit refuses the session again"
 file = "src/model/session.cpp"
-find = '''		qCInfo(bssh_handoff_log, "a session's terminal state (%lld bytes) does not fit this build; "'''
-replace = '''		delete session; return nullptr;
-		qCInfo(bssh_handoff_log, "a session's terminal state (%lld bytes) does not fit this build; "'''
+find = '''	const bool imported = session->m_emulator->import_state(terminal);'''
+replace = '''	const bool imported = session->m_emulator->import_state(terminal);
+	if (!imported) { delete session; return nullptr; }'''
 expect = "a_screen_from_another_build_moves_the_session_without_it"
 
 [[sabotage]]
@@ -15,3 +15,46 @@ file = "src/model/session.cpp"
 find = '''		session->m_emulator->feed((QLatin1Char('[')'''
 replace = '''		if (false) session->m_emulator->feed((QLatin1Char('[')'''
 expect = "a_screen_from_another_build_moves_the_session_without_it"
+
+[[sabotage]]
+name = "the rendering is not drawn"
+file = "src/model/session.cpp"
+find = '''		session->m_emulator->feed(rendering);'''
+replace = '''		;'''
+expect = "a_screen_from_another_build_moves_the_session_without_it"
+
+[[sabotage]]
+name = "the rendering is not sent"
+file = "src/model/session.cpp"
+find = '''	out << m_emulator->export_rendering();'''
+replace = '''	;'''
+expect = "a_screen_from_another_build_moves_the_session_without_it"
+
+[[sabotage]]
+name = "the modes' answers go to the remote"
+file = "src/term/emulator_vterm.cpp"
+find = '''	p->capture = &answers;'''
+replace = '''	;'''
+expect = "a_rendering_draws_the_terminal_again_in_a_fresh_one"
+
+[[sabotage]]
+name = "every mouse mode is sent both ways"
+file = "src/term/emulator_vterm.cpp"
+find = '''		else if (answers.contains(reset) && !one_of_several)'''
+replace = '''		else if (answers.contains(reset))'''
+expect = "a_rendering_draws_the_terminal_again_in_a_fresh_one"
+
+[[sabotage]]
+name = "the history is not rendered"
+file = "src/term/emulator_vterm.cpp"
+find = '''		render_line(line, out, pen);
+		const bool next_continues'''
+replace = '''		const bool next_continues'''
+expect = "a_rendering_draws_the_terminal_again_in_a_fresh_one"
+
+[[sabotage]]
+name = "the program's screen is drawn on the shell's"
+file = "src/term/emulator_vterm.cpp"
+find = '''		out += "\x1b[0m\x1b[?1049h\x1b[H";'''
+replace = '''		out += "\x1b[0m\x1b[H";'''
+expect = "a_rendering_draws_the_terminal_again_in_a_fresh_one"

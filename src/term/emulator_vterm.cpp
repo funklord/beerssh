@@ -38,6 +38,9 @@ int kitty_modifier_bits(quint8 modifiers) {
 /* A frame held for its sound: why it waited, and for how long. */
 Q_LOGGING_CATEGORY(bssh_media_hold_log, "bssh.media.hold", QtInfoMsg)
 
+/* A terminal written out for another build to read (export_rendering). */
+Q_LOGGING_CATEGORY(bssh_term_log, "bssh.term", QtInfoMsg)
+
 /* The media APC's bounds on a frame held for its sound (finish_frame). */
 const qint64 BSSH_MEDIA_MAX_HOLD_MS = 2000;
 const int BSSH_MEDIA_MAX_HELD_BYTES = 64 * 1024 * 1024;
@@ -172,6 +175,9 @@ struct bssh_emulator_private {
 	/* What is fed is a replay: set_quiet(). */
 	bool quiet = false;
 	bool replaying() const { return quiet && in_feed; }
+
+	/* Where answers go while export_rendering() asks libvterm for modes. */
+	QByteArray *capture = nullptr;
 	QTimer *sync_timeout;
 
 	bssh_image_store images;
@@ -2187,6 +2193,10 @@ int on_bell(void *user) {
 
 void on_output(const char *bytes, size_t len, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
+	if (self->capture) {
+		self->capture->append(bytes, static_cast<int>(len));
+		return;
+	}
 	/* A key pressed is never fed, so only an answer is dropped here. */
 	if (self->replaying()) return;
 	self->pending_output.append(bytes, static_cast<int>(len));
@@ -2671,6 +2681,10 @@ void bssh_emulator_private::report_size() {
 }
 
 void bssh_emulator_private::reply(const QByteArray &bytes) {
+	if (capture) {
+		capture->append(bytes);
+		return;
+	}
 	if (replaying()) return;
 	pending_output.append(bytes);
 	emit owner->output_ready();
@@ -4518,6 +4532,159 @@ void read_image(QDataStream &in, QImage &image) {
 }
 
 }  // namespace
+
+namespace {
+
+/* SGR for a cell's colour, as 30-37/90-97 (or 40-47/100-107), 38;5 or 38;2. */
+QByteArray sgr_colour(const bssh_color_t &colour, bool background) {
+	const int base = background ? 40 : 30;
+	if (colour.kind == bssh_color_t::INDEXED) {
+		if (colour.index < 8) return QByteArray::number(base + colour.index);
+		if (colour.index < 16) return QByteArray::number(base + 60 + colour.index - 8);
+		return QByteArray::number(base + 8) + ";5;" + QByteArray::number(colour.index);
+	}
+	if (colour.kind == bssh_color_t::RGB)
+		return QByteArray::number(base + 8) + ";2;" + QByteArray::number(qRed(colour.rgb)) + ';'
+		       + QByteArray::number(qGreen(colour.rgb)) + ';' + QByteArray::number(qBlue(colour.rgb));
+	return QByteArray();
+}
+
+/* The whole pen a cell was written with, from SGR 0 up. */
+QByteArray sgr_for(const bssh_cell_t &cell) {
+	QByteArray sgr = "\x1b[0";
+	if (cell.attrs & bssh_cell_t::BOLD) sgr += ";1";
+	if (cell.attrs & bssh_cell_t::DIM) sgr += ";2";
+	if (cell.attrs & bssh_cell_t::ITALIC) sgr += ";3";
+	if (cell.attrs & bssh_cell_t::UNDERLINE) {
+		const int style = cell.underline();
+		sgr += style > bssh_cell_t::UNDERLINE_SINGLE ? ";4:" + QByteArray::number(style) : QByteArray(";4");
+	}
+	if (cell.attrs & bssh_cell_t::BLINK) sgr += ";5";
+	if (cell.attrs & bssh_cell_t::INVERSE) sgr += ";7";
+	if (cell.style & bssh_cell_t::CONCEAL) sgr += ";8";
+	if (cell.attrs & bssh_cell_t::STRIKE) sgr += ";9";
+	if (cell.style & bssh_cell_t::OVERLINE) sgr += ";53";
+	const QByteArray fg = sgr_colour(cell.fg, false);
+	const QByteArray bg = sgr_colour(cell.bg, true);
+	if (!fg.isEmpty()) sgr += ';' + fg;
+	if (!bg.isEmpty()) sgr += ';' + bg;
+	return sgr + 'm';
+}
+
+/*
+ * One line of cells as text, its pen changed only where a cell's differs.
+ * Unwritten cells at its end are left out, as a line's end is not text;
+ * a wide glyph's second half is its first's.
+ */
+void render_line(const QList<bssh_cell_t> &line, QByteArray &out, QByteArray &pen) {
+	int end = line.size();
+	while (end > 0 && (line.at(end - 1).attrs & bssh_cell_t::UNWRITTEN)) --end;
+	for (int col = 0; col < end; ++col) {
+		const bssh_cell_t &cell = line.at(col);
+		if (cell.width == 0) continue;
+		const QByteArray wanted = sgr_for(cell);
+		if (wanted != pen) {
+			out += wanted;
+			pen = wanted;
+		}
+		const char32_t ch = cell.ch ? cell.ch : U' ';
+		out += QString::fromUcs4(&ch, 1).toUtf8();
+	}
+}
+
+}  // namespace
+
+QByteArray bssh_emulator::export_rendering() {
+	bssh_emulator_private *p = m_private;
+	const int cols = p->screen.cols(), rows = p->screen.rows();
+	QByteArray out = "\x1b[0m";
+	QByteArray pen = "\x1b[0m";
+
+	/*
+	 * The history first, then the screen, a line each: on a screen this
+	 * size the first lines scroll up into the history as they did here.
+	 * A soft-wrapped line is padded to the width and runs on, so it wraps
+	 * there again rather than breaking.
+	 */
+	auto line_break = [&](bool next_continues, int length) {
+		if (next_continues) {
+			if (pen != QByteArrayLiteral("\x1b[0m")) {
+				out += "\x1b[0m";
+				pen = "\x1b[0m";
+			}
+			out += QByteArray(qMax(0, cols - length), ' ');
+		} else {
+			out += "\r\n";
+		}
+	};
+	const int history = p->scrollback.count();
+	for (int i = 0; i < history; ++i) {
+		const QList<bssh_cell_t> &line = p->scrollback.line(i);
+		render_line(line, out, pen);
+		const bool next_continues = i + 1 < history ? p->scrollback.is_continuation(i + 1) : false;
+		int length = line.size();
+		while (length > 0 && (line.at(length - 1).attrs & bssh_cell_t::UNWRITTEN)) --length;
+		line_break(next_continues && length <= cols, length);
+	}
+	if (p->alt_screen) {
+		/* The program's screen over the history, as it was. */
+		out += "\x1b[0m\x1b[?1049h\x1b[H";
+		pen = "\x1b[0m";
+	}
+	for (int row = 0; row < rows; ++row) {
+		QList<bssh_cell_t> line;
+		line.reserve(cols);
+		for (int col = 0; col < cols; ++col) line.append(p->screen.cell(row, col));
+		if (p->alt_screen) out += "\x1b[" + QByteArray::number(row + 1) + "H";
+		render_line(line, out, pen);
+		if (!p->alt_screen && row + 1 < rows) out += "\r\n";
+	}
+	out += "\x1b[0m";
+
+	/*
+	 * The modes, asked of libvterm the way DECRQM asks, both ways, since
+	 * some are on by default: answers caught here, never sent. Before the
+	 * cursor, which origin mode would send home.
+	 */
+	static const int dec_modes[] = { 1, 5, 7, 12, 25, 69, 9, 1000, 1002, 1003, 1004, 1005, 1006, 1007,
+	                                  1015, 1016, 2004, 2027, 2048, 6 };
+	QByteArray answers;
+	p->capture = &answers;
+	for (const int mode : dec_modes) {
+		answers.clear();
+		const QByteArray ask = "\x1b[?" + QByteArray::number(mode) + "$p";
+		vterm_input_write(p->vt, ask.constData(), size_t(ask.size()));
+		const QByteArray set = "\x1b[?" + QByteArray::number(mode) + ";1$y";
+		const QByteArray reset = "\x1b[?" + QByteArray::number(mode) + ";2$y";
+		/*
+		 * The mouse's tracking and encoding modes are each one setting:
+		 * resetting 1003 after setting 1002 turns the mouse off, so of
+		 * those only the one set is sent.
+		 */
+		const bool one_of_several = (mode >= 1000 && mode <= 1003) || mode == 9 || mode == 1005
+		                            || mode == 1006 || mode == 1015 || mode == 1016;
+		if (answers.contains(set)) out += "\x1b[?" + QByteArray::number(mode) + 'h';
+		else if (answers.contains(reset) && !one_of_several)
+			out += "\x1b[?" + QByteArray::number(mode) + 'l';
+	}
+	for (const int mode : { 4, 20 }) {
+		answers.clear();
+		const QByteArray ask = "\x1b[" + QByteArray::number(mode) + "$p";
+		vterm_input_write(p->vt, ask.constData(), size_t(ask.size()));
+		if (answers.contains("\x1b[" + QByteArray::number(mode) + ";1$y"))
+			out += "\x1b[" + QByteArray::number(mode) + 'h';
+	}
+	p->capture = nullptr;
+	out += "\x1b[" + QByteArray::number(p->screen.cursor_row() + 1) + ';'
+	       + QByteArray::number(p->screen.cursor_col() + 1) + 'H';
+
+	if (p->modify_other_keys > 0) out += "\x1b[>4;" + QByteArray::number(p->modify_other_keys) + 'm';
+	if (p->kitty_flags() != 0) out += "\x1b[>" + QByteArray::number(p->kitty_flags()) + 'u';
+	if (!p->title.isEmpty()) out += "\x1b]2;" + p->title.toUtf8() + "\x1b\\";
+	qCDebug(bssh_term_log, "rendered the terminal for another build: %d history lines, %lld bytes",
+	        history, static_cast<long long>(out.size()));
+	return out;
+}
 
 QByteArray bssh_emulator::export_state() {
 	bssh_emulator_private *p = m_private;

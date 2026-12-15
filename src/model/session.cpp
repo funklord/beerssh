@@ -1681,6 +1681,15 @@ bool bssh_session::export_handoff(QByteArray &state, QList<int> &fds, QString *w
 	/* Last, after the terminal's export, which can itself produce output
 	 * that is held. */
 	out << m_held_output;
+	/*
+	 * And after all of it, the terminal again as plain sequences, for a
+	 * taker that cannot read the export: a build whose libvterm is laid
+	 * out otherwise still gets the screen (1.02-008 to 1.02-013 lost it,
+	 * the holder, 2026-12-15). A BeerSSH older than this refuses state
+	 * with anything after the held output, so a restart into an older
+	 * version moves nothing; one into a newer moves everything.
+	 */
+	out << m_emulator->export_rendering();
 	return true;
 }
 
@@ -1804,6 +1813,9 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	   >> password_requested >> unseen_bell >> bytes_in >> bytes_out >> last_in >> last_out
 	   >> connected_at >> connections;
 	in >> kind >> transport >> terminal >> held;
+	/* From 1.02-015 on; a giver before it sends none. */
+	QByteArray rendering;
+	if (!in.atEnd()) in >> rendering;
 	if (in.status() != QDataStream::Ok || !in.atEnd() || cols <= 0 || rows <= 0) {
 		if (why) *why = QStringLiteral("the session's state is damaged");
 		return nullptr;
@@ -1816,7 +1828,14 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	session->set_settings(carried_settings);
 	session->set_font_zoom(font_zoom);
 	session->take_carried_size(cols, rows);
-	if (!session->m_emulator->import_state(terminal)) {
+	const bool imported = session->m_emulator->import_state(terminal);
+	if (!imported && !rendering.isEmpty()) {
+		qCInfo(bssh_handoff_log, "a session's terminal state (%lld bytes) does not fit this build; "
+		                         "drawn again from its rendering (%lld bytes)",
+		       static_cast<long long>(terminal.size()), static_cast<long long>(rendering.size()));
+		session->m_emulator->feed(rendering);
+		session->m_emulator->take_output();
+	} else if (!imported) {
 		qCInfo(bssh_handoff_log, "a session's terminal state (%lld bytes) does not fit this build; "
 		                         "taken on a fresh screen", static_cast<long long>(terminal.size()));
 		session->m_emulator->feed((QLatin1Char('[')

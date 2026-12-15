@@ -772,44 +772,55 @@ void pty_session_test::a_session_mid_resize_still_moves() {
 /*
  * A terminal state this build cannot read -- another version's, its
  * format number not this one's -- still moves the session: the shell
- * comes, the screen starts again and says why. Refused, a 1.02-008 window
- * could never restart into 1.02-013 (the holder, 2026-12-15).
+ * comes, drawn again from the rendering that rides behind the state, or,
+ * from a giver too old to send one (1.02-014 and before), on a fresh
+ * screen that says why. Refused, a 1.02-008 window could never restart
+ * into 1.02-013 (the holder, 2026-12-15).
  */
 void pty_session_test::a_screen_from_another_build_moves_the_session_without_it() {
-	bssh_session *from = new bssh_session(local_shell_profile());
-	from->resize(60, 12);
-	from->connect_to_host();
-	QTRY_COMPARE(from->state(), bssh_ssh_session::CONNECTED);
-	from->input_router()->send_text(QStringLiteral("echo before-move\n"));
-	QVERIFY(screen_shows(from, QStringLiteral("before-move")));
+	for (const bool old_giver : { false, true }) {
+		bssh_session *from = new bssh_session(local_shell_profile());
+		from->resize(60, 12);
+		from->connect_to_host();
+		QTRY_COMPARE(from->state(), bssh_ssh_session::CONNECTED);
+		from->input_router()->send_text(QStringLiteral("echo before-move\n"));
+		QVERIFY(screen_shows(from, QStringLiteral("before-move")));
 
-	QByteArray state;
-	QList<int> fds;
-	QString why;
-	QVERIFY2(from->export_handoff(state, fds, &why), qPrintable(why));
+		QByteArray state;
+		QList<int> fds;
+		QString why;
+		QVERIFY2(from->export_handoff(state, fds, &why), qPrintable(why));
 
-	/* The terminal's format number, just after its magic, made another's. */
-	const QByteArray magic("bssh-emulator-state");
-	const int at = state.indexOf(magic);
-	QVERIFY(at >= 0);
-	QCOMPARE(state.indexOf(magic, at + 1), -1);
-	state[at + magic.size() + 3] = char(state.at(at + magic.size() + 3) + 1);
+		/* The terminal's format number, just after its magic, made another's. */
+		const QByteArray magic("bssh-emulator-state");
+		const int at = state.indexOf(magic);
+		QVERIFY(at >= 0);
+		QCOMPARE(state.indexOf(magic, at + 1), -1);
+		state[at + magic.size() + 3] = char(state.at(at + magic.size() + 3) + 1);
 
-	QList<int> received = { ::dup(fds.first()) };
-	QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("does not fit this build")));
-	bssh_session *to = bssh_session::import_handoff(state, received, nullptr, &why);
-	QVERIFY2(to, qPrintable(why));
-	from->release_handoff();
-	delete from;
+		/* A giver from before the rendering: the state without its last field. */
+		if (old_giver) {
+			const QByteArray rendering = from->emulator()->export_rendering();
+			QVERIFY(state.endsWith(rendering));
+			state.chop(rendering.size() + 4);
+		}
 
-	const QString screen = to->emulator()->screen().to_text();
-	QVERIFY2(!screen.contains(QStringLiteral("before-move")), qPrintable(screen));
-	QVERIFY2(screen.contains(QStringLiteral("could not be carried over")), qPrintable(screen));
-	to->input_router()->send_text(QStringLiteral("echo after-$((6*7))\n"));
-	QVERIFY2(screen_shows(to, QStringLiteral("after-42")), qPrintable(to->emulator()->screen().to_text()));
+		QList<int> received = { ::dup(fds.first()) };
+		QTest::ignoreMessage(QtInfoMsg, QRegularExpression(QStringLiteral("does not fit this build")));
+		bssh_session *to = bssh_session::import_handoff(state, received, nullptr, &why);
+		QVERIFY2(to, qPrintable(why));
+		from->release_handoff();
+		delete from;
 
-	to->disconnect_from_host();
-	delete to;
+		const QString screen = to->emulator()->screen().to_text();
+		QCOMPARE(screen.contains(QStringLiteral("before-move")), !old_giver);
+		QCOMPARE(screen.contains(QStringLiteral("could not be carried over")), old_giver);
+		to->input_router()->send_text(QStringLiteral("echo after-$((6*7))\n"));
+		QVERIFY2(screen_shows(to, QStringLiteral("after-42")), qPrintable(to->emulator()->screen().to_text()));
+
+		to->disconnect_from_host();
+		delete to;
+	}
 }
 
 void pty_session_test::a_refused_move_leaves_the_session_running() {

@@ -23415,7 +23415,18 @@ structures has no versions to read by. So a session whose terminal cannot be
 read is taken anyway, on a fresh screen -- a kept shell's rebuilt from its
 log as after a restart, a live one with a line saying the screen comes back
 when the program draws it -- since the connection is what an upgrade must
-not lose. Seen with the real 1.02-008 under Xvfb: refused before, taken
+not lose. **And from 1.02-015 the screen comes too** (the holder,
+the same day: "most sessions came over except [the screen could not be
+carried over ...]"). A session now sends, after everything else, its
+terminal as plain sequences any build reads -- history and screen as text
+with colours and attributes, the program's own screen where one is up, the
+modes a program set (asked of libvterm the way DECRQM asks, the answers
+caught rather than sent), the keyboard protocols, the title and the
+cursor -- and a taker that cannot read the export draws that instead. A
+1.02-014 or older giver sends none, so its sessions still arrive on a fresh
+screen. Not carried that way: pictures, links, scroll margins, the saved
+cursor, and the shell's screen under a program's own, which libvterm alone
+holds. `emulator_test::a_rendering_draws_the_terminal_again_in_a_fresh_one`. Seen with the real 1.02-008 under Xvfb: refused before, taken
 after, the old program gone. `pty_session_test::
 a_screen_from_another_build_moves_the_session_without_it`, sabotages in
 `tool/sabotage/handoff-other-build.toml`.

@@ -2608,6 +2608,83 @@ void emulator_test::decrqm_says_nothing_it_cannot_stand_behind() {
 	QCOMPARE(emulator.take_output(), QByteArrayLiteral("\x1b[?7727;0$y"));
 }
 
+namespace {
+
+/* What a terminal answers DECRQM for a DEC private mode: 1 set, 2 reset. */
+int dec_mode(bssh_emulator &emulator, int mode) {
+	emulator.take_output();
+	emulator.feed("\x1b[?" + QByteArray::number(mode) + "$p");
+	const QByteArray answer = emulator.take_output();
+	const QByteArray head = "\x1b[?" + QByteArray::number(mode) + ';';
+	const int at = answer.indexOf(head);
+	return at < 0 ? -1 : answer.at(at + head.size()) - '0';
+}
+
+QString history_text(const bssh_emulator &emulator, int index) {
+	QString text;
+	for (const bssh_cell_t &cell : emulator.scrollback().line(index))
+		if (cell.width) text += QString::fromUcs4(&cell.ch, 1);
+	return text.trimmed();
+}
+
+}  // namespace
+
+/*
+ * A terminal written out as plain sequences and fed to a fresh one comes
+ * back: its history, its screen with colours and attributes, the screen
+ * in use, the cursor, the modes a program set and the title. What a
+ * session moved into a build that cannot read the other's export is drawn
+ * from (the holder, 2026-12-15: a restart from 1.02-008 lost every screen).
+ */
+void emulator_test::a_rendering_draws_the_terminal_again_in_a_fresh_one() {
+	bssh_emulator from(20, 4);
+	for (int i = 1; i <= 6; ++i) from.feed("line " + QByteArray::number(i) + "\r\n");
+	from.feed("\x1b[1;31mred\x1b[0m \x1b[4:3;38;2;1;2;3mcurly\x1b[0m");
+	from.feed("\x1b]2;the title\x07");
+	from.feed("\x1b[?1h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[?7l\x1b[?25l");
+	from.feed("\x1b[3;5H");
+	from.take_output();
+	const QByteArray rendering = from.export_rendering();
+	QVERIFY(from.take_output().isEmpty());
+
+	bssh_emulator to(20, 4);
+	QSignalSpy titled(&to, &bssh_emulator::title_changed);
+	to.feed(rendering);
+	QVERIFY(to.take_output().isEmpty());
+
+	QCOMPARE(to.screen().to_text(), from.screen().to_text());
+	QCOMPARE(to.scrollback().count(), from.scrollback().count());
+	QCOMPARE(history_text(to, 0), QStringLiteral("line 1"));
+	QCOMPARE(history_text(to, to.scrollback().count() - 1), history_text(from, from.scrollback().count() - 1));
+
+	const bssh_cell_t red = to.screen().cell(3, 0);
+	QVERIFY(red.attrs & bssh_cell_t::BOLD);
+	QCOMPARE(int(red.fg.kind), int(bssh_color_t::INDEXED));
+	QCOMPARE(int(red.fg.index), 1);
+	const bssh_cell_t curly = to.screen().cell(3, 4);
+	QCOMPARE(int(curly.underline()), int(bssh_cell_t::UNDERLINE_CURLY));
+	QCOMPARE(int(curly.fg.kind), int(bssh_color_t::RGB));
+	QCOMPARE(curly.fg.rgb & 0xffffff, QRgb(0x010203));
+
+	QCOMPARE(to.screen().cursor_row(), 2);
+	QCOMPARE(to.screen().cursor_col(), 4);
+	for (const int mode : { 1, 1002, 1006, 2004 }) QCOMPARE(dec_mode(to, mode), 1);
+	for (const int mode : { 7, 25 }) QCOMPARE(dec_mode(to, mode), 2);
+	QVERIFY(!titled.isEmpty());
+	QCOMPARE(titled.last().at(0).toString(), QStringLiteral("the title"));
+
+	/* A program's own screen comes back as its own, over the history. */
+	bssh_emulator full(20, 4);
+	full.feed("shell prompt\r\n\x1b[?1049h\x1b[2;3Hin vim");
+	bssh_emulator back(20, 4);
+	back.feed(full.export_rendering());
+	QCOMPARE(dec_mode(back, 1049), 1);
+	QCOMPARE(back.screen().to_text(), full.screen().to_text());
+	/* The shell's screen under it is libvterm's alone, and not carried. */
+	back.feed("\x1b[?1049l");
+	QVERIFY(!back.screen().to_text().contains(QStringLiteral("in vim")));
+}
+
 void emulator_test::xtgettcap_reports_what_this_terminal_is() {
 	bssh_emulator emulator(20, 4);
 	emulator.set_term_name(QStringLiteral("xterm-256color"));

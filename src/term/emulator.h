@@ -564,6 +564,19 @@ public:
 	QByteArray export_state();
 	bool import_state(const QByteArray &state);
 
+	/*
+	 * The terminal as sequences any terminal reads: the history and the
+	 * screen as text with its colours and attributes, the screen in use,
+	 * the cursor, the modes a program set (asked of libvterm as DECRQM
+	 * asks), the keyboard protocols and the title. What a taker feeds to
+	 * a fresh emulator when export_state() came from a build it cannot
+	 * read -- an older or newer libvterm layout -- so a session moved
+	 * across versions keeps its screen (the holder, 2026-12-15). Not
+	 * carried: pictures, links, scroll margins, the saved cursor, and the
+	 * shell's screen under a program's own, which libvterm alone holds.
+	 */
+	QByteArray export_rendering();
+
 signals:
 	/* The screen changed; repaint. Coalesced by the view, not here. */
 	void damaged();
