@@ -39,3 +39,10 @@ file = "src/ui/terminal_view.cpp"
 find = "\tm_scheme_follows_default = id.isEmpty();"
 replace = "\tm_scheme_follows_default = true;"
 expect = "an_unchosen_scheme_follows_the_app_and_a_chosen_one_stays"
+
+[[sabotage]]
+name = "a remembered contrast is taken for another colour's"
+file = "src/term/colour_scheme.cpp"
+find = "\tif (!answer.known || answer.colour != colour || answer.against != against)\n"
+replace = "\tif (!answer.known)\n"
+expect = "the_lift_keeps_a_colour_recognisable"

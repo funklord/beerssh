@@ -234,7 +234,7 @@ QRgb bssh_dim(QRgb colour, int percent) {
 	              c.blue() * scale / 100, qAlpha(colour));
 }
 
-QRgb bssh_raise_contrast(QRgb colour, QRgb against) {
+static QRgb raised_contrast(QRgb colour, QRgb against) {
 	if (bssh_contrast_ratio(colour, against) >= BSSH_CONTRAST_FLOOR) return colour;
 
 	/*
@@ -275,6 +275,28 @@ QRgb bssh_raise_contrast(QRgb colour, QRgb against) {
 	 * case the user turned the setting on for.
 	 */
 	return lighten ? qRgb(255, 255, 255) : qRgb(0, 0, 0);
+}
+
+/*
+ * Remembered, since a paint asks for every cell of the screen, blank ones
+ * too, and a screen has a handful of pairs. One answer is six powers, or
+ * six for each of up to a hundred steps where the colour has to be lifted.
+ * A small table each pair has one place in: a screen of truecolour works
+ * them out again, as before, and it never grows.
+ */
+QRgb bssh_raise_contrast(QRgb colour, QRgb against) {
+	struct answer_t {
+		QRgb colour;
+		QRgb against;
+		QRgb raised;
+		bool known;
+	};
+	static thread_local answer_t answers[256] = {};
+	const quint32 mixed = (quint32(colour) * 0x9e3779b1u) ^ (quint32(against) * 0x85ebca6bu);
+	answer_t &answer = answers[mixed >> 24];
+	if (!answer.known || answer.colour != colour || answer.against != against)
+		answer = { colour, against, raised_contrast(colour, against), true };
+	return answer.raised;
 }
 
 QRgb bssh_palette_colour(const QRgb ansi[16], int index) {

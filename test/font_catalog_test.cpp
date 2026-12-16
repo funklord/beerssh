@@ -601,6 +601,21 @@ void font_catalog_test::the_lift_keeps_a_colour_recognisable() {
 	 */
 	QVERIFY(bssh_contrast_ratio(bssh_raise_contrast(0x000000, background), background)
 	         >= BSSH_CONTRAST_FLOOR);
+
+	/*
+	 * Each pair its own answer, the second time as the first: answers are
+	 * remembered, in places two pairs may share, and one taken for the
+	 * other's would draw text in a colour nobody chose.
+	 */
+	for (int pass = 0; pass < 2; ++pass) {
+		for (int i = 0; i < 2000; ++i) {
+			const QRgb colour = 0xff000000u | (quint32(i) * 0x9e3779b1u >> 8);
+			const QRgb against = i % 2 ? background : pale;
+			const QRgb raised = bssh_raise_contrast(colour, against);
+			QVERIFY(bssh_contrast_ratio(raised, against) >= BSSH_CONTRAST_FLOOR);
+			if (bssh_contrast_ratio(colour, against) >= BSSH_CONTRAST_FLOOR) QCOMPARE(raised, colour);
+		}
+	}
 }
 
 void font_catalog_test::every_bundled_face_draws_a_box_the_width_of_its_cell() {
