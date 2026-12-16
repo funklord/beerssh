@@ -414,15 +414,20 @@ static bssh_screen_color_t color_of(const VTermColor *color) {
 static void convert(const VTermScreenCell *source, bssh_screen_cell_t *out) {
 	const VTermScreenCell cell = *source;
 	memset(out, 0, sizeof *out);
-	for (int i = 0; i < BSSH_SCREEN_CELL_CHARS && i < VTERM_MAX_CHARS_PER_CELL; ++i) {
-		/* The marks of a sized block are libvterm's cells' (0037), not text:
-		 * kept apart, since the wire carries what is in chars. */
-		if (i > 0 && cell.chars[i] >= VTERM_SIZE_MARK_LOW && cell.chars[i] < VTERM_SIZE_MARK_HIGH
-		    && i + 1 < VTERM_MAX_CHARS_PER_CELL) {
-			out->sized = 1u << 31 | (cell.chars[i] - VTERM_SIZE_MARK_LOW)
-			             | (cell.chars[i + 1] - VTERM_SIZE_MARK_HIGH) << VTERM_SIZE_MARK_BITS;
-			break;
+	/* The marks of a sized block are libvterm's cells' (0037), not text, and
+	 * the last two of one: kept apart, since the wire carries what is in
+	 * chars. */
+	int count = 0;
+	while (count < VTERM_MAX_CHARS_PER_CELL && cell.chars[count]) ++count;
+	if (count >= 3) {
+		const uint32_t low = cell.chars[count - 2] - VTERM_SIZE_MARK_LOW;
+		const uint32_t high = cell.chars[count - 1] - VTERM_SIZE_MARK_HIGH;
+		if (low >> VTERM_SIZE_MARK_BITS == 0 && high >> VTERM_SIZE_MARK_BITS == 0) {
+			out->sized = 1u << 31 | low | high << VTERM_SIZE_MARK_BITS;
+			count -= 2;
 		}
+	}
+	for (int i = 0; i < BSSH_SCREEN_CELL_CHARS && i < count; ++i) {
 		out->chars[i] = cell.chars[i];
 		if (!cell.chars[i]) break;
 	}

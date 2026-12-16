@@ -67,12 +67,15 @@ QString bssh_grapheme_text(char32_t ch) {
 	const std::u32string sequence = sequence_of(ch);
 	/*
 	 * Not the marks saying which cell of a sized block this is
-	 * (term/text_size.h), which are private-use characters of the last
-	 * plane after the base: nothing else puts one there, since none joins
-	 * a character.
+	 * (term/text_size.h): the last two, a private-use character of each of
+	 * their two ranges, after a base at least. Nothing else puts them
+	 * there, since none joins a character; the text of a block may hold
+	 * such characters of its own, before them.
 	 */
 	size_t length = sequence.size();
-	while (length > 1 && sequence[length - 1] >= 0x100000) --length;
+	if (length >= 3 && sequence[length - 1] >= 0x104000 && sequence[length - 1] < 0x108000
+	    && sequence[length - 2] >= 0x100000 && sequence[length - 2] < 0x104000)
+		length -= 2;
 	return QString::fromUcs4(sequence.data(), qsizetype(length));
 }
 

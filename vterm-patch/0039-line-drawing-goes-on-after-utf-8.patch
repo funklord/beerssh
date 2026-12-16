@@ -1,0 +1,27 @@
+Line drawing goes on after a character in UTF-8
+
+In a run of text that begins with a byte above ASCII, everything up to
+the next control was decoded as UTF-8, the ASCII in it as itself. With
+DEC's line drawing in G0 that ASCII is lines and corners, and was drawn
+as letters -- or not, depending on where a read happened to end. The run
+ends now where the UTF-8 does, unless G0 is UTF-8's own.
+
+--- a/src/state.c
++++ b/src/state.c
+@@ -434,6 +434,16 @@
+     state->vt->mode.utf8   ? &state->encoding_utf8 :
+                              &state->encoding[state->gr_set];
+ 
++  /* UTF-8 decodes the ASCII after it too, which is the character set's to
++   * draw where that is not ASCII: a line of line drawing went on as letters
++   * after the first character written in UTF-8, up to the end of the read. */
++  if(encoding == &state->encoding_utf8 && state->encoding[state->gl_set].enc != encoding->enc) {
++    size_t high = 0;
++    while(high < len && (bytes[high] & 0x80))
++      high++;
++    len = high;
++  }
++
+   (*encoding->enc->decode)(encoding->enc, encoding->data,
+       codepoints, &npoints, state->gsingle_set ? 1 : maxpoints,
+       bytes, &eaten, len);

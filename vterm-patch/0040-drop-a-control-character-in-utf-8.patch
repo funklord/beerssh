@@ -1,0 +1,28 @@
+A control character in UTF-8 is dropped, not placed
+
+C2 80 to C2 9F are the C1 controls written in UTF-8. The parser hands them
+on as text, and their width is -1, so the cursor moved one column back for
+each: from column 0 to column -1, where an erase (CSI X) wrote through the
+NULL getcell() answers for a place off the screen. Two bytes and an erase
+from a remote host, or `cat` of a binary file, ended the process and every
+terminal in it.
+
+They are dropped. xterm takes them as the controls they name; nothing
+known writes them so, and a byte sequence that looks like text starting a
+string no ST will end is the worse surprise.
+
+--- a/src/state.c
++++ b/src/state.c
+@@ -555,6 +555,12 @@
+     chars[glyph_ends - glyph_starts] = 0;
+     i--;
+ 
++    /* A C1 control written in UTF-8, as U+0094 is C2 94: no character, and
++     * wcwidth() says -1. Placed, it moved the cursor to the left of column
++     * 0, where the next erase wrote through a cell that is not there. */
++    if(width < 0)
++      continue;
++
+ #ifdef DEBUG_GLYPH_COMBINE
+     int printpos;
+     printf("DEBUG: COMBINED GLYPH of %d chars {", glyph_ends - glyph_starts);

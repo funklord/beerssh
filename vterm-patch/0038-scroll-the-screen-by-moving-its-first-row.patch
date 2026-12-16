@@ -1,0 +1,109 @@
+Scrolling the whole screen moves no cell
+
+Each line of output that scrolls the screen copied every row of it up by
+one: a cell here is some hundred bytes, so 300 KB for a 98x32 terminal,
+a quarter of the time a flood of output took. The row a buffer's first
+row is kept in moves instead, for a scroll of the whole width and height
+in either direction; a scroll region still copies. A buffer's rows are put
+back in order where they are read from end to end: a resize, and the state
+written for another process, whose format is unchanged.
+
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -69,6 +69,10 @@
+ 
+   /* Primary and Altscreen. buffers[1] is lazily allocated as needed */
+   ScreenCell *buffers[2];
++  /* The row of each buffer that the screen's first row is kept in, so that
++   * scrolling the whole screen moves this and no cell. straighten() puts
++   * the rows in order for whoever reads a buffer from end to end. */
++  int first_rows[2];
+ 
+   /* buffer will == buffers[0] or buffers[1], depending on altscreen */
+   ScreenCell *buffer;
+@@ -91,9 +95,29 @@
+     return NULL;
+   if(col < 0 || col >= screen->cols)
+     return NULL;
++  row += screen->first_rows[screen->buffer == screen->buffers[BUFIDX_ALTSCREEN]];
++  if(row >= screen->rows)
++    row -= screen->rows;
+   return screen->buffer + (screen->cols * row) + col;
+ }
+ 
++static void straighten(VTermScreen *screen, int bufidx)
++{
++  const int first = screen->first_rows[bufidx];
++  screen->first_rows[bufidx] = 0;
++  if(!first || !screen->buffers[bufidx])
++    return;
++
++  ScreenCell *rows = screen->buffers[bufidx];
++  const size_t above = (size_t)first * screen->cols;
++  const size_t below = (size_t)(screen->rows - first) * screen->cols;
++  ScreenCell *wrapped = vterm_allocator_malloc(screen->vt, above * sizeof(ScreenCell));
++  memcpy(wrapped, rows, above * sizeof(ScreenCell));
++  memmove(rows, rows + above, below * sizeof(ScreenCell));
++  memcpy(rows + below, wrapped, above * sizeof(ScreenCell));
++  vterm_allocator_free(screen->vt, wrapped);
++}
++
+ static ScreenCell *alloc_buffer(VTermScreen *screen, int rows, int cols)
+ {
+   ScreenCell *new_buffer = vterm_allocator_malloc(screen->vt, sizeof(ScreenCell) * rows * cols);
+@@ -288,6 +312,17 @@
+   int cols = src.end_col - src.start_col;
+   int downward = src.start_row - dest.start_row;
+ 
++  /* The whole screen, which is what output scrolling past moves for every
++   * line of it: another row is first. The rows exposed hold what left at the
++   * other end until they are erased, which vterm_scroll_rect does next. */
++  if(cols == screen->cols && downward != 0 &&
++     (downward > 0 ? dest.start_row == 0 && src.end_row == screen->rows
++                   : src.start_row == 0 && dest.end_row == screen->rows)) {
++    int *first = &screen->first_rows[screen->buffer == screen->buffers[BUFIDX_ALTSCREEN]];
++    *first = (*first + downward + screen->rows) % screen->rows;
++    return 1;
++  }
++
+   int init_row, test_row, inc_row;
+   if(downward < 0) {
+     init_row = dest.end_row - 1;
+@@ -1107,6 +1142,9 @@
+ 
+   int altscreen_active = (screen->buffers[BUFIDX_ALTSCREEN] && screen->buffer == screen->buffers[BUFIDX_ALTSCREEN]);
+ 
++  straighten(screen, BUFIDX_PRIMARY);
++  straighten(screen, BUFIDX_ALTSCREEN);
++
+   int old_rows = screen->rows;
+   int old_cols = screen->cols;
+ 
+@@ -1269,6 +1307,8 @@
+   screen->callbacks_has_pushline4 = false;
+   screen->pushline_without_cells = false;
+ 
++  screen->buffers[BUFIDX_ALTSCREEN] = NULL;
++  screen->first_rows[BUFIDX_PRIMARY] = screen->first_rows[BUFIDX_ALTSCREEN] = 0;
+   screen->buffers[BUFIDX_PRIMARY] = alloc_buffer(screen, rows, cols);
+ 
+   screen->buffer = screen->buffers[BUFIDX_PRIMARY];
+@@ -1636,6 +1676,10 @@
+   int on_alt = has_alt && screen->buffer == screen->buffers[1];
+   int global_reverse = screen->global_reverse;
+ 
++  /* Written in order, whatever row each happens to be kept in. */
++  straighten((VTermScreen *)screen, 0);
++  straighten((VTermScreen *)screen, 1);
++
+   vterm_writer_put(w, &cell_size, sizeof(cell_size));
+   vterm_writer_put(w, screen->buffers[0], cells * sizeof(ScreenCell));
+   vterm_writer_put(w, &has_alt, sizeof(has_alt));
+@@ -1712,6 +1756,7 @@
+   screen->buffers[0] = primary;
+   screen->buffers[1] = alt;
+   screen->buffer = on_alt ? alt : primary;
++  screen->first_rows[0] = screen->first_rows[1] = 0;
+   screen->global_reverse = global_reverse;
+   screen->pen = pen;
+   screen->damaged.start_row = -1;

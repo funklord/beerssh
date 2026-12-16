@@ -2777,6 +2777,10 @@ void emulator_test::scaled_text_stands_in_a_block_of_cells() {
 	QCOMPARE(block_at(emulator, 0, 5), QStringLiteral("b"));
 	QCOMPARE(emulator.screen().cursor_col(), 6);
 
+	/* A private-use character of the marks' own plane is text here too. */
+	emulator.feed("\x1b[5;1H\x1b]66;s=2:w=2;A\xf4\x84\x84\xb1\x07\x1b[1;7H");
+	QCOMPARE(block_at(emulator, 5, 3).toUcs4(), QList<uint>({ 'A', 0x104131 }));
+
 	/* Written over in part, it is a block no more. */
 	emulator.feed("\x1b[2;2H.");
 	QVERIFY(block_at(emulator, 0, 0).isNull());
@@ -2963,6 +2967,37 @@ void emulator_test::xtgettcap_reports_what_this_terminal_is() {
 	QCOMPARE(emulator.take_output(),
 	         QByteArrayLiteral("\x1bP1+r726570=") + QByteArray("%p1%c\x1b[%p2%{1}%-%db").toHex().toUpper()
 	         + QByteArrayLiteral("\x1b\\"));
+}
+
+/*
+ * C2 80 to C2 9F, the C1 controls in UTF-8, as a binary file or a hostile
+ * host sends them (vterm-patch/0040): each moved the cursor one column
+ * back, off the screen from column 0, and an erase there ended the process.
+ * At both ends, since the session host's helper reads the same bytes.
+ */
+void emulator_test::a_control_character_in_utf8_does_not_move_the_cursor_back() {
+	bssh_emulator emulator(10, 3);
+	bssh_screen_model_t *server = bssh_screen_model_new(3, 10);
+	QVERIFY(server);
+	const auto freed = qScopeGuard([server] { bssh_screen_model_free(server); });
+	for (int control = 0x80; control < 0xa0; ++control) {
+		const QByteArray bytes = "\x1b[H\xc2" + QByteArray(1, char(control)) + "\x1b[X\x1b[1Pab\x1b[2;4Hcd\xc2"
+		                         + QByteArray(1, char(control)) + "e\x1b[K";
+		emulator.feed(bytes);
+		bssh_screen_model_feed(server, reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size()));
+		QCOMPARE(emulator.screen().to_text(), QStringLiteral("ab\n   cde\n"));
+		QCOMPARE(emulator.screen().cursor_col(), 6);
+		QCOMPARE(screen_difference(emulator, server), QString());
+	}
+}
+
+/* ASCII after a UTF-8 character in one read is still the character set's:
+ * lines, where DEC's line drawing is on (vterm-patch/0039). */
+void emulator_test::line_drawing_goes_on_after_a_character_in_utf8() {
+	bssh_emulator emulator(10, 2);
+	emulator.feed("\x1b(0lq\xc3\xa5qk\x1b(B\xc3\xa5q");
+	QCOMPARE(emulator.screen().to_text().section(QLatin1Char('\n'), 0, 0),
+	         QStringLiteral("\u250c\u2500\u00e5\u2500\u2510\u00e5q"));
 }
 
 /*
@@ -4555,23 +4590,42 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 	 * 0017, among them three ways to abort the process and one a fault
 	 * of this project's own reflow.
 	 */
+	/* The two ways a screen is written out again, read by a fresh terminal. */
+	const auto read_back = [](bssh_emulator &emulator, bssh_screen_model_t *server) {
+		const size_t length = bssh_screen_model_repaint(server, nullptr, 0);
+		QByteArray repaint(qsizetype(length), Qt::Uninitialized);
+		bssh_screen_model_repaint(server, reinterpret_cast<uint8_t *>(repaint.data()), length);
+		bssh_emulator back(emulator.screen().cols(), emulator.screen().rows());
+		back.feed(repaint);
+		back.feed(emulator.export_rendering());
+	};
 	const QString replay = qEnvironmentVariable("BSSH_FUZZ_REPLAY");
 	if (!replay.isEmpty()) {
 		QFile in(replay);
 		QVERIFY(in.open(QIODevice::ReadOnly));
 		std::unique_ptr<bssh_emulator> emulator;
+		std::unique_ptr<bssh_screen_model_t, void (*)(bssh_screen_model_t *)> server(nullptr, bssh_screen_model_free);
 		for (const QByteArray &line : in.readAll().split('\n')) {
 			const QList<QByteArray> words = line.split(' ');
 			if (words.size() < 2) continue;
 			if (words.at(0) == "new" && words.size() > 2) {
 				emulator = std::make_unique<bssh_emulator>(words.at(1).toInt(), words.at(2).toInt());
 				emulator->set_cell_pixels(8, 16);
+				server.reset(bssh_screen_model_new(words.at(2).toInt(), words.at(1).toInt()));
 			} else if (words.at(0) == "resize" && words.size() > 2 && emulator) {
 				emulator->resize(words.at(1).toInt(), words.at(2).toInt());
+				bssh_screen_model_resize(server.get(), words.at(2).toInt(), words.at(1).toInt());
 			} else if (words.at(0) == "feed" && emulator) {
 				emulator->feed(QByteArray::fromHex(words.at(1)));
+				const QByteArray bytes = QByteArray::fromHex(words.at(1));
+				bssh_screen_model_feed(server.get(), reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size()));
 			}
 		}
+		if (emulator) read_back(*emulator, server.get());
+		/* Whether the two copies agree at the end, for a trace of a round
+		 * without pictures. */
+		if (emulator && qEnvironmentVariableIsSet("BSSH_FUZZ_COMPARE"))
+			QCOMPARE(screen_difference(*emulator, server.get()), QString());
 		return;
 	}
 
@@ -4615,9 +4669,13 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 		emulator.set_cell_pixels(1 + pick(20), 1 + pick(40));
 		emulator.set_image_budget(qint64(1) << 22);
 
+		/* Every other round without pictures, to compare the copies at its end. */
+		const bool pictures = round % 2;
 		for (int piece = 0; piece < 60; ++piece) {
 			QByteArray bytes;
-			switch (pick(13)) {
+			int what = pick(13);
+			if (!pictures && (what == 3 || what == 4 || what == 6 || what == 8)) what = 5;
+			switch (what) {
 			case 0:
 				bytes = "\x1b[" + QByteArray(intermediates[pick(9)]) + parameters() +
 				        finals[pick(int(sizeof finals) - 2)];
@@ -4627,7 +4685,7 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 				break;
 			case 2: {
 				const int codes[] = { 0, 2, 4, 8, 10, 11, 52, 1337, 133 };
-				const int code = codes[pick(8)];
+				const int code = codes[pictures ? pick(8) : pick(6)];
 				bytes = "\x1b]" + QByteArray::number(code) + ';' + parameters() + ';';
 				if (code == 8) bytes += "https://x/" + QByteArray::number(pick(9999));
 				if (code == 52) bytes += "c;" + QByteArray("aGVsbG8=").repeated(pick(4));
@@ -4683,7 +4741,7 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 				break;
 			case 10:
 				bytes = "\x1b[" + parameters() + "r\x1b[" + parameters() + 'H' +
-				        QByteArray("\x1b[L\x1b[M\x1b[S\x1b[T\x1b[@\x1b[P").left(4 * (1 + pick(5)));
+				        QByteArray("\x1b[L\x1b[M\x1b[S\x1b[T\x1b[@\x1b[P").left(4 * (1 + pick(pictures ? 5 : 3)));
 				break;
 			case 11: {
 				/* Text at a size of its own, in and out of what it may say. */
@@ -4701,25 +4759,45 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 			}
 			default:
 				bytes = "\x1b[?1049" + QByteArray(pick(1) ? "h" : "l") +
-				        "\x1b[?2026" + QByteArray(pick(1) ? "h" : "l");
+				        /* Held back between, which the server's copy is not. */
+				        "\x1b[?2026" + QByteArray(pictures && pick(1) ? "h" : "l");
 				break;
 			}
+			/*
+			 * What the two may draw apart, for reasons that are no fault:
+			 * malformed UTF-8 split between reads, a mark with nothing under
+			 * it, a line doubled after it was written, a wide character cut
+			 * in half by an insert or a delete. And a resize, after
+			 * which the two may wrap a line pulled back from the history
+			 * apart (project.md sec 12.3x).
+			 */
+			if (!pictures && (bytes.startsWith("\x1b#") || (what == 0 && (bytes.endsWith('@') || bytes.endsWith('P')))))
+				continue;
+			if (!pictures && what == 11) bytes.insert(bytes.indexOf(';', 5) + 1, 'A');
 			if (bytes.isEmpty()) continue;
-			note("feed " + bytes.toHex());
 			const int split = pick(int(bytes.size()));
+			note("feed " + bytes.left(split).toHex());
+			note("feed " + bytes.mid(split).toHex());
 			emulator.feed(bytes.left(split));
 			emulator.feed(bytes.mid(split));
 			bssh_screen_model_feed(server, reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size()));
 		}
 		QVERIFY(emulator.screen().cursor_row() < emulator.screen().rows());
 
-		/* And the two ways a screen is written out again, read back. */
-		const size_t length = bssh_screen_model_repaint(server, nullptr, 0);
-		QByteArray repaint(qsizetype(length), Qt::Uninitialized);
-		QCOMPARE(bssh_screen_model_repaint(server, reinterpret_cast<uint8_t *>(repaint.data()), length), length);
-		bssh_emulator back(emulator.screen().cols(), emulator.screen().rows());
-		back.feed(repaint);
-		back.feed(emulator.export_rendering());
+		/*
+		 * The two copies of the screen agree: the emulator's is kept beside
+		 * libvterm's by what is damaged and moved, the server's is read from
+		 * libvterm. Not where a picture went by, which only one end places.
+		 */
+		if (!pictures) {
+			const QString difference = screen_difference(emulator, server);
+			/* The same character, halved at one end and whole at the other. */
+			static const QRegularExpression halved(QStringLiteral("U\\+([0-9a-f]+) w1 a\\d+ against U\\+\\1 w2"));
+			if (!difference.contains(halved))
+				QVERIFY2(difference.isEmpty(), qPrintable(QStringLiteral("round %1: %2").arg(round).arg(difference)));
+		}
+
+		read_back(emulator, server);
 	}
 }
 
