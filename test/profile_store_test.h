@@ -21,6 +21,7 @@ private slots:
 	void remembered_windows_are_bounded();
 	void an_empty_window_and_a_handed_over_one_leave_no_layout();
 	void another_stores_save_is_seen_and_announced();
+	void an_open_store_leaves_its_host_list_alone();
 	void deleting_a_host_takes_its_password_with_it();
 	void a_password_a_locked_store_kept_is_swept_at_the_next_unlock();
 	void an_id_is_never_reissued_to_another_host();

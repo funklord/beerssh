@@ -18,3 +18,12 @@ file = "src/platform/secret_store_file.cpp"
 find = "\tstore_change() : m_lock(store_path() + QStringLiteral(\".lock\"), \"secrets\") {}\n"
 replace = "\tstore_change() : m_lock(store_path() + QStringLiteral(\".lock.\") + QString::number(quintptr(this)), \"secrets\") {}\n"
 expect = "two_processes_saving_at_once_lose_no_secret"
+
+# The store's own look at the disk must not be a change its watch reports:
+# the mode set on every look was one, and an idle BeerSSH used a core.
+[[sabotage]]
+name = "the host list's mode is set on every look"
+file = "src/model/profile_store.cpp"
+find = "\t\t\tif (present.isWritable()) return shared;\n"
+replace = "\t\t\tif (present.isWritable()) { QFile::setPermissions(shared, QFile::ReadOwner | QFile::WriteOwner); return shared; }\n"
+expect = "an_open_store_leaves_its_host_list_alone"

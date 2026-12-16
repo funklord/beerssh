@@ -258,6 +258,7 @@ private:
 	 */
 	QString unique_slug(const QString &base, int except_id) const;
 	void migrate_hosts_if_needed();
+	void keep_hosts_private();
 
 	/* See the constructor: only the app's own store may use ~/.ssh. */
 	bool m_uses_default_location = false;

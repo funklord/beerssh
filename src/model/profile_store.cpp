@@ -149,6 +149,7 @@ bool bssh_profile_store::open(const QString &directory) {
 	}
 
 	migrate_hosts_if_needed();
+	keep_hosts_private();
 	load();
 	watch();
 	return true;
@@ -257,15 +258,44 @@ QString bssh_profile_store::hosts_path() const {
 	if (!ssh_dir.isEmpty() && QDir().mkpath(ssh_dir)) {
 		const QString shared = ssh_dir + QStringLiteral("/beerssh_hosts");
 
-		QFile probe(shared);
-		if (probe.open(QIODevice::Append | QIODevice::WriteOnly)) {
-			probe.close();
-			QFile::setPermissions(shared, QFile::ReadOwner | QFile::WriteOwner);
-			return shared;
+		/*
+		 * Nothing is written to a file that is there, its mode included:
+		 * this is asked on every look at the disk, and the store watches
+		 * the file. Setting the mode each time was a change the watch
+		 * reported, whose answer asked again, so every BeerSSH kept a
+		 * core busy for as long as it was open (2026-12-16).
+		 */
+		const QFileInfo present(shared);
+		if (present.exists()) {
+			if (present.isWritable()) return shared;
+		} else {
+			QFile probe(shared);
+			if (probe.open(QIODevice::Append | QIODevice::WriteOnly)) {
+				probe.close();
+				QFile::setPermissions(shared, QFile::ReadOwner | QFile::WriteOwner);
+				return shared;
+			}
 		}
 	}
 
 	return m_directory + QStringLiteral("/hosts.ini");
+}
+
+/*
+ * The host list in ~/.ssh is its owner's alone, as the files beside it
+ * are. Once, as the store opens, and before the watch starts: a list
+ * moved here from the config directory, or edited by a program that
+ * wrote it anew, can be readable by others.
+ */
+void bssh_profile_store::keep_hosts_private() {
+	if (!m_uses_default_location) return;
+	const QString path = hosts_path();
+	const QFileDevice::Permissions others = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+	                                        | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther;
+	if (!(QFile::permissions(path) & others)) return;
+	if (!QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner)) {
+		qWarning("could not make the host list %s private to its owner", qPrintable(path));
+	}
 }
 
 QString bssh_profile_store::presets_path() const {

@@ -15616,6 +15616,15 @@ followed a retired one follows none.
   directory: a font size, a colour scheme and which tabs were open are terminal
   furniture with no business in `~/.ssh`. The encrypted secret store stays out
   too (§11).
+  **Looking for it must not touch it.** The path was proved writable by opening
+  the file and setting its mode, on every call; once the store watched its files
+  for other windows' changes (`0b3d1ad`, 2026-11-03), each look was a change the
+  watch reported, whose answer looked again: every BeerSSH with the list in
+  `~/.ssh` used a whole core for as long as it was open, 26 h of CPU in 26 h on
+  the holder's machine (found by hull with gdb, 2026-12-16). The mode is set when
+  the file is made and once as the store opens, before the watch. A store given
+  a directory never had it, which is why no test did:
+  `an_open_store_leaves_its_host_list_alone` uses the app's own.
   Named `beerssh_hosts`, **not** `beerssh_config`, which was the obvious choice
   and the wrong one: a file called `*_config` beside OpenSSH's `config` promises
   `ssh_config`'s grammar, and this is INI. `beerssh_hosts` mirrors `known_hosts`
@@ -22955,6 +22964,10 @@ granted to beersshd by `pm grant` (2026-12-14, the holder's "edit
 permissions" route); `ssh phone dumpsys activity exit-info se.vibes.beerssh`
 then answered from the computer with no adb, and named the abort of sec
 5.4's EGL entry (2026-12-12) among BeerSSH's exits.
+Read again 2026-12-15: BeerSSH's others are swipes from recents, one KILL
+BACKGROUND while cached and one LOW_MEMORY (2026-11-16). beersshd's UI process
+aborted once as it exited (2026-12-14 22:28, a destroyed mutex in hwuiTask0):
+likely Qt's `System.exit` racing the renderer, not reproduced.
 
 Port forwarding stays a non-goal for BeerSSH itself
 (sec 1); this is beersshd reaching one service of its own phone.

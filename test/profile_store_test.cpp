@@ -36,6 +36,7 @@
 #include "term/emulator.h"
 #include "term/scrollback.h"
 #include <QCheckBox>
+#include <QFileSystemWatcher>
 #include <QSignalSpy>
 #include <QComboBox>
 #include <QFileInfo>
@@ -2980,6 +2981,38 @@ void profile_store_test::another_stores_save_is_seen_and_announced() {
 	/* A second change, after the file was replaced once: still watched. */
 	QVERIFY(first.save(make_profile(QStringLiteral("beta"), QStringLiteral("beta.example"))) > 0);
 	QTRY_COMPARE(second.profiles().count(), 2);
+}
+
+/*
+ * The app's own store, with nobody changing anything, changes nothing:
+ * the watch it keeps on its files must not be set off by its own looking.
+ * It once was, by the host list's mode being set on every look, and an
+ * idle BeerSSH used a whole core. Only the app's own store has the list
+ * in ~/.ssh, which is why stores given a directory never showed it. This
+ * suite's HOME is a throwaway (test/main.cpp).
+ */
+void profile_store_test::an_open_store_leaves_its_host_list_alone() {
+	if (QStandardPaths::isTestModeEnabled()) QSKIP("the host list is not in ~/.ssh in test mode");
+	const QString path = QDir::homePath() + QStringLiteral("/.ssh/beerssh_hosts");
+	bssh_profile_store store;
+	if (!QFileInfo::exists(path)) QSKIP("this platform keeps its host list elsewhere");
+	QVERIFY(!(QFile::permissions(path) & (QFile::ReadGroup | QFile::ReadOther)) ||
+	        QSysInfo::productType() == QStringLiteral("windows"));
+
+	QFileSystemWatcher watcher;
+	QVERIFY(watcher.addPath(path));
+	QSignalSpy touched(&watcher, &QFileSystemWatcher::fileChanged);
+
+	/* One event from outside, the shape that started it: the mode alone. */
+	QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+	QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner));
+#ifndef Q_OS_WIN
+	QTRY_VERIFY(touched.count() >= 1);
+#endif
+	QTest::qWait(300);
+	touched.clear();
+	QTest::qWait(500);
+	QCOMPARE(touched.count(), 0);
 }
 
 /*
