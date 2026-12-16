@@ -1,0 +1,200 @@
+Text at a size of its own: vterm_state_write_sized, for OSC 66
+
+kitty's text sizing writes a piece of text into a block of cells several
+rows tall, drawn larger, or smaller, than the rest. A cell here is one
+character wide and one row tall, so a block is several cells, each saying
+in two marks after its characters which cell of which shape it is. They
+are characters like any combining one, so scrolling, the history, a
+reflow and an exported terminal carry them without knowing.
+
+The embedder parses OSC 66 and draws the blocks. Wrapping, the edge with
+wrapping off, and a block too large follow the protocol; at the bottom of
+the scroll region the region scrolls to make room, as a line feed does.
+
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -490,6 +490,42 @@
+ void vterm_state_set_prompt(VTermState *state, int prompt);
+ /* Writes text as if it had come in the stream, at the cursor with the pen. */
+ void vterm_state_write_text(VTermState *state, const char *bytes, size_t len);
++
++/*
++ * Text at a size of its own (kitty's OSC 66): a block of scale * width by
++ * scale cells holding one piece of text, drawn scale * num / den times the
++ * ordinary size. width 0 gives every character a block of its own, by the
++ * columns it takes. Each cell of a block says which cell of which shape it
++ * is in two marks after its characters (VTERM_SIZE_MARK), so a block goes
++ * through scrolling, the history and an exported terminal like any text.
++ */
++typedef struct {
++  int scale;           /* 1 to 7 */
++  int width;           /* 0 to 7 */
++  int num, den;        /* 0 to 15; no fraction unless num < den */
++  int valign, halign;  /* 0 to 2, as OSC 66 gives them; kept for the embedder */
++} VTermTextSize;
++
++/* Where a run of blocks ended: the next one, where the cursor has not
++ * moved since, wraps below the whole of the last. Zeroed to begin with. */
++typedef struct {
++  VTermPos end;
++  int rows;
++} VTermSizedRun;
++
++/*
++ * The marks: two private-use characters of plane 16 holding 14 bits each,
++ * low half first. From bit 0: scale 3, row in the block 3, width 3, num 4,
++ * den 4, valign 2, halign 2, column in the block 6, and 1 for a cell that
++ * holds none of the text.
++ */
++#define VTERM_SIZE_MARK_LOW    0x100000
++#define VTERM_SIZE_MARK_HIGH   0x104000
++#define VTERM_SIZE_MARK_BITS   14
++#define VTERM_SIZE_CELL_CHARS  4  /* characters of the text a cell takes */
++
++void vterm_state_write_sized(VTermState *state, const char *bytes, size_t len,
++                             const VTermTextSize *size, VTermSizedRun *run);
+ int  vterm_state_get_penattr(const VTermState *state, VTermAttr attr, VTermValue *val);
+ int  vterm_state_set_termprop(VTermState *state, VTermProp prop, VTermValue *val);
+ void vterm_state_focus_in(VTermState *state);
+--- a/src/state.c
++++ b/src/state.c
+@@ -2919,3 +2919,139 @@
+     done += eaten;
+   }
+ }
++
++/* One block of a sized text at the cursor, as the text path puts a glyph:
++ * wrapped or pulled back at the edge, and scrolled up into view where its
++ * lower rows would pass the bottom. One larger than the screen is dropped,
++ * which is what OSC 66 asks for. */
++static void put_block(VTermState *state, const uint32_t chars[], int count, int width,
++                      const VTermTextSize *size, VTermSizedRun *run)
++{
++  const int rows = size->scale;
++  const int cols = size->scale * width;
++  if(cols > THISROWWIDTH(state))
++    return;
++
++  if(!state->mode.autowrap && state->pos.col + cols > THISROWWIDTH(state))
++    state->pos.col = THISROWWIDTH(state) - cols;
++  else if(state->at_phantom || state->pos.col + cols > THISROWWIDTH(state)) {
++    /* Below the whole of the block before, not into its second row. */
++    int down = 1;
++    if(run->rows > 1 && run->end.row == state->pos.row && run->end.col == state->pos.col)
++      down = run->rows;
++    while(down-- > 0)
++      linefeed(state);
++    state->pos.col = 0;
++    state->at_phantom = 0;
++    state->lineinfo[state->pos.row].continuation = 1;
++    if(cols > THISROWWIDTH(state))
++      return;
++  }
++
++  const int in_region = state->pos.row < SCROLLREGION_BOTTOM(state);
++  const int top = in_region && state->pos.row >= state->scrollregion_top ? state->scrollregion_top : 0;
++  const int bottom = in_region ? SCROLLREGION_BOTTOM(state) : state->rows;
++  if(rows > bottom - top)
++    return;
++  const int past = state->pos.row + rows - bottom;
++  if(past > 0) {
++    /* Outside the region nothing scrolls, so there is no room to make. */
++    if(!in_region || state->pos.row < state->scrollregion_top)
++      return;
++    VTermRect rect = {
++      .start_row = state->scrollregion_top,
++      .end_row   = SCROLLREGION_BOTTOM(state),
++      .start_col = SCROLLREGION_LEFT(state),
++      .end_col   = SCROLLREGION_RIGHT(state),
++    };
++    scroll(state, rect, past, 0);
++    state->pos.row -= past;
++  }
++
++  for(int row = 0; row < rows; row++) {
++    VTermPos at = { .row = state->pos.row + row, .col = state->pos.col };
++    if(state->mode.insert) {
++      VTermRect rect = {
++        .start_row = at.row,
++        .end_row   = at.row + 1,
++        .start_col = at.col,
++        .end_col   = ROWWIDTH(state, at.row),
++      };
++      scroll(state, rect, 0, -cols);
++    }
++    for(int col = 0; col < cols; col++, at.col++) {
++      uint32_t cell[VTERM_MAX_CHARS_PER_CELL + 1];
++      int n = 0;
++      if(row == 0)
++        for(int i = col * VTERM_SIZE_CELL_CHARS; i < count && n < VTERM_SIZE_CELL_CHARS; i++)
++          cell[n++] = chars[i];
++      const uint32_t filler = n == 0;
++      if(filler)
++        cell[n++] = ' ';
++      const uint32_t bits = (uint32_t)size->scale | (uint32_t)row << 3 | (uint32_t)width << 6
++        | (uint32_t)size->num << 9 | (uint32_t)size->den << 13
++        | (uint32_t)size->valign << 17 | (uint32_t)size->halign << 19
++        | (uint32_t)col << 21 | filler << 27;
++      cell[n++] = VTERM_SIZE_MARK_LOW | (bits & ((1u << VTERM_SIZE_MARK_BITS) - 1));
++      cell[n++] = VTERM_SIZE_MARK_HIGH | (bits >> VTERM_SIZE_MARK_BITS);
++      cell[n] = 0;
++      putglyph(state, cell, 1, at);
++    }
++  }
++
++  if(state->pos.col + cols >= THISROWWIDTH(state)) {
++    state->pos.col = THISROWWIDTH(state) - 1;
++    if(state->mode.autowrap)
++      state->at_phantom = 1;
++  }
++  else
++    state->pos.col += cols;
++  run->end = state->pos;
++  run->rows = rows;
++
++  /* Nothing that follows joins the block as a combining character would. */
++  state->combine_chars[0] = 0;
++  state->combine_width = 0;
++  state->combine_pos.row = -1;
++  state->combine_pos.col = -1;
++}
++
++void vterm_state_write_sized(VTermState *state, const char *bytes, size_t len,
++                             const VTermTextSize *asked, VTermSizedRun *run)
++{
++  VTermTextSize size = *asked;
++  if(size.scale < 1 || size.scale > 7 || size.width < 0 || size.width > 7)
++    return;
++  if(size.num < 1 || size.den > 15 || size.num >= size.den)
++    size.num = size.den = 0;
++  size.valign = size.valign < 0 || size.valign > 2 ? 0 : size.valign;
++  size.halign = size.halign < 0 || size.halign > 2 ? 0 : size.halign;
++
++  VTermPos oldpos = state->pos;
++  uint32_t *codepoints = (uint32_t *)(state->vt->tmpbuffer);
++  const int maxpoints = (int)(state->vt->tmpbuffer_len / sizeof(uint32_t));
++  int npoints = 0;
++  size_t eaten = 0;
++  /* Whole in itself, so decoded apart from the stream's own state. */
++  VTermEncodingInstance utf8;
++  utf8.enc = vterm_lookup_encoding(ENC_UTF8, 'u');
++  (*utf8.enc->init)(utf8.enc, utf8.data);
++  (*utf8.enc->decode)(utf8.enc, utf8.data, codepoints, &npoints, maxpoints, bytes, &eaten, len);
++
++  if(size.width > 0) {
++    if(npoints > 0)
++      put_block(state, codepoints, npoints, size.width, &size, run);
++  }
++  else for(int i = 0; i < npoints; ) {
++    int ends = i + 1;
++    while(ends < npoints && joins_cluster(state, codepoints + i, ends - i, codepoints[ends]))
++      ends++;
++    const int width = cluster_width(state, codepoints + i, ends - i);
++    /* A mark with nothing to sit on is no text. */
++    if(width > 0)
++      put_block(state, codepoints + i, ends - i, width < 7 ? width : 7, &size, run);
++    i = ends;
++  }
++
++  updatecursor(state, &oldpos, 0);
++}

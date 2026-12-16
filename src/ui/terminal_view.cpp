@@ -2503,6 +2503,58 @@ void bssh_terminal_view::draw_emoji(QPainter &painter, const QString &text, cons
 	painter.restore();
 }
 
+void bssh_terminal_view::draw_sized_text(QPainter &painter, const QRect &box, const QString &text,
+                                          const bssh_text_size_t &size, const bssh_cell_t &cell, const QColor &colour) {
+	const qreal fraction = size.den > 0 ? qreal(size.num) / size.den : 1.0;
+	const qreal factor = size.scale * fraction;
+	const QList<uint> characters = text.toUcs4();
+	const bssh_font_catalog &catalog = bssh_font_catalog::instance();
+	const QString family = catalog.family_for_cell(m_font_id, cell.ch);
+	const bool emoji = catalog.is_emoji_family(family);
+	const QFont &font = cell_font(family, cell.attrs & bssh_cell_t::BOLD, cell.attrs & bssh_cell_t::ITALIC);
+
+	/* As wide as the text is at its size, narrowed where the program gave
+	 * it fewer columns than it takes here. */
+	const qreal natural = emoji ? box.width() * fraction : QFontMetricsF(font).horizontalAdvance(text) * factor;
+	const qreal wide = qMin<qreal>(natural, box.width());
+	const qreal tall = m_cell_height * factor;
+	if (wide <= 0 || tall <= 0) return;
+
+	/* Aligned in the block where there is a fraction to leave room. */
+	const auto placed = [](int align, qreal room) { return align == 1 ? room : align == 2 ? room / 2 : 0.0; };
+	const qreal x = box.left() + (size.den > 0 ? placed(size.halign, box.width() - wide) : 0.0);
+	const qreal y = box.top() + (size.den > 0 ? placed(size.valign, box.height() - tall) : 0.0);
+
+	painter.save();
+	painter.setClipRect(box, Qt::IntersectClip);
+	/* The text's own columns: the block's, unless a fraction leaves room. */
+	const int columns = size.den > 0 ? qMax(1, qRound(wide / factor / qMax(1, m_cell_width))) : size.width;
+	const QRect row(0, 0, columns * m_cell_width, m_cell_height);
+	if (emoji) draw_emoji(painter, text, QRectF(x, y, wide, tall).toRect());
+	painter.translate(x, y);
+	painter.scale(factor, factor);
+	if (!emoji) {
+		painter.save();
+		painter.scale(wide / natural, 1);
+		if (characters.size() == 1 && draw_box_characters && bssh_box_drawn(characters.first())) {
+			bssh_draw_box(painter, characters.first(), row, colour);
+		} else {
+			painter.setFont(font);
+			painter.setPen(colour);
+			painter.drawText(QPointF(0, m_baseline), text);
+		}
+		painter.restore();
+	}
+	if (cell.attrs & bssh_cell_t::UNDERLINE) {
+		const bssh_color_t own = cell.underline_colour();
+		draw_underline(painter, cell.underline() ? cell.underline() : bssh_cell_t::UNDERLINE_SINGLE, row,
+		               own.kind == bssh_color_t::DEFAULT ? colour : resolve(own, m_foreground));
+	}
+	if (cell.attrs & bssh_cell_t::STRIKE) painter.fillRect(0, m_strike_y, row.width(), m_strike_width, colour);
+	if (cell.style & bssh_cell_t::OVERLINE) painter.fillRect(0, 0, row.width(), m_strike_width, colour);
+	painter.restore();
+}
+
 void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	bool painted_blink = false;
 	const auto settle_blink = qScopeGuard([this, &painted_blink] { sync_text_blink(painted_blink); });
@@ -2575,6 +2627,23 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	const QRect asked = event->rect();
 	const int first_row = qMax(0, (asked.top() - BSSH_GRID_INSET_PX) / qMax(1, m_cell_height) - 1);
 	const int last_row = qMin(rows - 1, (asked.bottom() - BSSH_GRID_INSET_PX) / qMax(1, m_cell_height) + 1);
+
+	/*
+	 * Text at a size of its own (OSC 66, sec 7.0f) stands over several
+	 * rows, so its cells' backgrounds are drawn with their rows and the
+	 * text after them all, once for each block.
+	 */
+	struct sized_text_t {
+		QRect box;
+		QString text;
+		bssh_text_size_t size;
+		bssh_cell_t cell;
+		QColor colour;
+	};
+	QList<sized_text_t> sized_texts;
+	QSet<QPair<qint64, int>> sized_seen;
+	bssh_text_blocks<qint64> blocks;
+	const auto stored_cell = [this](qint64 line, int col) -> const bssh_cell_t & { return cell_for_line(line, col); };
 
 	for (int row = first_row; row <= last_row; ++row) {
 		const qreal baseline = m_baseline + row * m_cell_height;
@@ -2680,7 +2749,29 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 
 		bssh_kitty_placeholder_t left_placeholder;
 		for (int col = 0; col < cols; ++col) {
-			const bssh_cell_t &cell = cell_at(col);
+			const bssh_cell_t &own = cell_at(col);
+
+			/*
+			 * A cell of a sized block takes its colours, its selection and
+			 * its find mark from the block's first cell, as one character
+			 * does. One whose block no longer stands whole is the ordinary
+			 * cell it would have been, and so on a line drawn reordered or
+			 * at DEC's double size.
+			 */
+			bssh_text_size_t size;
+			QString sized_text;
+			const bool sized = bssh_text_size_of(own.ch, &size);
+			const bool in_block = sized && visual.isEmpty() && !line_size
+			                      && blocks.whole(line_for_row(row), col, size, stored_cell, &sized_text);
+			bssh_cell_t plain;
+			if (sized && !in_block) {
+				plain = own;
+				plain.ch = bssh_text_size_plain(own.ch);
+				plain.width = 1;
+			}
+			const qint64 cell_line = line_for_row(row) - (in_block ? size.row : 0);
+			const int cell_col = col - (in_block ? size.col : 0);
+			const bssh_cell_t &cell = in_block ? stored_cell(cell_line, cell_col) : sized ? plain : own;
 
 			/* The far half of a double-width glyph: already drawn. */
 			if (cell.width == 0) continue;
@@ -2722,7 +2813,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			 * backgrounds.
 			 */
 			/* By the cell's place in the grid, which is what a selection holds. */
-			if (is_selected(line_for_row(row), visual.isEmpty() ? col : visual.value(col, col))) std::swap(fg, bg);
+			if (is_selected(cell_line, visual.isEmpty() ? cell_col : visual.value(col, col))) std::swap(fg, bg);
 
 			/*
 			 * sec 9.3's floor, applied AFTER both swaps and to the
@@ -2791,11 +2882,10 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			 * way a browser's find does.
 			 */
 			if (!m_find_matches.isEmpty()) {
-				const qint64 abs_line = line_for_row(row);
-				if (is_current_find_match(abs_line, col)) {
+				if (is_current_find_match(cell_line, cell_col)) {
 					bg = QColor(0xff, 0xd5, 0x4f);
 					fg = QColor(0x1c, 0x1c, 0x1c);
-				} else if (is_find_match(abs_line, col)) {
+				} else if (is_find_match(cell_line, cell_col)) {
 					bg = QColor(0x9a, 0x7a, 0x00);
 					fg = QColor(0xf4, 0xf4, 0xf4);
 				}
@@ -2806,6 +2896,18 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			const int width = qMax(1, int(cell.width)) * m_cell_width;
 
 			if (bg != effective_background()) painter.fillRect(x, y, width, m_cell_height, bg);
+
+			if (in_block) {
+				flush_run();
+				const QPair<qint64, int> origin(cell_line, cell_col);
+				if (!concealed && !sized_seen.contains(origin)) {
+					sized_seen.insert(origin);
+					sized_texts.append({ QRect(cell_col * m_cell_width, (row - size.row) * m_cell_height,
+					                           size.cols() * m_cell_width, size.scale * m_cell_height),
+					                     sized_text, size, cell, fg });
+				}
+				continue;
+			}
 
 			const bool blank_cell = concealed || cell.ch == U'\0' || cell.ch == U' ';
 			const bool wide = cell.width > 1;
@@ -2943,6 +3045,13 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		if (line_size) painter.restore();
 	}
 
+	for (const sized_text_t &each : std::as_const(sized_texts)) {
+		draw_sized_text(painter, each.box, each.text, each.size, each.cell, each.colour);
+	}
+	/* Kept true by a paint of some rows that has none: the rest may. */
+	if (!sized_texts.isEmpty()) m_sized_text_shown = true;
+	else if (asked.contains(rect())) m_sized_text_shown = false;
+
 	/*
 	 * A command that failed, as its shell reported (OSC 133 D): a bar
 	 * down the left of its prompt's line, as Ghostty marks one. Over the
@@ -2966,9 +3075,26 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	 * none on the dark half of a blink (sec 10.2).
 	 */
 	if (m_screen->cursor_visible() && offset == 0 && m_cursor_on) {
-		const int x = visual_column(m_screen->cursor_row(), m_screen->cursor_col()) * m_cell_width;
-		const int y = m_screen->cursor_row() * m_cell_height;
+		int x = visual_column(m_screen->cursor_row(), m_screen->cursor_col()) * m_cell_width;
+		int y = m_screen->cursor_row() * m_cell_height;
+		int cursor_width = m_cell_width;
+		int cursor_height = m_cell_height;
 		const bssh_cell_t &cell = m_screen->cell(m_screen->cursor_row(), m_screen->cursor_col());
+
+		/* On text at a size of its own the cursor covers the whole block,
+		 * as the protocol asks and kitty draws it. */
+		bssh_text_size_t size;
+		QString sized_text;
+		const bool in_block = bssh_text_size_of(cell.ch, &size) && !(cell.style & bssh_cell_t::LINE_SIZE)
+		                      && x == m_screen->cursor_col() * m_cell_width
+		                      && blocks.whole(line_for_row(m_screen->cursor_row()), m_screen->cursor_col(), size,
+		                                      stored_cell, &sized_text);
+		if (in_block) {
+			x -= size.col * m_cell_width;
+			y -= size.row * m_cell_height;
+			cursor_width = size.cols() * m_cell_width;
+			cursor_height = size.scale * m_cell_height;
+		}
 
 		/* On a double-size line the cursor is as wide as its cell. */
 		const bool cursor_doubled = cell.style & bssh_cell_t::LINE_SIZE;
@@ -3041,17 +3167,21 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			painter.setPen(QPen(cursor_colour, pen));
 			painter.setBrush(Qt::NoBrush);
 			painter.drawRect(QRectF(x + pen / 2.0, y + pen / 2.0,
-			                         m_cell_width - pen, m_cell_height - pen));
+			                         cursor_width - pen, cursor_height - pen));
 		} else if (m_cursor_style == QStringLiteral("underline")) {
 			const int thickness = qMax(1, m_cell_height / 10);
-			painter.fillRect(x, y + m_cell_height - thickness,
-			                  m_cell_width, thickness, cursor_colour);
+			painter.fillRect(x, y + cursor_height - thickness,
+			                  cursor_width, thickness, cursor_colour);
 		} else if (m_cursor_style == QStringLiteral("bar")) {
 			const int thickness = qMax(1, m_cell_width / 6);
-			painter.fillRect(x, y, thickness, m_cell_height, cursor_colour);
+			painter.fillRect(x, y, thickness, cursor_height, cursor_colour);
 		} else {
-			painter.fillRect(x, y, m_cell_width, m_cell_height, cursor_colour);
-			if (cell.ch != U'\0' && cell.ch != U' ') {
+			painter.fillRect(x, y, cursor_width, cursor_height, cursor_colour);
+			if (in_block) {
+				draw_sized_text(painter, QRect(x, y, cursor_width, cursor_height), sized_text, size,
+				                m_screen->cell(m_screen->cursor_row() - size.row, m_screen->cursor_col() - size.col),
+				                effective_background());
+			} else if (cell.ch != U'\0' && cell.ch != U' ') {
 				/*
 				 * The font the CELL was drawn with, not m_font:
 				 * the family that actually covers this glyph
@@ -4817,7 +4947,7 @@ void bssh_terminal_view::update_rows(int first_row, int last_row) {
 	 * them, so that case repaints everything; so does a change to half
 	 * the screen or more, where the saving is gone anyway.
 	 */
-	if (!m_screen || m_scroll_offset != 0 || m_cell_height <= 0) {
+	if (!m_screen || m_scroll_offset != 0 || m_cell_height <= 0 || m_sized_text_shown) {
 		update();
 		return;
 	}

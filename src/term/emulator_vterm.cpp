@@ -1,5 +1,7 @@
 #include "term/emulator.h"
 #include "term/grapheme.h"
+#include "term/sized_text.h"
+#include "term/text_size.h"
 #include "term/colour_scheme.h"
 
 #include <QUrl>
@@ -214,6 +216,8 @@ struct bssh_emulator_private {
 	bssh_term_features_t features;
 	QByteArray apc_buffer;        /* an APC split across reads */
 	QByteArray osc_buffer;
+	/* Where the last sized text ended (OSC 66), for the next to wrap below. */
+	VTermSizedRun sized_run = {};
 
 	/* Set when a payload passed the cap; see bssh_accumulate. */
 	bool apc_oversized = false;
@@ -1654,45 +1658,13 @@ int on_osc_kitty_notify(const QByteArray &payload, bssh_emulator_private *self) 
 	return 1;
 }
 
-/*
- * kitty's text sizing, OSC 66 (doc/terminal-standards.md), as foot does
- * it: the text written at the cursor with the pen, and with w= taking
- * exactly that many cells -- the program saying how wide its text is, so
- * an emoji or a cluster the two sides count differently does not shift
- * the line. s=, n/d, v and h are read and set aside: the text is shown at
- * the ordinary size, which a program asking for more must accept from a
- * terminal that has not got it (kitty's own advice).
- */
-const int BSSH_MAX_SIZED_TEXT_BYTES = 4096;
-
+/* kitty's text sizing, OSC 66 (sec 7.0f): term/sized_text.h, which the
+ * session host's copy of the screen goes through too. */
 int on_osc_text_size(const QByteArray &payload, bssh_emulator_private *self) {
-	const int split = payload.indexOf(';');
-	if (split < 0) return 1;
-	int width = 0;
-	for (const QByteArray &pair : payload.left(split).split(':')) {
-		if (pair.startsWith("w=")) width = qBound(0, pair.mid(2).toInt(), 7);
-	}
-	QByteArray text = payload.mid(split + 1).left(BSSH_MAX_SIZED_TEXT_BYTES);
-	/* Text only: what could move the cursor or start a sequence is dropped.
-	 * libvterm's text path drops C0 itself (measured); this does not lean on it. */
-	text.removeIf([](char c) { return (uchar(c) < 0x20) || uchar(c) == 0x7f; });
-	if (text.isEmpty()) return 1;
-
-	VTermState *state = vterm_obtain_state(self->vt);
-	VTermPos before;
-	vterm_state_get_cursorpos(state, &before);
-	vterm_state_write_text(state, text.constData(), size_t(text.size()));
-	if (width > 0) {
-		VTermPos after;
-		vterm_state_get_cursorpos(state, &after);
-		const int used = after.row == before.row ? after.col - before.col : width;
-		if (used < width) {
-			const QByteArray pad(width - used, ' ');
-			vterm_state_write_text(state, pad.constData(), size_t(pad.size()));
-		}
-		qCDebug(bssh_term_log, "OSC 66: %lld bytes in %d cells, asked for %d", static_cast<long long>(text.size()),
-		        used, width);
-	}
+	const bool read = bssh_sized_text_write(vterm_obtain_state(self->vt), payload.constData(), size_t(payload.size()),
+	                                         &self->sized_run);
+	qCDebug(bssh_term_log, "OSC 66, %lld bytes: %s", static_cast<long long>(payload.size()),
+	        read ? "written" : "no text in it, dropped");
 	return 1;
 }
 
@@ -2306,7 +2278,7 @@ int pop_line(bssh_emulator_private *self, int cols, VTermScreenCell *cells, bool
 		cells[col] = VTermScreenCell();
 		if (col >= line.size() || (source.attrs & bssh_cell_t::UNWRITTEN))
 			cells[col].chars[0] = 0;
-		else if (source.width == 0)
+		else if (source.width == 0 && !bssh_text_size_of(source.ch, nullptr))
 			cells[col].chars[0] = static_cast<uint32_t>(-1);
 		else {
 			char32_t chars[VTERM_MAX_CHARS_PER_CELL];
@@ -2431,6 +2403,10 @@ bssh_cell_t bssh_emulator_private::convert_cell(const VTermScreenCell &source) c
 		cell.ch = bssh_grapheme_intern(chars, count);
 	}
 	cell.width = static_cast<quint8>(source.width);
+	/* A cell of a sized block past the ones holding its text is no more a
+	 * character than a wide glyph's far half is (term/text_size.h). */
+	bssh_text_size_t size;
+	if (source.chars[1] && bssh_text_size_of(cell.ch, &size) && size.filler) cell.width = 0;
 	cell.attrs = to_bssh_attrs(source.attrs);
 	if (!source.chars[0]) cell.attrs |= bssh_cell_t::UNWRITTEN;
 	cell.fg = to_bssh_color(source.fg, true);
@@ -4745,16 +4721,38 @@ QByteArray sgr_for(const bssh_cell_t &cell) {
  * Unwritten cells at its end are left out, as a line's end is not text;
  * a wide glyph's second half is its first's.
  */
-void render_line(const QList<bssh_cell_t> &line, QByteArray &out, QByteArray &pen) {
+template <typename cell_at_t>
+void render_line(const QList<bssh_cell_t> &line, int row, bssh_text_blocks<int> &blocks, const cell_at_t &cell_at,
+                 QByteArray &out, QByteArray &pen) {
 	int end = line.size();
 	while (end > 0 && (line.at(end - 1).attrs & bssh_cell_t::UNWRITTEN)) --end;
 	for (int col = 0; col < end; ++col) {
 		const bssh_cell_t &cell = line.at(col);
+		/*
+		 * Text at a size of its own is written whole from its first cell,
+		 * and passed over in the rows it reaches down into.
+		 */
+		bssh_text_size_t size;
+		QString text;
+		const bool block = bssh_text_size_of(cell.ch, &size) && blocks.whole(row, col, size, cell_at, &text);
+		if (block && (size.row > 0 || size.col > 0)) {
+			const int rest = size.cols() - size.col;
+			if (size.row > 0) out += "\x1b[" + QByteArray::number(rest) + 'C';
+			col += rest - 1;
+			continue;
+		}
 		if (cell.width == 0) continue;
 		const QByteArray wanted = sgr_for(cell);
 		if (wanted != pen) {
 			out += wanted;
 			pen = wanted;
+		}
+		if (block) {
+			out += "\x1b]66;s=" + QByteArray::number(size.scale) + ":w=" + QByteArray::number(size.width)
+			       + ":n=" + QByteArray::number(size.num) + ":d=" + QByteArray::number(size.den)
+			       + ":v=" + QByteArray::number(size.valign) + ":h=" + QByteArray::number(size.halign)
+			       + ';' + text.toUtf8() + "\x1b\\";
+			continue;
 		}
 		/* A character with its marks is one value here (term/grapheme.h),
 		 * which is no code point and reads as rubbish taken for one. */
@@ -4788,9 +4786,18 @@ QByteArray bssh_emulator::export_rendering() {
 		}
 	};
 	const int history = p->scrollback.count();
+	/* The history's lines and then the screen's rows, as one run of rows. */
+	const auto cell_at = [&](int at, int col) -> const bssh_cell_t & {
+		static const bssh_cell_t blank;
+		if (at < 0 || col < 0) return blank;
+		if (at >= history) return p->screen.cell(at - history, col);
+		const QList<bssh_cell_t> &line = p->scrollback.line(at);
+		return col < line.size() ? line.at(col) : blank;
+	};
+	bssh_text_blocks<int> blocks;
 	for (int i = 0; i < history; ++i) {
 		const QList<bssh_cell_t> &line = p->scrollback.line(i);
-		render_line(line, out, pen);
+		render_line(line, i, blocks, cell_at, out, pen);
 		const bool next_continues = i + 1 < history ? p->scrollback.is_continuation(i + 1) : false;
 		int length = line.size();
 		while (length > 0 && (line.at(length - 1).attrs & bssh_cell_t::UNWRITTEN)) --length;
@@ -4806,7 +4813,7 @@ QByteArray bssh_emulator::export_rendering() {
 		line.reserve(cols);
 		for (int col = 0; col < cols; ++col) line.append(p->screen.cell(row, col));
 		if (p->alt_screen) out += "\x1b[" + QByteArray::number(row + 1) + "H";
-		render_line(line, out, pen);
+		render_line(line, history + row, blocks, cell_at, out, pen);
 		if (!p->alt_screen && row + 1 < rows) out += "\r\n";
 	}
 	out += "\x1b[0m";

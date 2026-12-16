@@ -1,15 +1,50 @@
-# kitty's OSC 66 at foot's level (doc/terminal-standards.md, OSC).
+# kitty's OSC 66 (doc/terminal-standards.md, OSC; project.md sec 7.0f).
 
 [[sabotage]]
 name = "w= does not take its cells"
-file = "src/term/emulator_vterm.cpp"
-find = '''			vterm_state_write_text(state, pad.constData(), size_t(pad.size()));'''
-replace = '''			;'''
+file = "src/term/sized_text.c"
+find = '''		if (taken < size.width) vterm_state_write_text('''
+replace = '''		if (0) vterm_state_write_text('''
 expect = "sized_text_takes_the_cells_it_says"
 
 [[sabotage]]
 name = "sized text is not shown"
-file = "src/term/emulator_vterm.cpp"
-find = '''	vterm_state_write_text(state, text.constData(), size_t(text.size()));'''
+file = "src/term/sized_text.c"
+find = '''	vterm_state_write_text(state, text, used);'''
 replace = '''	;'''
 expect = "sized_text_takes_the_cells_it_says"
+
+[[sabotage]]
+name = "scaled text is written at the ordinary size"
+file = "src/term/sized_text.c"
+find = '''	if (size.scale > 1 || fraction) {'''
+replace = '''	if (0 && fraction) {'''
+expect = "scaled_text_stands_in_a_block_of_cells"
+
+[[sabotage]]
+name = "a block written over in part still counts as whole"
+file = "src/term/text_size.h"
+find = '''					block.whole = false;'''
+replace = '''					;'''
+expect = "scaled_text_stands_in_a_block_of_cells"
+
+[[sabotage]]
+name = "a client coming back is drawn the letters and not the block"
+file = "src/session/screen_model.c"
+find = '''			if (cell.sized && sized_whole('''
+replace = '''			if (0 && sized_whole('''
+expect = "scaled_text_goes_where_the_terminal_goes"
+
+[[sabotage]]
+name = "a moved session's scaled text is written cell by cell"
+file = "src/term/emulator_vterm.cpp"
+find = '''		const bool block = bssh_text_size_of(cell.ch, &size) && blocks'''
+replace = '''		const bool block = false && blocks'''
+expect = "scaled_text_goes_where_the_terminal_goes"
+
+[[sabotage]]
+name = "the fraction is drawn at the top left whatever it asked"
+file = "src/ui/terminal_view.cpp"
+find = '''return align == 1 ? room : align == 2 ? room / 2 : 0.0; };'''
+replace = '''Q_UNUSED(room); return align * 0.0; };'''
+expect = "scaled_text_is_drawn_at_its_size"

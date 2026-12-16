@@ -47,7 +47,7 @@ expect = "a_rendering_draws_the_terminal_again_in_a_fresh_one"
 [[sabotage]]
 name = "the history is not rendered"
 file = "src/term/emulator_vterm.cpp"
-find = '''		render_line(line, out, pen);
+find = '''		render_line(line, i, blocks, cell_at, out, pen);
 		const bool next_continues'''
 replace = '''		const bool next_continues'''
 expect = "a_rendering_draws_the_terminal_again_in_a_fresh_one"

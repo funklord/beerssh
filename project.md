@@ -7290,28 +7290,52 @@ Down, set in Shortcuts), so the touch corner's menus have them too
   `terminal_view_test::a_commands_status_output_and_clicks_follow_its_marks`,
   sabotages in `tool/sabotage/shell-marks.toml`.
 
-### 7.0f kitty's text sizing, OSC 66, as foot has it -- **[BUILT 2026-12-15]**
+### 7.0f kitty's text sizing, OSC 66 -- **[BUILT 2026-12-16]**
 
 The holder asked for it beside kitty, Ghostty, WezTerm and foot (who
-have, measured that day: kitty all of it, foot `w=` only, Ghostty parsing
-it and drawing nothing, WezTerm none). Built to foot's level: the text
-written at the cursor with the pen, and `w=` making it take exactly that
-many cells -- padded where libvterm counts it narrower -- which is what a
-program wants when it and the terminal disagree about an emoji's or a
-cluster's width. `s=`, `n/d`, `v` and `h` are read and the text is shown
-at the ordinary size, as kitty tells programs to expect from a terminal
-without them. The text reaches libvterm through
-`vterm_state_write_text` (`vterm-patch/0035`), which runs the stream's own
-text path from inside the OSC callback without touching the parser.
+have, measured 2026-12-15: kitty all of it, foot `w=` only, Ghostty parsing
+it and drawing nothing, WezTerm none). `w=` alone came first, as foot has
+it: text written with the pen in exactly that many cells, for a program
+that disagrees with the terminal about an emoji's width. Scaled text, the
+next day, is the rest: `s=` makes every character a block of `s` rows, or
+with `w=` the whole text one block of `s*w` by `s` cells, and `n=`, `d=`,
+`v=`, `h=` draw it at a fraction of that, aligned in it.
 
-**Scaled text is the open part, and it is large**: a cell holds one
-character and libvterm's screen two columns at most, so a block of
-`s*w` by `s` cells holding one run of text needs a cell kind the screen,
-the history, a reflow, the export and the view all know -- what kitty
-built as its multicell. Not started; its first step would be that cell
-kind in `bssh_screen` with libvterm's cells under it left blank.
-`emulator_test::sized_text_takes_the_cells_it_says`, sabotages in
-`tool/sabotage/text-sizing.toml`.
+**A block is ordinary cells that say where in it they are.** It looked as
+if it needed a cell kind the screen, the history, a reflow, the export and
+the view would each have to learn. libvterm keeps up to twelve characters
+a cell and carries them everywhere already, and a cell here names such a
+sequence in its `ch` (`term/grapheme.h`), so each cell of a block has two
+more characters after its text, private-use ones of plane 16 holding the
+block's shape and the cell's place in it (`vterm-patch/0037`,
+`term/text_size.h`). Nothing that moves cells knows, and no cell grew. A
+bigger cell was rejected: four bytes on every cell of every history.
+
+- **A block is whole only where all its cells stand as written**
+  (`bssh_text_blocks`). Written over in part, or cut by a narrower window,
+  it is drawn as the ordinary text it holds. kitty erases the rest of such
+  a block; keeping the letters loses nothing a person could read.
+- **The view draws a block once, after the rows**, scaled from the
+  ordinary font; its colours, selection and find mark are its first
+  cell's, and the cursor on it covers all of it, as kitty's does. While one
+  is shown a change to a row repaints the view, since it may alter the
+  rows beside it.
+- **The session host makes the same cells** (`term/sized_text.c`, shared),
+  where it ignored OSC 66 and a client coming back found the text missing,
+  `w=` included. Its repaint says a block again as the OSC 66 that makes
+  it, so the wire is unchanged; the history it sends has the letters at the
+  ordinary size, since that format carries no more (the holder's question
+  about the kept-shell wire). So does a session moved to another BeerSSH.
+- **Not built: text written into the rows a block reaches down into steps
+  past the block**, the protocol's fourth overwriting rule. Here it is
+  written where the cursor is and the block is a block no more. libvterm's
+  state, which writes text, does not see the cells; a program that moves on
+  by the block's height, as they do, never meets it.
+
+At the bottom of the scroll region the region scrolls to make the rows; the
+protocol does not say, and dropping the text was the other way. Tests:
+`emulator_test::scaled_text_*`, `terminal_view_test::scaled_text_is_drawn_at_its_size`;
+sabotages in `tool/sabotage/text-sizing.toml`.
 
 ### 7.0g Right-to-left text: bidi, first step -- **[BUILT 2026-12-15]**
 

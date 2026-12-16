@@ -7,6 +7,7 @@
 
 #include "emulator_test.h"
 #include "term/grapheme.h"
+#include "term/text_size.h"
 #include "model/kept_scrollback.h"
 #include "term/emulator.h"
 #include "term/bidi.h"
@@ -769,6 +770,8 @@ QString screen_difference(const bssh_emulator &client, const bssh_screen_model_t
 			if (theirs.attrs & BSSH_SCREEN_DIM) attrs |= bssh_cell_t::DIM;
 			if (!theirs.chars[0]) attrs |= bssh_cell_t::UNWRITTEN;
 			const quint8 drawn = mine.attrs;
+			if (bool(theirs.sized) != bssh_text_size_of(mine.ch, nullptr))
+				return QStringLiteral("sized text at %1,%2 at one end only").arg(row).arg(col);
 			/* The underline's style and colour, and conceal (vterm-patch/0029). */
 			const bool concealed = theirs.attrs & BSSH_SCREEN_CONCEAL;
 			if (theirs.underline != mine.underline() || !(color(theirs.underline_colour) == mine.underline_colour())
@@ -782,7 +785,7 @@ QString screen_difference(const bssh_emulator &client, const bssh_screen_model_t
 				return QStringLiteral("cell %1,%2: overline %3 against %4")
 				        .arg(row).arg(col).arg(theirs.overline).arg(bool(mine.style & bssh_cell_t::OVERLINE));
 			}
-			if (ch != mine.ch || theirs.width != mine.width || attrs != drawn || !(color(theirs.fg) == mine.fg)
+			if (ch != bssh_text_size_plain(mine.ch) || theirs.width != mine.width || attrs != drawn || !(color(theirs.fg) == mine.fg)
 			    || !(color(theirs.bg) == mine.bg)) {
 				return QStringLiteral("cell %1,%2: U+%3 w%4 a%5 against U+%6 w%7 a%8")
 				        .arg(row).arg(col).arg(uint(ch), 0, 16).arg(theirs.width).arg(attrs)
@@ -2719,15 +2722,161 @@ void emulator_test::sized_text_takes_the_cells_it_says() {
 	QVERIFY(emulator.screen().cell(0, 0).attrs & bssh_cell_t::BOLD);
 	QCOMPARE(emulator.screen().cell(0, 3).ch, char32_t('B'));
 
-	emulator.feed("\r\n\x1b[0m\x1b]66;s=2:n=1:d=2;Hi\x1b\\" "!");
-	QCOMPARE(emulator.screen().cell(1, 0).ch, char32_t('H'));
-	QCOMPARE(emulator.screen().cell(1, 1).ch, char32_t('i'));
-	QCOMPARE(emulator.screen().cell(1, 2).ch, char32_t('!'));
-
 	emulator.feed("\r\n\x1b]66;w=1;x\ry\x07");
-	QCOMPARE(emulator.screen().cell(2, 0).ch, char32_t('x'));
-	QCOMPARE(emulator.screen().cell(2, 1).ch, char32_t('y'));
+	QCOMPARE(emulator.screen().cell(1, 0).ch, char32_t('x'));
+	QCOMPARE(emulator.screen().cell(1, 1).ch, char32_t('y'));
 	QCOMPARE(emulator.screen().cursor_col(), 2);
+}
+
+namespace {
+
+/* The text of the whole block at a place, or a null string where none is. */
+QString block_at(const bssh_emulator &emulator, int row, int col, bssh_text_size_t *size = nullptr) {
+	const auto cell = [&](int r, int c) -> const bssh_cell_t & { return emulator.screen().cell(r, c); };
+	bssh_text_size_t found;
+	QString text;
+	bssh_text_blocks<int> blocks;
+	if (!bssh_text_size_of(cell(row, col).ch, &found) || !blocks.whole(row, col, found, cell, &text)) return QString();
+	if (size) *size = found;
+	return text;
+}
+
+}  // namespace
+
+/* kitty's OSC 66 with s=: each character a block s rows tall, or with w=
+ * the whole text one block of s*w columns (sec 7.0f). */
+void emulator_test::scaled_text_stands_in_a_block_of_cells() {
+	bssh_emulator emulator(20, 6);
+	emulator.feed("\x1b[1m\x1b]66;s=2;Hi\x07\x1b[0m" "x");
+	QCOMPARE(block_at(emulator, 0, 0), QStringLiteral("H"));
+	QCOMPARE(block_at(emulator, 1, 1), QStringLiteral("H"));
+	QCOMPARE(block_at(emulator, 1, 2), QStringLiteral("i"));
+	QVERIFY(emulator.screen().cell(1, 1).attrs & bssh_cell_t::BOLD);
+	/* The cursor goes on beside the block, in its first row. */
+	QCOMPARE(emulator.screen().cell(0, 4).ch, char32_t('x'));
+	QCOMPARE(emulator.screen().cursor_row(), 0);
+	/* Read as the text it is, the rows it reaches into holding none. */
+	QCOMPARE(emulator.screen().to_text().trimmed(), QStringLiteral("Hix"));
+
+	emulator.feed("\x1b[4;1H\x1b]66;s=3:w=2:n=1:d=2:v=2:h=1;caf\xc3\xa9 12345\x1b\\");
+	bssh_text_size_t size;
+	QCOMPARE(block_at(emulator, 5, 5, &size), QStringLiteral("caf\u00e9 12345"));
+	QCOMPARE(size.scale, 3);
+	QCOMPARE(size.width, 2);
+	QCOMPARE(size.num, 1);
+	QCOMPARE(size.den, 2);
+	QCOMPARE(size.valign, 2);
+	QCOMPARE(size.halign, 1);
+	QCOMPARE(emulator.screen().cursor_col(), 6);
+
+	/* A wide character's block is as many times wider; the fraction alone
+	 * makes a block of one row. */
+	emulator.feed("\x1b[2J\x1b[H\x1b]66;s=2;\xe4\xb8\xad\x07\x1b]66;n=1:d=2;ab\x07");
+	QCOMPARE(block_at(emulator, 1, 3, &size), QStringLiteral("\u4e2d"));
+	QCOMPARE(size.cols(), 4);
+	QCOMPARE(block_at(emulator, 0, 5), QStringLiteral("b"));
+	QCOMPARE(emulator.screen().cursor_col(), 6);
+
+	/* Written over in part, it is a block no more. */
+	emulator.feed("\x1b[2;2H.");
+	QVERIFY(block_at(emulator, 0, 0).isNull());
+	QCOMPARE(bssh_text_size_plain(emulator.screen().cell(0, 0).ch), char32_t(0x4e2d));
+}
+
+/* Where a block goes at the edges: kitty's protocol, its Autowrap section. */
+void emulator_test::scaled_text_is_placed_as_the_protocol_says() {
+	/* Wrapped below the block before, not into its second row. */
+	bssh_emulator emulator(5, 6);
+	emulator.feed("\x1b]66;s=2;abc\x07");
+	QCOMPARE(block_at(emulator, 0, 2), QStringLiteral("b"));
+	QCOMPARE(block_at(emulator, 2, 0), QStringLiteral("c"));
+
+	/* Without wrapping, pulled back to fit. */
+	emulator.feed("\x1b[2J\x1b[?7l\x1b[1;5H\x1b]66;s=2;d\x07\x1b[?7h");
+	QCOMPARE(block_at(emulator, 1, 4), QStringLiteral("d"));
+	QCOMPARE(block_at(emulator, 0, 3), QStringLiteral("d"));
+
+	/* At the bottom the screen scrolls to make the rows. */
+	emulator.feed("\x1b[2J\x1b[5;1Hup\x1b[6;1H\x1b]66;s=3;e\x07");
+	QCOMPARE(block_at(emulator, 5, 2), QStringLiteral("e"));
+	QCOMPARE(emulator.screen().cursor_row(), 3);
+	QCOMPARE(emulator.screen().cell(2, 0).ch, char32_t('u'));
+
+	/* In a scroll region, the region. */
+	emulator.feed("\x1b[2J\x1b[6;1Hstay\x1b[2;4r\x1b[4;1H\x1b]66;s=2;f\x07\x1b[r");
+	QCOMPARE(block_at(emulator, 3, 0), QStringLiteral("f"));
+	QCOMPARE(emulator.screen().cell(5, 0).ch, char32_t('s'));
+
+	/* Larger than the screen: dropped, the cursor where it was. */
+	emulator.feed("\x1b[2J\x1b[1;1H\x1b]66;s=7;g\x07\x1b]66;s=2:w=3;g\x07");
+	QVERIFY(emulator.screen().to_text().trimmed().isEmpty());
+	QCOMPARE(emulator.screen().cursor_col(), 0);
+
+	/* What does not say a size is the ordinary text. */
+	emulator.feed("\x1b]66;s=9:x=1:n=3:d=2;h\x07\x1b]66;;i\x07");
+	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t('h'));
+	QCOMPARE(emulator.screen().cell(0, 1).ch, char32_t('i'));
+}
+
+/* Into the history and back, to another BeerSSH, and to a client coming
+ * back to a kept session: the same blocks. */
+void emulator_test::scaled_text_goes_where_the_terminal_goes() {
+	const QByteArray heading = "\x1b[31m\x1b]66;s=2:w=2:n=2:d=3;big\x07\x1b[0m!\r\n\r\nunder\r\n";
+	bssh_emulator emulator(12, 4);
+	bssh_screen_model_t *server = bssh_screen_model_new(4, 12);
+	QVERIFY(server);
+	const auto freed = qScopeGuard([server] { bssh_screen_model_free(server); });
+	const auto feed = [&](const QByteArray &bytes) {
+		emulator.feed(bytes);
+		/* In pieces, as a pty read splits them. */
+		for (int at = 0; at < bytes.size(); at += 5)
+			bssh_screen_model_feed(server, reinterpret_cast<const uint8_t *>(bytes.constData()) + at,
+			                       size_t(qMin(5, int(bytes.size()) - at)));
+	};
+	feed(heading);
+	QCOMPARE(block_at(emulator, 1, 3), QStringLiteral("big"));
+	QCOMPARE(screen_difference(emulator, server), QString());
+
+	const size_t length = bssh_screen_model_repaint(server, nullptr, 0);
+	QByteArray repaint(int(length), Qt::Uninitialized);
+	bssh_screen_model_repaint(server, reinterpret_cast<uint8_t *>(repaint.data()), length);
+	bssh_emulator back(12, 4);
+	back.feed(repaint);
+	QCOMPARE(block_at(back, 1, 3), QStringLiteral("big"));
+	QCOMPARE(int(back.screen().cell(0, 0).fg.index), 1);
+	QCOMPARE(back.screen().to_text(), emulator.screen().to_text());
+
+	bssh_emulator moved(12, 4);
+	moved.feed(emulator.export_rendering());
+	QCOMPARE(block_at(moved, 1, 3), QStringLiteral("big"));
+	QCOMPARE(moved.screen().to_text(), emulator.screen().to_text());
+	QCOMPARE(moved.screen().cursor_row(), emulator.screen().cursor_row());
+
+	/* Into the history whole, and drawn from there in another terminal. */
+	feed("a\r\nb\r\nc\r\n");
+	QCOMPARE(screen_difference(emulator, server), QString());
+	const auto in_history = [](const bssh_emulator &from) {
+		const bssh_scrollback &lines = from.scrollback();
+		const auto cell = [&](int r, int c) -> const bssh_cell_t & {
+			static const bssh_cell_t blank;
+			return r >= 0 && r < lines.count() && c < lines.line(r).size() ? lines.line(r).at(c) : blank;
+		};
+		bssh_text_size_t size;
+		QString text;
+		bssh_text_blocks<int> blocks;
+		return bssh_text_size_of(cell(1, 1).ch, &size) && blocks.whole(1, 1, size, cell, &text) ? text : QString();
+	};
+	QVERIFY(emulator.scrollback().count() >= 2);
+	QCOMPARE(in_history(emulator), QStringLiteral("big"));
+	bssh_emulator later(12, 4);
+	later.feed(emulator.export_rendering());
+	QCOMPARE(in_history(later), QStringLiteral("big"));
+
+	/* And pulled back onto a taller screen. */
+	emulator.resize(12, 8);
+	bool found = false;
+	for (int row = 0; row < 8; ++row) found = found || block_at(emulator, row, 0) == QStringLiteral("big");
+	QVERIFY2(found, qPrintable(emulator.screen().to_text()));
 }
 
 void emulator_test::a_rendering_draws_the_terminal_again_in_a_fresh_one() {

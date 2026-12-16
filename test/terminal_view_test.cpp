@@ -7007,3 +7007,59 @@ void terminal_view_test::double_size_lines_are_drawn_double() {
 	 * the top half and the bottom half of one tall W are not alike. */
 	QVERIFY(halves.copy(0, 1, 2 * cw, ch) != halves.copy(0, 1 + ch, 2 * cw, ch));
 }
+
+/* kitty's OSC 66: drawn over the rows and columns of its block, its
+ * fraction aligned in it, and gone from all of them when one is written over. */
+void terminal_view_test::scaled_text_is_drawn_at_its_size() {
+	bssh_emulator emulator(20, 6);
+	bssh_terminal_view view;
+	QJsonObject settings;
+	settings.insert(QStringLiteral("font_family"), QStringLiteral("dejavu-sans-mono"));
+	settings.insert(QStringLiteral("font_size"), 11);
+	bssh_apply_appearance(&view, settings);
+	view.attach_screen(&emulator.screen());
+	view.attach_scrollback(&emulator.scrollback());
+	view.attach_emulator(&emulator);
+	view.set_colour_scheme(QStringLiteral("default"));
+	view.resize(20 * 16, 6 * 32);
+	view.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&view));
+	const int cw = view.cell_width(), ch = view.cell_height();
+
+	/* The rows and columns of cells with ink in them, of the first six by six. */
+	const auto ink = [&](const QByteArray &bytes) {
+		emulator.feed("\x1b[?25l\x1b[0m\x1b[2J\x1b[H" + bytes);
+		const QImage image = view.grab().toImage();
+		const QRgb background = image.pixel(image.width() - 1, image.height() - 1);
+		QStringList rows;
+		for (int row = 0; row < 4; ++row) {
+			QString line;
+			for (int col = 0; col < 6; ++col) {
+				bool any = false;
+				for (int y = 1 + row * ch; y < 1 + (row + 1) * ch; ++y)
+					for (int x = 1 + col * cw; x < 1 + (col + 1) * cw; ++x) any = any || image.pixel(x, y) != background;
+				line += QLatin1Char(any ? '#' : '.');
+			}
+			rows += line;
+		}
+		return rows.join(QLatin1Char('/'));
+	};
+	QCOMPARE(ink("\xe2\x96\x88"), QStringLiteral("#...../....../....../......"));
+	QCOMPARE(ink("\x1b]66;s=3;\xe2\x96\x88\x07"), QStringLiteral("###.../###.../###.../......"));
+	/* A letter, through the font: in the second row and second column too. */
+	const QString letter = ink("\x1b]66;s=2;W\x07");
+	QVERIFY2(letter.startsWith(QStringLiteral("##..")) && letter.mid(7).startsWith(QStringLiteral("##..")), qPrintable(letter));
+	QVERIFY2(letter.endsWith(QStringLiteral("/....../......")), qPrintable(letter));
+
+	/* Half size in a block of four by four: top left, and bottom right. */
+	QCOMPARE(ink("\x1b]66;s=4:n=1:d=2;\xe2\x96\x88\x07"), QStringLiteral("##..../##..../....../......"));
+	QCOMPARE(ink("\x1b]66;s=4:n=1:d=2:v=1:h=1;\xe2\x96\x88\x07"), QStringLiteral("....../....../..##../..##.."));
+
+	/* One cell of it written over: the rest is no longer drawn large. */
+	QCOMPARE(ink("\x1b]66;s=3;\xe2\x96\x88\x07\x1b[3;3H "), QStringLiteral("#...../....../....../......"));
+
+	/* Selecting any of it selects it, and copies its text once. */
+	ink("\x1b]66;s=2;Big\x07");
+	view.select_all();
+	QCOMPARE(view.selection_text().trimmed(), QStringLiteral("Big"));
+}

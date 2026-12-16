@@ -45,8 +45,8 @@ expect = "damage_names_the_rows_it_touched"
 [[sabotage]]
 name = "scrolled back, a change repaints the screen's rows"
 file = "src/ui/terminal_view.cpp"
-find = "\tif (!m_screen || m_scroll_offset != 0 || m_cell_height <= 0) {\n"
-replace = "\tif (!m_screen || m_cell_height <= 0) {\n"
+find = "\tif (!m_screen || m_scroll_offset != 0 || m_cell_height <= 0 || m_sized_text_shown) {\n"
+replace = "\tif (!m_screen || m_cell_height <= 0 || m_sized_text_shown) {\n"
 expect = "a_keystroke_repaints_only_its_row"
 [[sabotage]]
 name = "typing does not bring the cursor back"

@@ -76,6 +76,11 @@ typedef struct bssh_screen_cell {
 	/* SGR 53, 1 or 0: the attribute byte above is full. A repaint carries
 	 * it and the wire's history does not, as conceal. */
 	uint8_t overline;
+	/* Text at a size of its own (OSC 66): which cell of which block, as
+	 * libvterm's marks say it (VTERM_SIZE_MARK_LOW), with bit 31 set; 0 for
+	 * an ordinary cell. A repaint carries it; the wire's history has the
+	 * text at the ordinary size, its letters where the blocks stood. */
+	uint32_t sized;
 } bssh_screen_cell_t;
 
 typedef struct bssh_screen_model bssh_screen_model_t;

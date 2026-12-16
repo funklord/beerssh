@@ -65,7 +65,15 @@ char32_t bssh_grapheme_base(char32_t ch) {
 
 QString bssh_grapheme_text(char32_t ch) {
 	const std::u32string sequence = sequence_of(ch);
-	return QString::fromUcs4(sequence.data(), qsizetype(sequence.size()));
+	/*
+	 * Not the marks saying which cell of a sized block this is
+	 * (term/text_size.h), which are private-use characters of the last
+	 * plane after the base: nothing else puts one there, since none joins
+	 * a character.
+	 */
+	size_t length = sequence.size();
+	while (length > 1 && sequence[length - 1] >= 0x100000) --length;
+	return QString::fromUcs4(sequence.data(), qsizetype(length));
 }
 
 int bssh_grapheme_chars(char32_t ch, char32_t *out, int capacity) {

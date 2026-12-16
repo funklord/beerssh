@@ -15,6 +15,7 @@
 #include "term/colour_scheme.h"
 #include "term/image_store.h"
 #include "term/screen.h"
+#include "term/text_size.h"
 #include "term/scrollback.h"
 #include "ui/input_mode.h"
 
@@ -1074,6 +1075,9 @@ protected:
 	void leaveEvent(QEvent *event) override;
 	void paintEvent(QPaintEvent *event) override;
 	void draw_emoji(QPainter &painter, const QString &text, const QRect &box);
+	/* Text at a size of its own (term/text_size.h), across its block's box. */
+	void draw_sized_text(QPainter &painter, const QRect &box, const QString &text, const bssh_text_size_t &size,
+	                     const bssh_cell_t &cell, const QColor &colour);
 	/* SGR 4's styles across one cell's box, in its own colour. */
 	void draw_underline(QPainter &painter, int style, const QRect &box, const QColor &colour) const;
 	void resizeEvent(QResizeEvent *event) override;
@@ -1498,6 +1502,9 @@ private:
 	 * history -- or are most of it anyway.
 	 */
 	void update_rows(int first_row, int last_row);
+	/* The last paint drew text taller than its row: a change to one row
+	 * of it changes the others. */
+	bool m_sized_text_shown = false;
 
 	QColor m_background;
 	QColor m_foreground;

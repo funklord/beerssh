@@ -142,6 +142,8 @@ SOURCES += \
     ../src/term/graphics.cpp \
     ../src/term/pointer_shape.cpp \
     ../src/term/bidi.cpp \
+    ../src/term/text_size.cpp \
+    ../src/term/sized_text.c \
     ../src/term/kitty_diacritics.cpp \
     ../src/term/image_store.cpp \
     ../src/term/scrollback.cpp \
@@ -309,6 +311,8 @@ HEADERS += \
     ../src/term/graphics_internal.h \
     ../src/term/pointer_shape.h \
     ../src/term/bidi.h \
+    ../src/term/text_size.h \
+    ../src/term/sized_text.h \
     ../src/term/kitty_diacritics.h \
     ../src/term/image_store.h \
     ../src/term/scrollback.h \

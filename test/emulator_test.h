@@ -166,6 +166,9 @@ private slots:
 	void xtgettcap_reports_what_this_terminal_is();
 	void a_rendering_draws_the_terminal_again_in_a_fresh_one();
 	void sized_text_takes_the_cells_it_says();
+	void scaled_text_stands_in_a_block_of_cells();
+	void scaled_text_is_placed_as_the_protocol_says();
+	void scaled_text_goes_where_the_terminal_goes();
 	void right_to_left_text_is_drawn_in_its_order_when_asked();
 	void a_wide_glyph_scrolls_back_the_way_it_was_on_screen();
 };

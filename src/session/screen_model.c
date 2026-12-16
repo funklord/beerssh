@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include <vterm.h>
+
+#include "term/sized_text.h"
 /*
  * The state's modes are kept where libvterm keeps them, in a structure no
  * API reads; the same vendored, patched library as this file's, built with
@@ -57,6 +59,10 @@ struct bssh_screen_model {
 	/* What a program named the window, and where it said its shell is. */
 	said_t title;
 	said_t directory;
+	/* An OSC 66 as it arrives, its metadata included, and where the last ended. */
+	char sized[BSSH_MAX_SIZED_TEXT_BYTES + 64];
+	size_t sized_length;
+	VTermSizedRun sized_run;
 	/*
 	 * The keyboard modes a program asked for, which libvterm does not
 	 * model: the kitty flags, a stack per screen with the base at [0],
@@ -150,9 +156,20 @@ static int on_settermprop(VTermProp prop, VTermValue *value, void *user) {
 	return 1;
 }
 
-/* OSC 7, where the shell says it is (sec 6.4); every other OSC is the client's. */
+/* OSC 7, where the shell says it is (sec 6.4), and OSC 66, which is text on
+ * the screen; every other OSC is the client's. */
 static int on_osc(int command, VTermStringFragment fragment, void *user) {
 	bssh_screen_model_t *model = user;
+	if (command == 66) {
+		if (fragment.initial) model->sized_length = 0;
+		size_t length = fragment.len;
+		if (length > sizeof model->sized - model->sized_length) length = sizeof model->sized - model->sized_length;
+		memcpy(model->sized + model->sized_length, fragment.str, length);
+		model->sized_length += length;
+		if (fragment.final)
+			bssh_sized_text_write(vterm_obtain_state(model->vt), model->sized, model->sized_length, &model->sized_run);
+		return 1;
+	}
 	if (command != 7) return 0;
 	take_fragment(&model->directory, fragment, 0);
 	return 1;
@@ -398,6 +415,14 @@ static void convert(const VTermScreenCell *source, bssh_screen_cell_t *out) {
 	const VTermScreenCell cell = *source;
 	memset(out, 0, sizeof *out);
 	for (int i = 0; i < BSSH_SCREEN_CELL_CHARS && i < VTERM_MAX_CHARS_PER_CELL; ++i) {
+		/* The marks of a sized block are libvterm's cells' (0037), not text:
+		 * kept apart, since the wire carries what is in chars. */
+		if (i > 0 && cell.chars[i] >= VTERM_SIZE_MARK_LOW && cell.chars[i] < VTERM_SIZE_MARK_HIGH
+		    && i + 1 < VTERM_MAX_CHARS_PER_CELL) {
+			out->sized = 1u << 31 | (cell.chars[i] - VTERM_SIZE_MARK_LOW)
+			             | (cell.chars[i + 1] - VTERM_SIZE_MARK_HIGH) << VTERM_SIZE_MARK_BITS;
+			break;
+		}
 		out->chars[i] = cell.chars[i];
 		if (!cell.chars[i]) break;
 	}
@@ -440,7 +465,7 @@ int bssh_screen_model_cell(const bssh_screen_model_t *model, int row, int column
 /* Blank as the client's scrollback trims (bssh_scrollback::is_blank): a
  * space or nothing, one cell wide, no attribute, both colours the theme's. */
 static int blank(const bssh_screen_cell_t *cell) {
-	return (cell->chars[0] == 0 || cell->chars[0] == ' ') && cell->width == 1 && cell->attrs == 0
+	return (cell->chars[0] == 0 || cell->chars[0] == ' ') && cell->width == 1 && cell->attrs == 0 && !cell->sized
 	       && cell->fg.kind == BSSH_SCREEN_COLOR_DEFAULT && cell->bg.kind == BSSH_SCREEN_COLOR_DEFAULT;
 }
 
@@ -806,6 +831,47 @@ int bssh_screen_model_row_continues(const bssh_screen_model_t *model, int row) {
 	return info && info->continuation;
 }
 
+/* The parts of a mark, as VTERM_SIZE_MARK_LOW lays them out. */
+static int sized_scale(uint32_t sized) { return (int)(sized & 7); }
+static int sized_row(uint32_t sized) { return (int)(sized >> 3 & 7); }
+static int sized_width(uint32_t sized) { return (int)(sized >> 6 & 7); }
+static int sized_column(uint32_t sized) { return (int)(sized >> 21 & 63); }
+static int sized_filler(uint32_t sized) { return (int)(sized >> 27 & 1); }
+/* What every cell of one block has the same: all but its place and filler. */
+#define SIZED_SHAPE (~(7u << 3 | 63u << 21 | 1u << 27))
+
+/* Whether the block this cell is of stands whole: one written over in part
+ * is the ordinary text left of it, as the client draws it. */
+static int sized_whole(const bssh_screen_model_t *model, int primary, int row, int col, uint32_t sized) {
+	const int top = row - sized_row(sized), left = col - sized_column(sized);
+	const int rows = sized_scale(sized), columns = rows * sized_width(sized);
+	for (int r = 0; r < rows; ++r) {
+		for (int c = 0; c < columns; ++c) {
+			bssh_screen_cell_t cell;
+			if (!read_cell(model, primary, top + r, left + c, &cell)) return 0;
+			if ((cell.sized & SIZED_SHAPE) != (sized & SIZED_SHAPE) || sized_row(cell.sized) != r
+			    || sized_column(cell.sized) != c)
+				return 0;
+		}
+	}
+	return 1;
+}
+
+/* A block said again as the OSC 66 that makes it. */
+static void put_sized(sink_t *sink, const bssh_screen_model_t *model, int primary, int row, int col, uint32_t sized) {
+	char text[64];
+	snprintf(text, sizeof text, "\x1b]66;s=%d:w=%d:n=%u:d=%u:v=%u:h=%u;", sized_scale(sized), sized_width(sized),
+	         (unsigned)(sized >> 9 & 15), (unsigned)(sized >> 13 & 15), (unsigned)(sized >> 17 & 3),
+	         (unsigned)(sized >> 19 & 3));
+	put_text(sink, text);
+	for (int c = 0; c < sized_scale(sized) * sized_width(sized); ++c) {
+		bssh_screen_cell_t cell;
+		if (!read_cell(model, primary, row, col + c, &cell) || sized_filler(cell.sized)) break;
+		for (int i = 0; i < BSSH_SCREEN_CELL_CHARS && cell.chars[i]; ++i) put_utf8(sink, cell.chars[i]);
+	}
+	put_text(sink, "\x1b\\");
+}
+
 /* One screen's cells, onto a clean slate the caller has made. */
 static void put_screen(sink_t *sink, const bssh_screen_model_t *model, int primary, int rows, int columns) {
 	char text[48];
@@ -833,6 +899,20 @@ static void put_screen(sink_t *sink, const bssh_screen_model_t *model, int prima
 			bssh_screen_cell_t cell;
 			if (!read_cell(model, primary, row, col, &cell)) continue;
 			if (cell.chars[0] == 0xFFFFFFFFu) continue; /* a wide glyph's far half */
+			if (cell.sized && sized_whole(model, primary, row, col, cell.sized)) {
+				/* Drawn from its first cell; the rest are that one's. */
+				if (sized_row(cell.sized) == 0 && sized_column(cell.sized) == 0) {
+					snprintf(text, sizeof text, "\x1b[%d;%dH", row + 1, col + 1);
+					put_text(sink, text);
+					if (!same_style(&cell, &style)) {
+						put_style(sink, &cell);
+						style = cell;
+					}
+					put_sized(sink, model, primary, row, col, cell.sized);
+				}
+				at = -1;
+				continue;
+			}
 			const int wrap_here = continues && col == 0 && at == 0;
 			/* Never written and nothing to show: the slate already says so. */
 			if (!wrap_here && cell.chars[0] == 0 && cell.attrs == 0
