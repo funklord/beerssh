@@ -2621,7 +2621,12 @@ void bssh_terminal_view::draw_sized_text(QPainter &painter, const QRect &box, co
 
 void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	bool painted_blink = false;
-	const auto settle_blink = qScopeGuard([this, &painted_blink] { sync_text_blink(painted_blink); });
+	/* A paint of some rows that met no blinking text says nothing of the
+	 * others: ended there, the blink left text in its dark half unseen. */
+	const bool whole = QRegion(rect()).subtracted(event->region()).isEmpty();
+	const auto settle_blink = qScopeGuard([this, &painted_blink, whole] {
+		if (painted_blink || whole) sync_text_blink(painted_blink);
+	});
 	QPainter painter(this);
 	painter.fillRect(rect(), effective_background());
 	painter.setFont(m_font);
@@ -3132,7 +3137,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	}
 	/* Kept true by a paint of some rows that has none: the rest may. */
 	if (!sized_texts.isEmpty()) m_sized_text_shown = true;
-	else if (asked.contains(rect())) m_sized_text_shown = false;
+	else if (whole) m_sized_text_shown = false;
 
 	/*
 	 * A command that failed, as its shell reported (OSC 133 D): a bar

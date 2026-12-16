@@ -6978,6 +6978,13 @@ void terminal_view_test::blinking_text_blinks_and_only_while_it_is_there() {
 	QTRY_VERIFY_WITH_TIMEOUT(view.text_blink_lit(), 2000);
 	QCOMPARE(view.grab().toImage(), lit);
 
+	/* In its dark half, a paint of another row leaves it to be lit again. */
+	QTRY_VERIFY_WITH_TIMEOUT(!view.text_blink_lit(), 2000);
+	view.repaint(0, 3 * view.cell_height(), view.width(), view.cell_height());
+	QVERIFY(view.text_blinks());
+	QTRY_VERIFY_WITH_TIMEOUT(view.text_blink_lit(), 2000);
+	QCOMPARE(view.grab().toImage(), lit);
+
 	emulator.feed(QByteArrayLiteral("\x1b[2J"));
 	view.grab();
 	QVERIFY(!view.text_blinks());

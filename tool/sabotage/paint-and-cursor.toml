@@ -143,3 +143,10 @@ file = "src/ui/terminal_view.cpp"
 find = "\t\tupdate(over->geometry());\n"
 replace = ""
 expect = "a_scrolled_terminal_matches_a_full_repaint"
+
+[[sabotage]]
+name = "a paint of another row ends the blink"
+file = "src/ui/terminal_view.cpp"
+find = "\t\tif (painted_blink || whole) sync_text_blink(painted_blink);\n"
+replace = "\t\tsync_text_blink(painted_blink);\n"
+expect = "blinking_text_blinks_and_only_while_it_is_there"
