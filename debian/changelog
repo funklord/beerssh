@@ -1,3 +1,22 @@
+beerssh (1.02-015) unstable; urgency=medium
+
+  * An idle BeerSSH no longer uses a whole processor core. Looking for the
+    host list in ~/.ssh changed the file, and the change was looked into
+    by looking again.
+  * A session moved to a newer BeerSSH that cannot read the old one's
+    screen is drawn there from its text and colours rather than blank.
+  * Right-to-left text in its order where a program asks for it, with the
+    mouse and the selection following what is drawn.
+  * Programs' notifications (kitty's OSC 99): titles, buttons, expiry and
+    replies; on Android they are their own. Settings > Terminal turns
+    them plain or off.
+  * Pictures by file and shared memory, text sized to its cells, and a
+    failed command marked beside its prompt.
+  * beersshd: an install given up on is abandoned, and its question taken
+    down.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Wed, 16 Dec 2026 20:25:45 +0100
+
 beerssh (1.02-014) unstable; urgency=medium
 
   * Restart into a new version keeps every session even where the old
