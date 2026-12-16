@@ -214,6 +214,9 @@ struct bssh_emulator_private {
 	bssh_graphics_transmission_t graphics;   /* chunked kitty transmissions */
 	bssh_kitty_kept_t kitty_kept;            /* a=t's images, for a=p */
 	bssh_term_features_t features;
+	/* Whether this host may set the clipboard, which the window asks of its settings. */
+	bool clipboard_writable = false;
+	bool writes_clipboard() const { return clipboard_writable && features.enabled(bssh_term_features_t::CLIPBOARD_WRITE); }
 	QByteArray apc_buffer;        /* an APC split across reads */
 	QByteArray osc_buffer;
 	/* Where the last sized text ended (OSC 66), for the next to wrap below. */
@@ -1072,19 +1075,25 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 	 * what kind of terminal this is.
 	 */
 	if (command == 'c' && lead.isEmpty() && inter.isEmpty()) {
-		if (!self->features.enabled(bssh_term_features_t::SIXEL)) return 0;
-
-#ifdef BSSH_NO_SIXEL
+		QByteArray more;
+#ifndef BSSH_NO_SIXEL
 		/*
-		 * Built without a sixel decoder, which is the Android build.
-		 * Claiming 4 there would be the exact failure this fixes,
+		 * Not where there is no sixel decoder, which is the Android
+		 * build: claiming 4 there would be the exact failure this fixes,
 		 * pointed the other way.
 		 */
-		return 0;
-#else
-		self->reply(QByteArrayLiteral("\x1b[?1;2;4c"));
-		return 1;
+		if (self->features.enabled(bssh_term_features_t::SIXEL)) more += ";4";
 #endif
+		/*
+		 * 52 says OSC 52 sets the clipboard here, as kitty, foot and
+		 * Ghostty say it. Neovim asks, and copies through the terminal
+		 * by itself where it is told so. Only for a host allowed to:
+		 * told yes by one that will be ignored, a yank goes nowhere.
+		 */
+		if (self->writes_clipboard()) more += ";52";
+		if (more.isEmpty()) return 0;
+		self->reply("\x1b[?1;2" + more + 'c');
+		return 1;
 	}
 
 	/*
@@ -1949,6 +1958,34 @@ bool terminfo_capability(const QByteArray &name, const bssh_emulator_private *se
 	 */
 	if (name == "rep") {
 		value = QByteArrayLiteral("%p1%c\x1b[%p2%{1}%-%db");
+		return true;
+	}
+
+	/*
+	 * What terminfo has no entry for under an ssh server's copy of
+	 * xterm-256color, or an editor will not trust it on: each in the
+	 * spelling of ncurses' own xterm and tmux entries. Ms is what Neovim
+	 * asks to learn that it may copy through OSC 52 -- answered by the
+	 * host's permission, as in the primary device attributes.
+	 */
+	if (name == "Ms") {
+		if (!self->writes_clipboard()) return false;
+		value = QByteArrayLiteral("\x1b]52;%p1%s;%p2%s\x1b\\");
+		return true;
+	}
+	static const QHash<QByteArray, QByteArray> sequences = {
+		{ "Ss", "\x1b[%p1%d q" },       /* the cursor's shape, and back */
+		{ "Se", "\x1b[2 q" },
+		{ "Smulx", "\x1b[4:%p1%dm" },   /* an underline's style and colour */
+		{ "Setulc", "\x1b[58:2:%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%d%;m" },
+		{ "smxx", "\x1b[9m" },          /* struck through */
+		{ "rmxx", "\x1b[29m" },
+		{ "Smol", "\x1b[53m" },         /* overlined */
+		{ "Rmol", "\x1b[55m" },
+	};
+	const auto found = sequences.constFind(name);
+	if (found != sequences.constEnd()) {
+		value = found.value();
 		return true;
 	}
 
@@ -3974,6 +4011,10 @@ void bssh_emulator::set_image_budget(qint64 bytes) {
 
 void bssh_emulator::set_features(const bssh_term_features_t &features) {
 	m_private->features = features;
+}
+
+void bssh_emulator::set_clipboard_writable(bool writable) {
+	m_private->clipboard_writable = writable;
 }
 
 const bssh_term_features_t &bssh_emulator::features() const {

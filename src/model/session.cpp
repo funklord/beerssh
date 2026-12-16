@@ -284,6 +284,7 @@ void bssh_session::set_settings(const QJsonObject &settings) {
 			        ignored);
 		}
 		m_emulator->set_features(features);
+		m_emulator->set_clipboard_writable(m_settings.value(QStringLiteral("allow_clipboard_write")).toBool());
 	}
 
 	/*
@@ -428,6 +429,7 @@ void bssh_session::connect_to_host() {
 			        ignored);
 		}
 		m_emulator->set_features(features);
+		m_emulator->set_clipboard_writable(m_settings.value(QStringLiteral("allow_clipboard_write")).toBool());
 	}
 
 	m_transport->set_compression(

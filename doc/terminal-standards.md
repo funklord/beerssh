@@ -131,14 +131,14 @@ qtty asks about first it does without when the answer is no.
 
 | Feature | Reference | BeerSSH | qtty |
 |---|---|---|---|
-| DA1 primary device attributes (CSI c) | VT100 | **yes** -- ?1;2;4c with sixel, else libvterm's ?1;2c | **uses** -- sent as reply fence; attribute 4 taken as sixel |
+| DA1 primary device attributes (CSI c) | VT100 | **yes** -- ?1;2c, with 4 for sixel and 52 where the host may set the clipboard (OSC 52) | **uses** -- sent as reply fence; attribute 4 taken as sixel |
 | DA2 secondary device attributes (CSI > c) | VT220 | **yes** -- answers >0;100;0c | **no** -- not sent |
 | DA3 tertiary device attributes (CSI = c) | VT420 | **yes** -- unit ID answered as zeros, as xterm | **no** -- not sent |
 | DSR status (CSI 5 n) and CPR cursor position (CSI 6 n), DECXCPR (CSI ? 6 n) | VT100 | **yes** -- DECXCPR omits page parameter | **no** -- no CSI 5n/6n |
 | DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
 | XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |
-| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- only TN, Co/colors, RGB, Tc and rep (as ncurses' xterm); others 0+r | **uses** -- asks RGB and Tc to decide truecolour, and rep in a request of its own |
+| XTGETTCAP terminfo query (DCS + q) | xterm | **partial** -- TN, Co/colors, RGB, Tc, rep, Ss, Se, Smulx, Setulc, smxx, rmxx, Smol, Rmol, and Ms where the host may set the clipboard; others 0+r | **uses** -- asks RGB and Tc to decide truecolour, and rep in a request of its own |
 | XTWINOPS size reports (CSI 14 t, 16 t, 18 t) | xterm / dtterm | **yes** -- 14 t, 16 t and 18 t answered | **uses** -- CSI 14t/16t at start and on resize; 4t/6t replies parsed |
 | XTWINOPS resize and move requests (CSI 8 t, 3 t, ...) | xterm / dtterm | **no** -- deliberately silent | **no** -- never requests a resize or move |
 | Title push and pop (CSI 22 t / 23 t) | xterm | **yes** -- window title; ten deep, as xterm | **uses** -- 22;2t on entry, 23;2t on exit |

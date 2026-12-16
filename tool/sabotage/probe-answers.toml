@@ -44,8 +44,8 @@ expect = "decrqm_answers_for_the_alternate_screen"
 [[sabotage]]
 name = "DA1 does not advertise sixel"
 file = "src/term/emulator_vterm.cpp"
-find = "\t\tself->reply(QByteArrayLiteral(\"\\x1b[?1;2;4c\"));"
-replace = "\t\treturn 0;"
+find = "\t\tif (self->features.enabled(bssh_term_features_t::SIXEL)) more += \";4\";"
+replace = "\t\t(void)0;"
 expect = "the_terminal_answers_for_itself_not_for_libvterm"
 
 # And the pair sec 7.1 insists on: the claim goes away when the feature
@@ -55,8 +55,8 @@ expect = "the_terminal_answers_for_itself_not_for_libvterm"
 [[sabotage]]
 name = "DA1 claims sixel after sixel is switched off"
 file = "src/term/emulator_vterm.cpp"
-find = "\t\tif (!self->features.enabled(bssh_term_features_t::SIXEL)) return 0;"
-replace = "\t\t(void)0;"
+find = "\t\tif (self->features.enabled(bssh_term_features_t::SIXEL)) more += \";4\";"
+replace = "\t\tmore += \";4\";"
 expect = "the_terminal_answers_for_itself_not_for_libvterm"
 
 # XTVERSION named the library rather than the program the user ran, which

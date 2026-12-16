@@ -2965,6 +2965,48 @@ void emulator_test::xtgettcap_reports_what_this_terminal_is() {
 	         + QByteArrayLiteral("\x1b\\"));
 }
 
+/*
+ * Neovim copies through OSC 52 by itself where the terminal says it may,
+ * by Ms in XTGETTCAP or by 52 in the primary device attributes. Said only
+ * for a host with leave to set the clipboard, and with the feature on.
+ */
+void emulator_test::a_program_is_told_whether_it_may_copy() {
+	bssh_emulator emulator(20, 4);
+	const auto ask = [&emulator](const QByteArray &bytes) {
+		emulator.feed(bytes);
+		return emulator.take_output();
+	};
+	const QByteArray ms = "\x1bP+q4D73\x1b\\", attributes = "\x1b[c";
+	const auto has_52 = [](const QByteArray &reply) {
+		return reply.startsWith("\x1b[?") && reply.endsWith('c') && reply.mid(3).chopped(1).split(';').contains("52");
+	};
+	QCOMPARE(ask(ms), QByteArrayLiteral("\x1bP0+r4D73\x1b\\"));
+	QVERIFY(!has_52(ask(attributes)));
+
+	emulator.set_clipboard_writable(true);
+	QCOMPARE(ask(ms), "\x1bP1+r4D73=" + QByteArray("\x1b]52;%p1%s;%p2%s\x1b\\").toHex().toUpper() + "\x1b\\");
+	QVERIFY(has_52(ask(attributes)));
+
+	bssh_term_features_t features;
+	QString error;
+	emulator.set_features(bssh_term_features_t::from_spec(QStringLiteral("-clipboard-write,-sixel"), error));
+	QCOMPARE(ask(ms), QByteArrayLiteral("\x1bP0+r4D73\x1b\\"));
+	QCOMPARE(ask(attributes), QByteArrayLiteral("\x1b[?1;2c"));
+	emulator.set_features(bssh_term_features_t());
+
+	/* The styles it says it has, done as it says them. */
+	for (const char *name : { "Ss", "Se", "Smulx", "Setulc", "smxx", "rmxx", "Smol", "Rmol" }) {
+		const QByteArray hex = QByteArray(name).toHex().toUpper();
+		QVERIFY2(ask("\x1bP+q" + hex + "\x1b\\").startsWith("\x1bP1+r" + hex + '='), name);
+	}
+	emulator.feed("\x1b[4:3m\x1b[58:2:1:2:3m\x1b[9m\x1b[53mx\x1b[29m\x1b[55my");
+	const bssh_cell_t x = emulator.screen().cell(0, 0), y = emulator.screen().cell(0, 1);
+	QCOMPARE(int(x.underline()), int(bssh_cell_t::UNDERLINE_CURLY));
+	QCOMPARE(x.underline_colour().rgb & 0xffffff, 0x010203u);
+	QVERIFY((x.attrs & bssh_cell_t::STRIKE) && (x.style & bssh_cell_t::OVERLINE));
+	QVERIFY(!(y.attrs & bssh_cell_t::STRIKE) && !(y.style & bssh_cell_t::OVERLINE));
+}
+
 void emulator_test::scrolling_past_a_full_screen_keeps_the_rows_in_order() {
 	const int rows = 4;
 	bssh_emulator emulator(20, rows);

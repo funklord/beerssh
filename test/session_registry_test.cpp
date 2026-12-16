@@ -1987,6 +1987,36 @@ void session_registry_test::the_last_of_several_kitty_notifications_is_shown() {
 }
 
 /*
+ * A host's leave to set the clipboard reaches what its terminal says of
+ * itself: 52 in the primary device attributes, which Neovim reads before it
+ * copies through OSC 52. And is taken back with the leave.
+ */
+void session_registry_test::a_trusted_hosts_programs_are_told_they_may_copy() {
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	const auto restore = qScopeGuard([] { bssh_ssh_session::set_factory(nullptr); });
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("edit.example.com");
+	bssh_session session(profile);
+	session.connect_to_host();
+	QVERIFY(fake);
+	fake->simulate_key_auth_success();
+
+	for (const bool allowed : { true, false }) {
+		QJsonObject settings = session.settings();
+		settings.insert(QStringLiteral("allow_clipboard_write"), allowed);
+		session.set_settings(settings);
+		fake->clear_written();
+		fake->emit_chunk("\x1b[c");
+		QVERIFY2(fake->written().startsWith("\x1b[?1;2"), fake->written().toHex().constData());
+		QCOMPARE(fake->written().contains(";52c"), allowed);
+	}
+}
+
+/*
  * Notifications from programs, as the setting says (the holder,
  * 2026-12-15, "post notifications but add options to deactivate"): their
  * own by default, where nothing is stored; plain shows the words and

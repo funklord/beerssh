@@ -1,0 +1,16 @@
+# A program told whether it may copy through the terminal (project.md sec
+# 7.1, OSC 52): Neovim asks before it does.
+
+[[sabotage]]
+name = "a host without leave is said to have it"
+file = "src/term/emulator_vterm.cpp"
+find = "\tbool writes_clipboard() const { return clipboard_writable && features.enabled("
+replace = "\tbool writes_clipboard() const { return features.enabled("
+expect = "a_program_is_told_whether_it_may_copy"
+
+[[sabotage]]
+name = "the host's leave never reaches its terminal"
+file = "src/term/emulator_vterm.cpp"
+find = "\tm_private->clipboard_writable = writable;\n"
+replace = "\t(void)writable;\n"
+expect = "a_trusted_hosts_programs_are_told_they_may_copy"

@@ -607,6 +607,13 @@ public:
 	const bssh_term_features_t &features() const;
 
 	/*
+	 * Whether this host may set the clipboard (OSC 52), so that a program
+	 * asking is told so. The asking for permission itself is the window's,
+	 * where the write is made; a terminal never told says it may not.
+	 */
+	void set_clipboard_writable(bool writable);
+
+	/*
 	 * Bytes the terminal owes the remote: answers to device-status and
 	 * primary-attribute queries, and later the mouse and bracketed-paste
 	 * reports. A caller that never drains this hangs any program that

@@ -7628,6 +7628,16 @@ trust in a host is what a preset already expresses. Every honoured write says
 so on the status line: a clipboard that changed without the user acting is the
 entire risk, and the legitimate case is one they just caused deliberately.
 
+**A program asking is told which it is (2026-12-16).** Neovim copies through
+OSC 52 by itself where the terminal says it may -- by 52 in the primary device
+attributes, else by `Ms` in XTGETTCAP (its `runtime/plugin/osc52.lua`) -- so a
+yank over SSH needed configuring at the far end even for a trusted host. Both
+are answered now, and only where the host has leave and the feature is on:
+said of a host whose writes are ignored, every yank would vanish. XTGETTCAP
+also answers the cursor's shape (`Ss`, `Se`), underline styles and colour
+(`Smulx`, `Setulc`), strike and overline, which are true here and missing from
+many a server's own `xterm-256color`.
+
 **The read half is not implemented and will not be.** A query asks the terminal
 to transmit the local clipboard to the remote, turning every connection into an
 exfiltration channel for whatever was last copied — a password, a token,
