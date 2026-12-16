@@ -67,8 +67,8 @@ expect = "a_kitty_notification_answers_its_program"
 name = "off still shows a program's notification"
 file = "src/model/session.cpp"
 find = '''	if (how == bssh_app_settings::PROGRAM_NOTIFICATIONS_OFF) return;
-	const bool app_active'''
-replace = '''	const bool app_active'''
+	m_last_notification'''
+replace = '''	m_last_notification'''
 expect = "program_notifications_follow_the_setting"
 
 [[sabotage]]
@@ -81,3 +81,10 @@ find = '''	if (how == bssh_app_settings::PROGRAM_NOTIFICATIONS_PLAIN) {
 replace = '''	if (false) {
 	}'''
 expect = "program_notifications_follow_the_setting"
+
+[[sabotage]]
+name = "one too soon after the last is dropped"
+file = "src/model/session.cpp"
+find = "\t\tm_waiting_notification = std::make_unique<bssh_kitty_notification_t>(notification);\n"
+replace = ""
+expect = "the_last_of_several_kitty_notifications_is_shown"

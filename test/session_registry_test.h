@@ -16,6 +16,7 @@ class session_registry_test : public QObject {
 
 private slots:
 	void a_kitty_notification_answers_its_program();
+	void the_last_of_several_kitty_notifications_is_shown();
 	void program_notifications_follow_the_setting();
 	void creates_and_lists_sessions();
 	void session_outlives_the_view_that_showed_it();

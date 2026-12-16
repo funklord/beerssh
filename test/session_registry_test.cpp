@@ -1949,6 +1949,44 @@ void session_registry_test::a_kitty_notification_answers_its_program() {
 }
 
 /*
+ * Several at once: the first at once, and the last once the gap between
+ * them has passed -- a job's "Done" after its "Building", under one id --
+ * which a program waiting for an answer depends on.
+ */
+void session_registry_test::the_last_of_several_kitty_notifications_is_shown() {
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	bssh_platform::force_rich_notifications(5);
+	const auto restore = qScopeGuard([] {
+		bssh_platform::force_rich_notifications(0);
+		bssh_ssh_session::set_factory(nullptr);
+	});
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("build.example.com");
+	bssh_session session(profile);
+	session.connect_to_host();
+	QVERIFY(fake);
+	fake->simulate_key_auth_success();
+
+	const auto shown = [] { return bssh_platform::last_forced_notification().title.section(QStringLiteral(" -- "), -1); };
+	fake->emit_chunk("\x1b]99;i=job;Building\x1b\\");
+	QCOMPARE(shown(), QStringLiteral("Building"));
+	fake->emit_chunk("\x1b]99;i=job;Linking\x1b\\\x1b]99;i=job;Done\x1b\\");
+	QCOMPARE(shown(), QStringLiteral("Building"));
+	QTRY_COMPARE_WITH_TIMEOUT(shown(), QStringLiteral("Done"), 5000);
+	/* Updated, so the first of that id was taken down. */
+	QCOMPARE(bssh_platform::forced_closes(), QList<quint32>({ 5 }));
+
+	/* Closed by its program before it was shown, it never is. */
+	fake->emit_chunk("\x1b]99;i=gone;Never\x1b\\\x1b]99;i=gone:p=close;\x1b\\");
+	QTest::qWait(3200);
+	QCOMPARE(shown(), QStringLiteral("Done"));
+}
+
+/*
  * Notifications from programs, as the setting says (the holder,
  * 2026-12-15, "post notifications but add options to deactivate"): their
  * own by default, where nothing is stored; plain shows the words and

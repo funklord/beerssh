@@ -7238,6 +7238,10 @@ remote's title if it gave one.
   `session_registry_test::a_kitty_notification_answers_its_program`
   (the platform forced with `force_rich_notifications`, so no desktop is
   asked), sabotages in `tool/sabotage/kitty-notify.toml`.
+- **One too soon after the last waits, 2026-12-16**: shown when the
+  three-second gap is past, the newest in place of one waiting. They were
+  dropped as OSC 9's are, so "Building" and then "Done" under one id
+  stayed at "Building".
 - **On Android too, and a setting, 2026-12-15** (the holder: "yes post
   notifications but add options to deactivate"). A program's notification
   -- OSC 99's, 9's and 777's -- is posted on its own channel
@@ -7252,6 +7256,14 @@ remote's title if it gave one.
   saying title and body only), or off; stored only when chosen. A host's
   own switch stays its `notifications` terminal feature.
   `session_registry_test::program_notifications_follow_the_setting`.
+  **Seen on an API 36 emulator 2026-12-16**: posted on their channels, the
+  `p=?` answer, a button, a swipe and a tap each told back to the program,
+  the tap bringing BeerSSH forward. **It found one that was not**: Android
+  bundles an app's notifications once there are two, and a tap on the
+  bundle takes them all down and opens the app, sending neither their tap
+  nor their dismissal. So when the app comes forward it asks Android which
+  are still up, and one gone with nothing said is told as dismissed
+  (`BsshNotify.settle`). Which of them was meant, nothing can say.
 
 ### 7.0e Back to the last prompt: OSC 133 -- **[BUILT 2026-12-14]**
 

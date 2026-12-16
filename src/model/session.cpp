@@ -48,6 +48,9 @@ static const uint64_t BSSH_RESUME_ACK_EVERY = 64 * 1024;
  * loop is not a reason to bury the phone's notification shade. */
 static const int BSSH_NOTIFICATION_GAP_MS = 3000;
 
+/* What becomes of the notifications programs ask for. */
+Q_LOGGING_CATEGORY(bssh_program_notify_log, "bssh.notify.program", QtInfoMsg)
+
 bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
     : QObject(parent),
       m_profile(profile),
@@ -160,6 +163,8 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	connect(m_emulator, &bssh_emulator::kitty_notification_close_requested, this, [this](const QByteArray &id) {
 		for (auto it = m_shown_notifications.cbegin(); it != m_shown_notifications.cend(); ++it)
 			if (it->id == id && bssh_platform::instance()) bssh_platform::instance()->close_notification(it.key());
+		/* One not shown yet is over before it began. */
+		if (m_waiting_notification && m_waiting_notification->id == id) m_waiting_notification.reset();
 	});
 	connect(m_emulator, &bssh_emulator::kitty_notifications_alive_asked, this, [this](const QByteArray &asker) {
 		QList<QByteArray> alive;
@@ -947,16 +952,43 @@ void bssh_session::open_remote_shell() {
  * the default turns on. Once a tab, since a reconnect has nothing new to say.
  */
 void bssh_session::show_kitty_notification(const bssh_kitty_notification_t &notification) {
-	bssh_platform *platform = bssh_platform::instance();
-	if (!platform) return;
-	const bssh_app_settings::program_notifications_t how = bssh_app_settings().program_notifications();
-	if (how == bssh_app_settings::PROGRAM_NOTIFICATIONS_OFF) return;
 	const bool app_active = QGuiApplication::applicationState() == Qt::ApplicationActive;
 	const bool wanted = notification.occasion == "always"
 	                    || (notification.occasion == "unfocused" && !app_active)
 	                    || (notification.occasion == "invisible" && (!app_active || !is_on_screen()));
 	if (!wanted) return;
-	if (m_last_notification.isValid() && m_last_notification.elapsed() < BSSH_NOTIFICATION_GAP_MS) return;
+
+	/*
+	 * Too soon after the last, it waits for the gap to pass, and the
+	 * newest takes the place of one waiting. Dropped, as OSC 9's are, it
+	 * was the one that mattered: "Building" and then "Done" under the same
+	 * id within three seconds stayed at "Building". A loop printing them
+	 * still shows one a gap.
+	 */
+	const qint64 since = m_last_notification.isValid() ? m_last_notification.elapsed() : BSSH_NOTIFICATION_GAP_MS;
+	if (since < BSSH_NOTIFICATION_GAP_MS) {
+		if (m_waiting_notification) {
+			qCInfo(bssh_program_notify_log, "%s: a notification was replaced by the next within %d ms, and not shown",
+			       qPrintable(m_profile.name), BSSH_NOTIFICATION_GAP_MS);
+		} else {
+			QTimer::singleShot(int(BSSH_NOTIFICATION_GAP_MS - since), this, [this] {
+				if (!m_waiting_notification) return;
+				const bssh_kitty_notification_t waited = *m_waiting_notification;
+				m_waiting_notification.reset();
+				post_kitty_notification(waited);
+			});
+		}
+		m_waiting_notification = std::make_unique<bssh_kitty_notification_t>(notification);
+		return;
+	}
+	post_kitty_notification(notification);
+}
+
+void bssh_session::post_kitty_notification(const bssh_kitty_notification_t &notification) {
+	bssh_platform *platform = bssh_platform::instance();
+	const bssh_app_settings::program_notifications_t how = bssh_app_settings().program_notifications();
+	if (!platform) return;
+	if (how == bssh_app_settings::PROGRAM_NOTIFICATIONS_OFF) return;
 	m_last_notification.start();
 
 	bssh_platform::rich_notification_t shown;

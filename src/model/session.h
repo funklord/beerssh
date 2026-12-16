@@ -725,6 +725,9 @@ private:
 	};
 	QHash<quint32, shown_notification_t> m_shown_notifications;
 	void show_kitty_notification(const bssh_kitty_notification_t &notification);
+	void post_kitty_notification(const bssh_kitty_notification_t &notification);
+	/* One that came too soon after the last, to be shown when the gap is past. */
+	std::unique_ptr<bssh_kitty_notification_t> m_waiting_notification;
 
 	/* The media APC's sound (doc/terminal-standards.md), this terminal's own. */
 	bssh_media_audio *m_media_audio = nullptr;
