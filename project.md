@@ -14075,6 +14075,19 @@ BMP, and Japanese, Chinese and Korean are not scripts a phone will not meet.
   four changes together: 60 times three lines a second, 94 per cent of a core
   before, 53 after. Where a row is no whole number of device pixels, as on the
   Fold at 2.625, Qt declines to move them and the view is painted as before.
+  **And a flood was drawn read by read.** `cat` of 30 MB took the real program
+  more than 110 seconds, where `make bench` said the emulator does some 4 MB a
+  second: each 4 KB a pty gives was fed by itself and brought a paint, nine
+  tenths of the time spent on frames nobody saw, with the program writing
+  waiting. `bssh_session::gather` takes what comes within a frame of the last
+  in one piece -- 16 ms, 33 in a flood, 256 KB at most -- and what comes out of
+  the quiet at once, however long, so a key's echo and its redraw do not wait;
+  a change of state, an exit, a resize and a move to another process take it
+  first. What was left was then a quarter libvterm copying its whole screen up
+  a row for each line, 300 KB of it: `vterm-patch/0038` moves which row is
+  first, as `bssh_screen` does. Together 14 seconds, measured on the same
+  loaded machine. The benchmark had never shown it, since it feeds the emulator
+  and paints nothing between.
   **The millisecond figures above have since failed to be comparable twice**,
   and the benchmark now prints the ratios instead. At load 81 they read fifteen
   times worse than recorded here — indistinguishable, from the output alone,
@@ -20467,6 +20480,33 @@ Folded at 97 per cent of the weekly window; what the next session picks up.
   no Android tree -- and veryclean is deb-clean plus the Android trees.
   Measured: the APK's SHA-256 and the tree's 179 files are unchanged
   across a full `make deb`.
+
+### 12.3z The fuzzer compares the two screens, and found a way to crash -- 2026-12-17
+
+Half its rounds now end by comparing the emulator's copy of the screen,
+which is kept beside libvterm's by what was damaged and moved, with the
+session host's, which is read from libvterm. 12,000 rounds agree with the
+whole screen scrolled by moving its first row (`vterm-patch/0038`).
+
+**It found that two bytes and an erase ended the process** -- and every
+terminal in it, and a kept shell's helper at the other end: C2 80 to C2 9F,
+the C1 controls written in UTF-8, have a width of -1, so one at column 0 put
+the cursor at column -1, and CSI X wrote through the cell that is not there.
+`cat` of a binary file is enough. In every build until 1.02-016
+(`vterm-patch/0040`; they are dropped). The fuzzer had run for two months
+without it because it wants the character at the left edge and an erase next;
+reading a repaint back, which is all placements and erases, met it in minutes.
+
+And that ASCII after a UTF-8 character, in one read, was not DEC's line
+drawing though it was on (`vterm-patch/0039`).
+
+What the two still draw apart, left out of the comparison: malformed UTF-8
+split between reads, a lone mark, a line doubled after it was written, a wide
+character halved at an edge. **Open:** after a resize that pulls a wrapped
+line back from the history, the host's copy may wrap it where the client's
+does not, so a client coming back is drawn it so; the bytes that show it are
+`new 85 10`, `resize 11 19`, ` text line t`, CSI 28 H, `resize 11 13`,
+`resize 62 27` (a trace for `BSSH_FUZZ_REPLAY`, with `BSSH_FUZZ_COMPARE=1`).
 
 ### 12.3y Where the 2026-11-15 session stopped -- **[OPEN]**
 

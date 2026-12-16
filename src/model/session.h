@@ -667,6 +667,16 @@ private:
 	void take_resume_bytes(const QByteArray &bytes);
 	resume_t m_resume = RESUME_NONE;
 
+	/* Output gathered into a frame's worth (gather()), and whose it is. */
+	void gather(const QByteArray &bytes);
+	void take_gathered();
+	QByteArray m_gathered;
+	resume_t m_gathered_for = RESUME_NONE;
+	QElapsedTimer m_frame;       /* since the last was taken */
+	qsizetype m_frame_taken = 0;  /* and what has been, since it was quiet */
+	bool m_flooding = false;
+	class QTimer *m_gather_timer = nullptr;
+
 	/* Asked for a kept shell, and the last connection could not give one. */
 	bool m_shell_not_kept = false;
 	bool m_told_shell_not_kept = false;

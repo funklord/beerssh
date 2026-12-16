@@ -907,6 +907,9 @@ void pty_session_test::the_tmux_listing_survives_a_c_locale() {
 	plain.insert(QStringLiteral("PATH"), QString::fromLocal8Bit(qgetenv("PATH")));
 	plain.insert(QStringLiteral("HOME"), sockets.path());
 	plain.insert(QStringLiteral("TMUX_TMPDIR"), sockets.path());
+	/* What tmux runs, or the account's own, which for one made to run
+	 * tests ends at once and takes the session with it. */
+	plain.insert(QStringLiteral("SHELL"), QStringLiteral("/bin/sh"));
 	/* Its exit status, or -1 for one that did not end by itself. */
 	const auto run = [&](const QStringList &arguments, QByteArray *out) {
 		QProcess process;

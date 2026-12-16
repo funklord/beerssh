@@ -2017,6 +2017,59 @@ void session_registry_test::a_trusted_hosts_programs_are_told_they_may_copy() {
 }
 
 /*
+ * Output faster than a screen shows it is taken a frame's worth at a time
+ * (bssh_session::gather), since each piece taken is a paint. What comes out
+ * of the quiet is taken at once, nothing is lost or reordered, and what the
+ * transport says next finds the bytes before it taken.
+ */
+void session_registry_test::a_flood_of_output_is_taken_a_frame_at_a_time() {
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	const auto restore = qScopeGuard([] { bssh_ssh_session::set_factory(nullptr); });
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("flood.example.com");
+	bssh_session session(profile);
+	session.connect_to_host();
+	QVERIFY(fake);
+	fake->simulate_key_auth_success();
+	QTest::qWait(150);
+
+	/* A key's echo, and the redraw it brings, however long: at once. */
+	fake->emit_chunk("e");
+	QVERIFY(session.emulator()->screen().to_text().contains(QLatin1Char('e')));
+	QTest::qWait(150);
+	fake->emit_chunk("\x1b[H" + QByteArray(9000, '.') + "redrawn");
+	QVERIFY(session.emulator()->screen().to_text().contains(QStringLiteral("redrawn")));
+	QTest::qWait(150);
+
+	/* Four hundred reads of a pty, as fast as they come. */
+	QSignalSpy taken(session.emulator(), &bssh_emulator::damaged);
+	int line = 0;
+	for (int read = 0; read < 400; ++read) {
+		QByteArray bytes;
+		while (bytes.size() < 4000) bytes += "line " + QByteArray::number(++line) + "\r\n";
+		fake->emit_chunk(bytes);
+	}
+	QVERIFY2(taken.count() < 100, qPrintable(QString::number(taken.count())));
+	const QString last = QStringLiteral("line %1").arg(line);
+	QTRY_VERIFY(session.emulator()->screen().to_text().contains(last));
+	const bssh_scrollback &history = session.emulator()->scrollback();
+	QString before;
+	for (const bssh_cell_t &cell : history.line(history.count() - 1)) before += QChar(char16_t(cell.ch));
+	const int rows = session.emulator()->screen().rows();
+	QCOMPARE(before.trimmed(), QStringLiteral("line %1").arg(line - rows + 1));
+
+	/* And the end of it, before the shell's exit is acted on. */
+	fake->emit_chunk(QByteArray(8000, 'x') + "\r\n");
+	fake->emit_chunk("the last words");
+	emit fake->shell_exited(0);
+	QVERIFY(session.emulator()->screen().to_text().contains(QStringLiteral("the last words")));
+}
+
+/*
  * Notifications from programs, as the setting says (the holder,
  * 2026-12-15, "post notifications but add options to deactivate"): their
  * own by default, where nothing is stored; plain shows the words and

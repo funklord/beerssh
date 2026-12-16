@@ -1,0 +1,22 @@
+# Output gathered into a frame's worth (project.md sec 9.5a).
+
+[[sabotage]]
+name = "every read is taken by itself"
+file = "src/model/session.cpp"
+find = "\tif (quiet || m_gathered.size() >= BSSH_GATHER_MOST\n"
+replace = "\tif (true || m_gathered.size() >= BSSH_GATHER_MOST\n"
+expect = "a_flood_of_output_is_taken_a_frame_at_a_time"
+
+[[sabotage]]
+name = "an exit overtakes the last words"
+file = "src/model/session.cpp"
+find = "\tconnect(m_transport, &bssh_ssh_session::shell_exited, this, &bssh_session::take_gathered);\n"
+replace = ""
+expect = "a_flood_of_output_is_taken_a_frame_at_a_time"
+
+[[sabotage]]
+name = "a block's own private-use characters are taken for its marks"
+file = "src/term/grapheme.cpp"
+find = "\tif (length >= 3 && sequence[length - 1] >= 0x104000 && sequence[length - 1] < 0x108000\n"
+replace = "\tif (length >= 2 && sequence[length - 1] >= 0x100000 && sequence[length - 1] < 0x108000\n"
+expect = "scaled_text_stands_in_a_block_of_cells"

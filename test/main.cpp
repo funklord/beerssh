@@ -436,6 +436,12 @@ static int temporaries_left(const QString &directory) {
 	QStringList left = QDir(directory).entryList(QDir::AllEntries | QDir::Hidden | QDir::System
 	                                             | QDir::NoDotAndDotDot);
 	left.removeAll(QStringLiteral("home"));
+	/* Qt's own, where no XDG_RUNTIME_DIR says where it may go: an account
+	 * made for running tests has none. Empty, or something of ours is in it. */
+	for (const QString &name : QStringList(left))
+		if (name.startsWith(QStringLiteral("runtime-"))
+		    && QDir(directory + QLatin1Char('/') + name).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty())
+			left.removeAll(name);
 	if (left.isEmpty()) return 0;
 	std::fprintf(stderr, "test: %d left in the temporary directory:\n", int(left.size()));
 	for (const QString &name : left) {

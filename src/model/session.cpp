@@ -513,10 +513,11 @@ void bssh_session::wire_transport() {
 		m_bytes_in += bytes.size();
 		m_last_in = QDateTime::currentDateTimeUtc();
 	});
-	connect(m_transport, &bssh_ssh_session::bytes_received, this, [this](const QByteArray &bytes) {
-		if (m_resume == RESUME_ACTIVE) take_resume_bytes(bytes);
-		else m_emulator->feed(bytes);
-	});
+	/* What the transport says next it says after the bytes before it. */
+	connect(m_transport, &bssh_ssh_session::state_changed, this, &bssh_session::take_gathered);
+	connect(m_transport, &bssh_ssh_session::failed, this, &bssh_session::take_gathered);
+	connect(m_transport, &bssh_ssh_session::shell_exited, this, &bssh_session::take_gathered);
+	connect(m_transport, &bssh_ssh_session::bytes_received, this, &bssh_session::gather);
 	connect(m_transport, &bssh_ssh_session::failed, this, [this](const QString &reason) {
 		note_connection_lost();
 
@@ -1240,6 +1241,7 @@ void bssh_session::install_key(const QString &public_line) {
 }
 
 void bssh_session::disconnect_from_host() {
+	take_gathered();
 	m_user_disconnected = true;
 
 	/*
@@ -1437,7 +1439,72 @@ void bssh_session::count_pane(bool given) {
 	m_pane_counted = true;
 }
 
+/*
+ * Output faster than a screen shows it, a frame's worth at a time.
+ *
+ * Each read used to go to the emulator by itself, and each brought a
+ * paint: 4 KB of a pty, a whole terminal drawn, 4 KB more, so `cat` of a
+ * large file ran at a third of a megabyte a second with nine tenths of it
+ * spent on frames nobody saw -- and the program writing waits for it. So
+ * what comes within a frame of the last is kept until the frame is over.
+ *
+ * What comes after a quiet frame is taken at once, however much, and so is
+ * a little more after it, so a key's echo and the redraw it brings do not
+ * wait. And the most kept is bounded, which is how long a Ctrl+C can wait
+ * behind it.
+ */
+static const int BSSH_FRAME_MS = 16;
+/* In a flood half as many frames, nobody reading any one of them; and a
+ * paint longer than a frame looks like quiet, so ending it takes more. */
+static const int BSSH_FLOOD_FRAME_MS = 33;
+static const int BSSH_FLOOD_OVER_MS = 100;
+static const qsizetype BSSH_FRAME_AT_ONCE = 4096;
+static const qsizetype BSSH_GATHER_MOST = 256 * 1024;
+/* Output past this without a quiet frame is a flood. */
+static const qsizetype BSSH_FLOOD_BYTES = 64 * 1024;
+
+void bssh_session::gather(const QByteArray &bytes) {
+	/* A shell's bytes and a kept shell's frames are not one stream. */
+	if (!m_gathered.isEmpty() && m_gathered_for != m_resume) take_gathered();
+
+	const qint64 since = m_frame.isValid() ? m_frame.elapsed() : BSSH_FRAME_MS;
+	const bool quiet = m_gathered.isEmpty() && since >= (m_flooding ? BSSH_FLOOD_OVER_MS : BSSH_FRAME_MS);
+	if (quiet) {
+		m_frame_taken = 0;
+		m_flooding = false;
+	}
+	m_gathered_for = m_resume;
+	m_gathered += bytes;
+
+	if (quiet || m_gathered.size() >= BSSH_GATHER_MOST
+	    || (!m_flooding && m_frame_taken + m_gathered.size() <= BSSH_FRAME_AT_ONCE)) {
+		take_gathered();
+		return;
+	}
+	if (!m_gather_timer) {
+		m_gather_timer = new QTimer(this);
+		m_gather_timer->setSingleShot(true);
+		m_gather_timer->setTimerType(Qt::PreciseTimer);
+		connect(m_gather_timer, &QTimer::timeout, this, &bssh_session::take_gathered);
+	}
+	m_flooding = true;
+	const int frame = m_frame_taken > BSSH_FLOOD_BYTES ? BSSH_FLOOD_FRAME_MS : BSSH_FRAME_MS;
+	if (!m_gather_timer->isActive()) m_gather_timer->start(int(qMax<qint64>(0, frame - since)));
+}
+
+void bssh_session::take_gathered() {
+	if (m_gather_timer) m_gather_timer->stop();
+	if (m_gathered.isEmpty()) return;
+	const QByteArray bytes = std::exchange(m_gathered, QByteArray());
+	m_frame_taken += bytes.size();
+	if (m_gathered_for == RESUME_ACTIVE) take_resume_bytes(bytes);
+	else m_emulator->feed(bytes);
+	/* From the end of it: what the emulator took is not the paint's time. */
+	m_frame.start();
+}
+
 void bssh_session::resize(int cols, int rows) {
+	take_gathered();
 	if (cols <= 0 || rows <= 0) return;
 	if (cols == m_cols && rows == m_rows) return;
 
@@ -1465,6 +1532,7 @@ void bssh_session::take_carried_size(int cols, int rows) {
 }
 
 void bssh_session::keep_history_while_away() {
+	take_gathered();
 	if (m_away_history_kept || m_resume_flowing || !m_resume_client || !m_resume_client->next) return;
 	m_away_history = m_emulator->scrollback();
 	m_away_history_kept = true;
@@ -1699,6 +1767,7 @@ void read_profile(QDataStream &in, bssh_profile_t &profile) {
 }  // namespace
 
 bool bssh_session::export_handoff(QByteArray &state, QList<int> &fds, QString *why) {
+	take_gathered();
 	state.clear();
 	fds.clear();
 	if (!m_transport || m_transport->state() != bssh_ssh_session::CONNECTED) {
