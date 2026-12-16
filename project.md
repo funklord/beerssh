@@ -23401,6 +23401,16 @@ with and without the sidebar and with one pane zoomed: every width
 settles, at most one rebuild each. Not yet tried: the X11 window
 manager's own resizes (offscreen has none), and a real second process.
 
+**One fault of that kind found 2026-12-16, not known to be that one.** A
+window's children are deleted after its own destructor, and the Terminals
+list, deleted while shown, is hidden and says `closed()`, whose handler then
+used a window that was one no more. UBSan named it in
+`the_terminals_list_names_a_host_one_on`, which passes either way. The window
+and the pane container now let go of every child, and the window of every
+session, as the last thing their destructors do. No crash had left a trace on
+the ml350 or acemagic-s1 by then; `layout_test`, `handoff_test` and
+`terminal_view_test` are clean under both sanitizers, in eight minutes.
+
 **So a crash now leaves its own trace** (`src/crash_trace.h`): on
 SIGSEGV, SIGBUS, SIGILL, SIGFPE or SIGABRT the desktop writes
 `~/.local/share/beerssh/crash-<pid>.txt` -- the signal, the stack as

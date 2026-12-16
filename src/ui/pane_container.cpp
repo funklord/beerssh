@@ -746,6 +746,10 @@ bssh_pane_container::~bssh_pane_container() {
 		if (session) session->count_pane(false);
 	m_paned.clear();
 	release_sizes();
+	/* Its views are deleted after this, and focus moving off one as it
+	 * goes lands on the next, which says so: to nobody, by now. */
+	const QList<QObject *> children = findChildren<QObject *>();
+	for (QObject *child : children) disconnect(child, nullptr, this, nullptr);
 }
 
 /*

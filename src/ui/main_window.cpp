@@ -5707,6 +5707,26 @@ bssh_main_window::~bssh_main_window() {
 	delete m_form_keyboard;
 	m_form_keyboard = nullptr;
 	if (m_forms_use_softkeys) qApp->setAutoSipEnabled(true);
+
+	/*
+	 * Nothing calls back into this window from here on. Its children are
+	 * deleted after this body, by QWidget, when this is no longer a
+	 * bssh_main_window and its members are gone -- and a widget going
+	 * still says things: the Terminals list, deleted while shown, is
+	 * hidden and emits closed(), whose handler used the window's timer
+	 * (found by UBSan, 2026-12-16). The sessions outlive the window, and
+	 * a pane letting go of one can make it speak.
+	 */
+	const QList<QObject *> children = findChildren<QObject *>();
+	for (QObject *child : children) disconnect(child, nullptr, this, nullptr);
+	if (m_registry) {
+		disconnect(m_registry, nullptr, this, nullptr);
+		for (int i = 0; i < m_registry->count(); ++i) {
+			bssh_session *session = m_registry->at(i);
+			disconnect(session, nullptr, this, nullptr);
+			disconnect(session->emulator(), nullptr, this, nullptr);
+		}
+	}
 }
 
 /*
