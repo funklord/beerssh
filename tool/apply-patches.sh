@@ -18,7 +18,9 @@
 #
 # Where the tree is not a git checkout (check-ci and the package builds
 # extract it from an archive), its files ARE the pristine source, so they
-# are the baseline and the whole series is applied.
+# are the baseline and the whole series is applied -- unless the whole
+# series comes off them again, last patch first: then they are a copy of a
+# working tree taken without its git data, as tool/test-run takes one.
 #
 # Terminates: one pass over the series to build the prefixes, one to
 # apply; the scratch directory is removed on exit.
@@ -38,6 +40,12 @@ if git -C "$tree" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
 	git -C "$tree" archive HEAD | tar -x -C "$pristine"
 else
 	cp -R "$tree"/. "$pristine"/
+	bare=$scratch/bare
+	cp -R "$pristine" "$bare"
+	last_first=$(printf '%s\n' "$@" | sed '1!G;h;$!d')
+	if (cd "$bare" && for patch in $last_first; do git apply -R "$patch" 2>/dev/null || exit 1; done); then
+		pristine=$bare
+	fi
 fi
 
 # Every file any patch in the series names.
