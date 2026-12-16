@@ -1,3 +1,24 @@
+beerssh (1.02-016) unstable; urgency=high
+
+  * Two bytes from a remote host, or in a binary file shown with cat,
+    could end BeerSSH with every terminal in it, and a kept shell's
+    helper on the host. Update both.
+  * Much less work: output scrolling past no longer redraws the whole
+    terminal, text is drawn without shaping it afresh, and a flood of
+    output is drawn a frame at a time. cat of 30 MB: from over 110 s to
+    14 s.
+  * Text at a size of its own, kitty's OSC 66: headings, superscripts.
+  * Neovim copies through the terminal by itself on a host allowed to set
+    the clipboard, and a host that is not is said to have been refused.
+  * A program hears of every notification it asked about, also when
+    Android takes several down at once; one sent too soon after the last
+    waits its turn rather than being dropped.
+  * Closing a window with the Terminals list shown no longer calls back
+    into it. Blinking text is not left dark. Buttons over the terminal
+    are not scrolled away with the text.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 00:15:15 +0100
+
 beerssh (1.02-015) unstable; urgency=medium
 
   * An idle BeerSSH no longer uses a whole processor core. Looking for the
