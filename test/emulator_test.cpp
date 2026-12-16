@@ -4609,12 +4609,15 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 		const int cols = 1 + pick(100), rows = 1 + pick(40);
 		note("new " + QByteArray::number(cols) + ' ' + QByteArray::number(rows));
 		bssh_emulator emulator(cols, rows);
+		bssh_screen_model_t *server = bssh_screen_model_new(rows, cols);
+		QVERIFY(server);
+		const auto freed = qScopeGuard([server] { bssh_screen_model_free(server); });
 		emulator.set_cell_pixels(1 + pick(20), 1 + pick(40));
 		emulator.set_image_budget(qint64(1) << 22);
 
 		for (int piece = 0; piece < 60; ++piece) {
 			QByteArray bytes;
-			switch (pick(12)) {
+			switch (pick(13)) {
 			case 0:
 				bytes = "\x1b[" + QByteArray(intermediates[pick(9)]) + parameters() +
 				        finals[pick(int(sizeof finals) - 2)];
@@ -4671,6 +4674,7 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 				const int to_cols = 1 + pick(100), to_rows = 1 + pick(40);
 				note("resize " + QByteArray::number(to_cols) + ' ' + QByteArray::number(to_rows));
 				emulator.resize(to_cols, to_rows);
+				bssh_screen_model_resize(server, to_rows, to_cols);
 				break;
 			}
 			case 9:
@@ -4681,6 +4685,20 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 				bytes = "\x1b[" + parameters() + "r\x1b[" + parameters() + 'H' +
 				        QByteArray("\x1b[L\x1b[M\x1b[S\x1b[T\x1b[@\x1b[P").left(4 * (1 + pick(5)));
 				break;
+			case 11: {
+				/* Text at a size of its own, in and out of what it may say. */
+				bytes = "\x1b]66;";
+				for (const char key : { 's', 'w', 'n', 'd', 'v', 'h' })
+					if (pick(1)) bytes += QByteArray(1, key) + '=' + QByteArray::number(pick(5) ? pick(7) : pick(99)) + ':';
+				bytes += ';';
+				for (int index = 0, count = pick(12); index < count; ++index) {
+					const char32_t code_point = pick(2) ? 0x41 + pick(0x39) : pick(1) ? 0x4e00 + pick(2000)
+					                          : pick(1) ? 0x300 + pick(0x60) : 0x80 + pick(0x10ff00);
+					bytes += QString::fromUcs4(&code_point, 1).toUtf8();
+				}
+				bytes += pick(1) ? "\x07" : "\x1b\\";
+				break;
+			}
 			default:
 				bytes = "\x1b[?1049" + QByteArray(pick(1) ? "h" : "l") +
 				        "\x1b[?2026" + QByteArray(pick(1) ? "h" : "l");
@@ -4691,8 +4709,17 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 			const int split = pick(int(bytes.size()));
 			emulator.feed(bytes.left(split));
 			emulator.feed(bytes.mid(split));
+			bssh_screen_model_feed(server, reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size()));
 		}
 		QVERIFY(emulator.screen().cursor_row() < emulator.screen().rows());
+
+		/* And the two ways a screen is written out again, read back. */
+		const size_t length = bssh_screen_model_repaint(server, nullptr, 0);
+		QByteArray repaint(qsizetype(length), Qt::Uninitialized);
+		QCOMPARE(bssh_screen_model_repaint(server, reinterpret_cast<uint8_t *>(repaint.data()), length), length);
+		bssh_emulator back(emulator.screen().cols(), emulator.screen().rows());
+		back.feed(repaint);
+		back.feed(emulator.export_rendering());
 	}
 }
 
