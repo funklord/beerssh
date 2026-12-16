@@ -309,4 +309,12 @@ jobs:
         run: |
           : "${ANDROID_NDK_ROOT:=$ANDROID_NDK_LATEST_HOME}"
           export ANDROID_NDK_ROOT
-          make android QT_ANDROID_ROOT="$QT_ROOT_DIR"
+          # Once more where it fails: Gradle fetches its plugins from Maven
+          # Central, which answered "Could not resolve kotlin-stdlib" for
+          # three runs in two days with nothing wrong here. What compiled
+          # stays compiled, so a real failure fails again at once.
+          make android QT_ANDROID_ROOT="$QT_ROOT_DIR" || {
+            echo "::warning::make android failed; trying once more in a minute"
+            sleep 60
+            make android QT_ANDROID_ROOT="$QT_ROOT_DIR"
+          }
