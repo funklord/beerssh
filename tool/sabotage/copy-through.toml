@@ -14,3 +14,10 @@ file = "src/term/emulator_vterm.cpp"
 find = "\tm_private->clipboard_writable = writable;\n"
 replace = "\t(void)writable;\n"
 expect = "a_trusted_hosts_programs_are_told_they_may_copy"
+
+[[sabotage]]
+name = "every refused write is said again"
+file = "src/model/session.h"
+find = "\t\tm_told_clipboard_refused = true;\n"
+replace = ""
+expect = "a_trusted_host_can_actually_set_the_clipboard"

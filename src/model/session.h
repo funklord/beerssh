@@ -78,6 +78,14 @@ public:
 	 * from a bare host:port has no preset behind it.
 	 */
 	const QJsonObject &settings() const { return m_settings; }
+
+	/* Whether the person is to be told a clipboard write was refused: true
+	 * the first time this session is asked. */
+	bool note_clipboard_refused() {
+		const bool first = !m_told_clipboard_refused;
+		m_told_clipboard_refused = true;
+		return first;
+	}
 	void set_settings(const QJsonObject &settings);
 
 	/*
@@ -662,6 +670,7 @@ private:
 	/* Asked for a kept shell, and the last connection could not give one. */
 	bool m_shell_not_kept = false;
 	bool m_told_shell_not_kept = false;
+	bool m_told_clipboard_refused = false;
 	QByteArray m_resume_name;
 	bool m_resume_restored = false;
 	bool m_resume_replaying = false;

@@ -16261,6 +16261,14 @@ void layout_test::a_trusted_host_can_actually_set_the_clipboard() {
 	session->emulator()->feed(QByteArrayLiteral("\x1b]52;c;aGVsbG8=\x1b\\"));
 	QCoreApplication::processEvents();
 	QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("before"));
+	/* Told, and once: the second refusal leaves another notice alone. */
+	bssh_terminal_view *pane = window.panes()->view_for(session);
+	QVERIFY(pane);
+	QVERIFY2(pane->notice().contains(QStringLiteral("may not set the clipboard")), qPrintable(pane->notice()));
+	pane->flash_notice(QStringLiteral("something else"));
+	session->emulator()->feed(QByteArrayLiteral("\x1b]52;c;aGVsbG8=\x1b\\"));
+	QCoreApplication::processEvents();
+	QCOMPARE(pane->notice(), QStringLiteral("something else"));
 
 	/*
 	 * And with the host trusted it really happens. This is the assertion

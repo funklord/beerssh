@@ -7638,6 +7638,10 @@ also answers the cursor's shape (`Ss`, `Se`), underline styles and colour
 (`Smulx`, `Setulc`), strike and overline, which are true here and missing from
 many a server's own `xterm-256color`.
 
+**A refused write is said, the first time in a session**: a notice over the
+pane naming the host's setting. A yank that went nowhere looked like a fault in
+the editor or the terminal, and nothing pointed at the choice that was made.
+
 **The read half is not implemented and will not be.** A query asks the terminal
 to transmit the local clipboard to the remote, turning every connection into an
 exfiltration channel for whatever was last copied — a password, a token,

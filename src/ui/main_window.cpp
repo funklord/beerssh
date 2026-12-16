@@ -3946,6 +3946,18 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		if (!m_shown.contains(session)) return;
 		if (!session->settings()
 		              .value(QStringLiteral("allow_clipboard_write")).toBool()) {
+			/*
+			 * Said, the first time: a yank in an editor over ssh that
+			 * went nowhere looked like a fault in one or the other, and
+			 * nothing named the setting. Once a session, so a host
+			 * cannot fill the pane by asking.
+			 */
+			if (!session->note_clipboard_refused()) return;
+			m_error = tr("%1 asked to set the clipboard, which this host may not do")
+			                  .arg(session->title());
+			flash_session_notice(session, tr("Not copied: this host may not set the clipboard. Its settings have "
+			                                 "\"Let the host set my clipboard\"."));
+			update_status();
 			return;
 		}
 
