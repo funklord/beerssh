@@ -4756,8 +4756,9 @@ void render_line(const QList<bssh_cell_t> &line, QByteArray &out, QByteArray &pe
 			out += wanted;
 			pen = wanted;
 		}
-		const char32_t ch = cell.ch ? cell.ch : U' ';
-		out += QString::fromUcs4(&ch, 1).toUtf8();
+		/* A character with its marks is one value here (term/grapheme.h),
+		 * which is no code point and reads as rubbish taken for one. */
+		out += bssh_grapheme_text(cell.ch ? cell.ch : U' ').toUtf8();
 	}
 }
 

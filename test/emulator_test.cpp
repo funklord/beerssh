@@ -2733,7 +2733,7 @@ void emulator_test::sized_text_takes_the_cells_it_says() {
 void emulator_test::a_rendering_draws_the_terminal_again_in_a_fresh_one() {
 	bssh_emulator from(20, 4);
 	for (int i = 1; i <= 6; ++i) from.feed("line " + QByteArray::number(i) + "\r\n");
-	from.feed("\x1b[1;31mred\x1b[0m \x1b[4:3;38;2;1;2;3mcurly\x1b[0m");
+	from.feed("\x1b[1;31mred\x1b[0m \x1b[4:3;38;2;1;2;3mcurly\x1b[0m e\xcc\x81!");
 	from.feed("\x1b]2;the title\x07");
 	from.feed("\x1b[?1h\x1b[?1002h\x1b[?1006h\x1b[?2004h\x1b[?7l\x1b[?25l");
 	from.feed("\x1b[3;5H");
@@ -2751,6 +2751,9 @@ void emulator_test::a_rendering_draws_the_terminal_again_in_a_fresh_one() {
 	QCOMPARE(history_text(to, 0), QStringLiteral("line 1"));
 	QCOMPARE(history_text(to, to.scrollback().count() - 1), history_text(from, from.scrollback().count() - 1));
 
+	/* An accent typed as a mark of its own, one cell with its letter. */
+	QCOMPARE(bssh_grapheme_text(to.screen().cell(3, 10).ch), QStringLiteral("e\u0301"));
+	QCOMPARE(to.screen().cell(3, 11).ch, char32_t('!'));
 	const bssh_cell_t red = to.screen().cell(3, 0);
 	QVERIFY(red.attrs & bssh_cell_t::BOLD);
 	QCOMPARE(int(red.fg.kind), int(bssh_color_t::INDEXED));

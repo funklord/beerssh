@@ -58,3 +58,10 @@ file = "src/term/emulator_vterm.cpp"
 find = '''		out += "\x1b[0m\x1b[?1049h\x1b[H";'''
 replace = '''		out += "\x1b[0m\x1b[H";'''
 expect = "a_rendering_draws_the_terminal_again_in_a_fresh_one"
+
+[[sabotage]]
+name = "an accent goes across as its number in this process's table"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tout += bssh_grapheme_text(cell.ch ? cell.ch : U' ').toUtf8();\n"
+replace = "\t\tconst char32_t ch = cell.ch ? cell.ch : U' ';\n\t\tout += QString::fromUcs4(&ch, 1).toUtf8();\n"
+expect = "a_rendering_draws_the_terminal_again_in_a_fresh_one"
