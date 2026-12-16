@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <QContextMenuEvent>
+#include <QGlyphRun>
 #include <QPainter>
 #include <QPainterPath>
 
@@ -825,6 +826,18 @@ void bssh_terminal_view::attach_emulator(bssh_emulator *emulator) {
 			 */
 			drop_evicted_selection();
 			drop_evicted_find_matches();
+			/*
+			 * But not a repaint where the view is on the live screen:
+			 * every line output pushes off the top says this, and the
+			 * screen it leaves behind is moved and damaged on its own
+			 * (on_rows_scrolled). Repainting here undid that, so a
+			 * build log drew the whole terminal for every frame of it.
+			 */
+			if (m_scroll_offset == 0 && !QAccessible::isActive()) {
+				++m_content_revision;
+				sync_scrollbar();
+				return;
+			}
 			note_content_changed();
 		});
 	}
@@ -1241,6 +1254,7 @@ void bssh_terminal_view::update_metrics() {
 	 * two-screen re-layout it cannot drive either.
 	 */
 	m_font_cache.clear();
+	m_run_faces.clear();
 
 	const QFontMetricsF metrics(m_font);
 
@@ -2493,6 +2507,56 @@ void bssh_terminal_view::draw_underline(QPainter &painter, int style, const QRec
 	}
 }
 
+bool bssh_terminal_view::s_shape_every_run = false;
+
+/*
+ * A run of ordinary cells by its glyphs, each put in its column, where
+ * drawText would shape the text again on every frame: find its script,
+ * run HarfBuzz over it, measure it -- to learn that each character is one
+ * glyph, one cell along. That was most of what scrolling output cost.
+ *
+ * Only where that is all shaping would do: ligatures off, and every
+ * character with a glyph of its own in the face. A cell with marks is a
+ * run by itself, which the caller gives to drawText, and anything past
+ * the BMP is refused here.
+ */
+bool bssh_terminal_view::draw_run_glyphs(QPainter &painter, const QPointF &at, const QString &text,
+                                          const QString &family, bool bold, bool italic) {
+	if (default_font_ligatures() || s_shape_every_run) return false;
+
+	const QString key = family + (bold ? QLatin1Char('B') : QLatin1Char('b'))
+	                           + (italic ? QLatin1Char('I') : QLatin1Char('i'));
+	auto face = m_run_faces.find(key);
+	if (face == m_run_faces.end()) {
+		run_face_t made;
+		made.font = QRawFont::fromFont(cell_font(family, bold, italic));
+		face = m_run_faces.insert(key, made);
+	}
+	if (!face->font.isValid()) return false;
+
+	m_run_glyphs.resize(text.size());
+	m_run_places.resize(text.size());
+	for (int i = 0; i < text.size(); ++i) {
+		const QChar ch = text.at(i);
+		auto glyph = face->glyphs.constFind(ch.unicode());
+		if (glyph == face->glyphs.constEnd()) {
+			const QList<quint32> found = ch.isSurrogate() ? QList<quint32>()
+			                                              : face->font.glyphIndexesForString(QString(ch));
+			glyph = face->glyphs.insert(ch.unicode(), found.size() == 1 ? found.first() : 0);
+		}
+		if (glyph.value() == 0) return false;
+		m_run_glyphs[i] = glyph.value();
+		m_run_places[i] = QPointF(i * m_cell_width, 0);
+	}
+
+	QGlyphRun run;
+	run.setRawFont(face->font);
+	run.setGlyphIndexes(m_run_glyphs);
+	run.setPositions(m_run_places);
+	painter.drawGlyphRun(at, run);
+	return true;
+}
+
 void bssh_terminal_view::draw_emoji(QPainter &painter, const QString &text, const QRect &box) {
 	QFont font(bssh_font_catalog::instance().emoji_family());
 	font.setPixelSize(qMax(1, int(qMin(box.height(), box.width()) * 0.85)));
@@ -2645,7 +2709,20 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	bssh_text_blocks<qint64> blocks;
 	const auto stored_cell = [this](qint64 line, int col) -> const bssh_cell_t & { return cell_for_line(line, col); };
 
+	/*
+	 * And of those only the ones some part of the asked region touches,
+	 * which is not its bounding rectangle: output scrolling asks for the
+	 * new rows at the bottom and for what is under the pane's corner at
+	 * the top, and the rectangle round both is the whole screen. The same
+	 * row more on each side.
+	 */
+	const QRegion &region = event->region();
+	const auto row_asked = [&](int row) {
+		return region.intersects(QRect(0, BSSH_GRID_INSET_PX + (row - 1) * m_cell_height, width(), 3 * m_cell_height));
+	};
+
 	for (int row = first_row; row <= last_row; ++row) {
+		if (!row_asked(row)) continue;
 		const qreal baseline = m_baseline + row * m_cell_height;
 
 		/*
@@ -2676,13 +2753,17 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		QString run_family;
 		bool run_bold = false;
 		bool run_italic = false;
+		bool run_sequence = false;  /* one cell's character and its marks */
 
 		auto flush_run = [&] {
 			if (run_text.isEmpty()) return;
 
-			painter.setFont(cell_font(run_family, run_bold, run_italic));
 			painter.setPen(run_fg);
-			painter.drawText(QPointF(run_start * m_cell_width, baseline), run_text);
+			const QPointF at(run_start * m_cell_width, baseline);
+			if (run_sequence || !draw_run_glyphs(painter, at, run_text, run_family, run_bold, run_italic)) {
+				painter.setFont(cell_font(run_family, run_bold, run_italic));
+				painter.drawText(at, run_text);
+			}
 
 			run_text.clear();
 		};
@@ -2983,6 +3064,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 					run_family = family;
 					run_bold = bold;
 					run_italic = italic;
+					run_sequence = sequence;
 				}
 
 				/*
@@ -4902,11 +4984,13 @@ void bssh_terminal_view::on_rows_scrolled(int first_row, int last_row, int delta
 	 * in a_scrolled_terminal_matches_a_full_repaint.
 	 *
 	 * Not while scrolled back into history, where the screen's rows are
-	 * not where the view draws them, nor during a drag, whose overlays sit
-	 * over the grid at fixed places: those repaint everything, as before.
+	 * not where the view draws them, nor under what sits over the grid at
+	 * a fixed place and lasts a moment -- a drag's overlays, a notice, the
+	 * bell's flash, a selection's handles: those repaint everything.
 	 */
 	if (!m_screen || m_scroll_offset != 0 || m_cell_height <= 0 || m_cell_width <= 0 ||
-	    m_being_dragged || m_drop_edge != -1) {
+	    m_being_dragged || m_drop_edge != -1 || m_tab_ring || m_bell_flash || !m_status_note.isEmpty() || !m_notice.isEmpty() ||
+	    selection_handle_rect(true).isValid() || selection_handle_rect(false).isValid()) {
 		update();
 		return;
 	}
@@ -4919,6 +5003,29 @@ void bssh_terminal_view::on_rows_scrolled(int first_row, int last_row, int delta
 	                 qMin(m_cols, m_screen->cols()) * m_cell_width,
 	                 (last - first + 1) * m_cell_height);
 	scroll(0, delta * m_cell_height, rows);
+
+	/*
+	 * What lies over the text -- the pane's corner, a drawer, the
+	 * Terminals list, the find bar -- stays, and its pixels went with the
+	 * text's: painted again where it is, and the text where they landed.
+	 * Seen as the corner wiped out by its own copy, once output stopped
+	 * repainting the whole terminal and covering for it (2026-12-16).
+	 */
+	for (QObject *child : children()) {
+		const QWidget *over = qobject_cast<QWidget *>(child);
+		if (!over || over == m_overlay || over->isWindow() || !over->isVisible() || !over->geometry().intersects(rows)) continue;
+		update(over->geometry());
+		update(over->geometry().translated(0, delta * m_cell_height).intersected(rows));
+	}
+
+	/* The focus border's top and bottom lines reach into the grid by the
+	 * pixel they are wider than its inset; its sides move onto themselves. */
+	if (m_focus_border) {
+		for (const QRect &line : { QRect(0, 0, width(), 2), QRect(0, height() - 2, width(), 2) }) {
+			update(line);
+			update(line.translated(0, delta * m_cell_height).intersected(rows));
+		}
+	}
 
 	/* The grip is drawn over the grid's corner and must not travel with
 	 * the text: painted again where it belongs. */

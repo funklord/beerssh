@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QPointer>
+#include <QRawFont>
 #include <QWidget>
 
 #include <functional>
@@ -1071,10 +1072,16 @@ public:
 	 */
 	void paint_over(QPainter &painter);
 
+	/* For the test that holds draw_run_glyphs to what drawText draws. */
+	static bool s_shape_every_run;
+
 protected:
 	void leaveEvent(QEvent *event) override;
 	void paintEvent(QPaintEvent *event) override;
 	void draw_emoji(QPainter &painter, const QString &text, const QRect &box);
+	/* False where the run needs drawText. */
+	bool draw_run_glyphs(QPainter &painter, const QPointF &at, const QString &text, const QString &family, bool bold,
+	                     bool italic);
 	/* Text at a size of its own (term/text_size.h), across its block's box. */
 	void draw_sized_text(QPainter &painter, const QRect &box, const QString &text, const bssh_text_size_t &size,
 	                     const bssh_cell_t &cell, const QColor &colour);
@@ -1391,6 +1398,16 @@ private:
 	 * atlas is a bigger structure than this and still open.
 	 */
 	mutable QHash<QString, QFont> m_font_cache;
+
+	/* The same faces as drawn glyph by glyph, with each character's glyph
+	 * as it is first met, 0 where the face has none (draw_run_glyphs). */
+	struct run_face_t {
+		QRawFont font;
+		QHash<char16_t, quint32> glyphs;
+	};
+	QHash<QString, run_face_t> m_run_faces;
+	QList<quint32> m_run_glyphs;   /* one run's, kept for their room */
+	QList<QPointF> m_run_places;
 
 	QString m_scheme_id;
 	bssh_colour_scheme_t m_scheme;

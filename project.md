@@ -14048,6 +14048,33 @@ BMP, and Japanese, Chinese and Korean are not scripts a phone will not meet.
   simply drew fewer cells into the same pixels. It was measuring the grid, not
   the cache. First-frame-versus-rest keeps the work identical and answers the
   question the other way round.
+  **And shaping was, 2026-12-16.** Profiled again with output scrolling past,
+  since a phone pays for that in battery: the contrast floor was worked out for
+  every cell of every frame (six powers each, a hundred times that for a lifted
+  colour), and each run's text was itemised, shaped and measured afresh to
+  learn that every character is one glyph, one cell along. The floor remembers
+  its last answers, and a run whose characters each have a glyph in the face is
+  given to the painter as glyphs in their columns (`draw_run_glyphs`,
+  `QGlyphRun`); ligatures on, a cell with marks, or anything past the BMP goes
+  the old way. One pane of 200x50 went from 20 ms to about 8 on the same loaded
+  machine. `a_run_by_its_glyphs_is_the_text_it_was_shaped_to` compares the two
+  pixel for pixel in every face of the set, and found the one mistake: an
+  accent put in a column of its own.
+  **And output scrolling past repainted everything, which sec 9.5a had ended.**
+  Each line pushed into the history says `scrollback_changed`, whose handler
+  (`1fdfb51`, for a trimmed history) repainted the view, so the rows moved by
+  `on_rows_scrolled` were drawn again whenever a line left the top -- the case
+  it was built for. Its test never attached the emulator as a window does, and
+  passed throughout. On the live screen the handler now moves the scrollbar and
+  no more, and a paint draws the rows its region touches rather than those in
+  the rectangle round it. Full repaints had hidden what the moving does to
+  anything over the text: the corner was wiped out by its own copy, which a
+  program scrolling a region could already show. Children over the grid and the
+  focus border are painted again where they are and where they landed; a
+  notice, a bell's flash and a selection's handles repaint everything. The
+  four changes together: 60 times three lines a second, 94 per cent of a core
+  before, 53 after. Where a row is no whole number of device pixels, as on the
+  Fold at 2.625, Qt declines to move them and the view is painted as before.
   **The millisecond figures above have since failed to be comparable twice**,
   and the benchmark now prints the ratios instead. At load 81 they read fifteen
   times worse than recorded here — indistinguishable, from the output alone,

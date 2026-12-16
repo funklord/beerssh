@@ -4638,6 +4638,10 @@ void terminal_view_test::a_scrolled_terminal_matches_a_full_repaint() {
 	bssh_emulator emulator(view.cols(), view.rows());
 	view.attach_screen(&emulator.screen());
 	view.attach_scrollback(&emulator.scrollback());
+	/* As a window attaches one: without it, what the history says of each
+	 * line pushed into it reached nobody here, and repainted everything
+	 * in the program. */
+	view.attach_emulator(&emulator);
 	connect(&emulator, &bssh_emulator::rows_scrolled, &view, &bssh_terminal_view::on_rows_scrolled);
 	connect(&emulator, &bssh_emulator::rows_damaged, &view, &bssh_terminal_view::on_rows_damaged);
 
@@ -4684,6 +4688,57 @@ void terminal_view_test::a_scrolled_terminal_matches_a_full_repaint() {
 	                                "\x1b[20;1Hstatus line\x1b[12;1H"));
 	QTest::qWait(80);
 	QVERIFY(matches_a_full_repaint("a scroll region with a status line below it"));
+
+	/*
+	 * And with the pane's corner and the scrollbar over the text, which
+	 * stay where they are while it moves under them, faint and not, and a
+	 * picture that moves with it.
+	 */
+	emulator.feed(QByteArrayLiteral("\x1b[r\x1b[20;1H"));
+	view.set_scrollbar_position(bssh_terminal_view::SCROLLBAR_RIGHT);
+	view.set_pane_handle(true);
+	view.set_corner_active(true);
+	QTest::qWait(50);
+	QVERIFY(view.corner() && view.corner()->isVisible());
+	view.attach_images(&emulator.images());
+	emulator.feed("\x1b_Ga=T,f=24,s=2,v=2,c=6,r=3;/wAAAP8AAAD/////\x1b\\\r\n");
+	QCOMPARE(emulator.images().count(), 1);
+	for (int line = 0; line < 6; ++line) {
+		emulator.feed("under the corner " + QByteArray(40, char('a' + line)) + "\r\n");
+		QTest::qWait(20);
+	}
+	QTest::qWait(80);
+	QVERIFY(matches_a_full_repaint("output under the corner"));
+
+	/* The focus border, two pixels of it on a grid inset by one; a notice
+	 * over the lower third; and a selection, which moves with its text. */
+	view.set_focus_border(true);
+	QTest::qWait(30);
+	for (int line = 0; line < 3; ++line) {
+		emulator.feed("within the border " + QByteArray::number(line) + "\r\n");
+		QTest::qWait(20);
+	}
+	QTest::qWait(60);
+	QVERIFY(matches_a_full_repaint("output within the focus border"));
+	view.flash_notice(QStringLiteral("a notice"));
+	QTest::qWait(30);
+	emulator.feed("under the notice\r\nand again\r\n");
+	QTest::qWait(60);
+	QVERIFY(matches_a_full_repaint("output under a notice"));
+	view.flash_notice(QString());
+	view.select_all();
+	QTest::qWait(30);
+	emulator.feed("past a selection\r\nand again\r\n");
+	QTest::qWait(60);
+	QVERIFY(matches_a_full_repaint("output past a selection"));
+	view.clear_selection();
+
+	/* Scrolled back, a line more moves what is shown, or the bar. */
+	view.set_scroll_offset(5);
+	QTest::qWait(30);
+	emulator.feed("while reading back\r\n");
+	QTest::qWait(60);
+	QVERIFY(matches_a_full_repaint("scrolled back"));
 }
 
 void terminal_view_test::the_corner_sits_on_the_grid_and_takes_none_of_it() {
@@ -7062,4 +7117,50 @@ void terminal_view_test::scaled_text_is_drawn_at_its_size() {
 	ink("\x1b]66;s=2;Big\x07");
 	view.select_all();
 	QCOMPARE(view.selection_text().trimmed(), QStringLiteral("Big"));
+}
+
+/*
+ * A run drawn glyph by glyph (sec 9.5) is what shaping its text gives,
+ * pixel for pixel: every face of the set, plain, bold and italic, with the
+ * characters a shaper might join -- "!=", "->", "fi" -- and box drawing,
+ * accents and Cyrillic, some of which fall to another face.
+ */
+void terminal_view_test::a_run_by_its_glyphs_is_the_text_it_was_shaped_to() {
+	const auto restore = qScopeGuard([] { bssh_terminal_view::s_shape_every_run = false; });
+	bssh_emulator emulator(60, 8);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+	const QByteArray text = "the quick fi fl ffi != == -> => www 0123 {[()]} ~`@#%";
+#else
+	/* No turning a face's ligatures off before 6.7, so shaping draws them. */
+	const QByteArray text = "the quick brown dog 0 1 2 3 { [ ( ) ] } ~ ` @ %";
+#endif
+	emulator.feed("\x1b[?25l" + text + "\r\n\x1b[1m" + text + "\x1b[0m\r\n\x1b[3m" + text + "\x1b[0m\r\n\x1b[1;3;31m" + text
+	              + "\x1b[0m\r\n\xc3\xa5\xc3\xa4\xc3\xb6 \xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82 "
+	                "\xce\xb1\xce\xb2\xce\xb3 \xe2\x94\x8c\xe2\x94\x80\xe2\x94\x90 \xe4\xb8\xad e\xcc\x81 \xe2\x86\x92");
+	bssh_font_catalog().load_bundled(QStringLiteral(BSSH_TEST_FONT_DIR));
+	bssh_terminal_view view;
+	view.attach_screen(&emulator.screen());
+	view.attach_emulator(&emulator);
+	view.set_colour_scheme(QStringLiteral("default"));
+	view.resize(60 * 20, 8 * 40);
+	view.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+	int compared = 0;
+	for (const bssh_font_t &face : bssh_font_catalog::instance().all()) {
+		if (!bssh_font_catalog::instance().is_available(face.id)) continue;
+		for (const int size : { 9, 11, 16 }) {
+			QJsonObject settings;
+			settings.insert(QStringLiteral("font_family"), face.id);
+			settings.insert(QStringLiteral("font_size"), size);
+			bssh_apply_appearance(&view, settings);
+			bssh_terminal_view::s_shape_every_run = true;
+			const QImage shaped = view.grab().toImage();
+			bssh_terminal_view::s_shape_every_run = false;
+			const QImage by_glyph = view.grab().toImage();
+			QVERIFY2(shaped == by_glyph, qPrintable(QStringLiteral("%1 at %2").arg(face.id).arg(size)));
+			++compared;
+		}
+	}
+	if (compared == 0) QSKIP("no bundled fonts to compare; tool/fetch-fonts.sh has not run");
 }

@@ -48,6 +48,21 @@ file = "src/ui/terminal_view.cpp"
 find = "\tif (!m_screen || m_scroll_offset != 0 || m_cell_height <= 0 || m_sized_text_shown) {\n"
 replace = "\tif (!m_screen || m_cell_height <= 0 || m_sized_text_shown) {\n"
 expect = "a_keystroke_repaints_only_its_row"
+# A run drawn by its glyphs, each in its column (sec 9.5).
+[[sabotage]]
+name = "a run's glyphs stand a pixel along"
+file = "src/ui/terminal_view.cpp"
+find = "\t\tm_run_places[i] = QPointF(i * m_cell_width, 0);\n"
+replace = "\t\tm_run_places[i] = QPointF(i * m_cell_width + 1, 0);\n"
+expect = "a_run_by_its_glyphs_is_the_text_it_was_shaped_to"
+
+[[sabotage]]
+name = "an accent is put in a column of its own"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tif (run_sequence || !draw_run_glyphs("
+replace = "\t\t\tif (!draw_run_glyphs("
+expect = "a_run_by_its_glyphs_is_the_text_it_was_shaped_to"
+
 [[sabotage]]
 name = "typing does not bring the cursor back"
 file = "src/ui/terminal_view.cpp"
@@ -107,3 +122,24 @@ file = "src/ui/terminal_view.cpp"
 find = "\tif (cursor_row >= first && cursor_row <= last) update(cursor_cell_rect());\n"
 replace = ""
 expect = "the_screen_is_always_what_a_full_repaint_draws"
+
+[[sabotage]]
+name = "a line into the history repaints the terminal"
+file = "src/ui/terminal_view.cpp"
+find = "\t\t\tif (m_scroll_offset == 0 && !QAccessible::isActive()) {\n"
+replace = "\t\t\tif (false) {\n"
+expect = "a_scrolled_terminal_matches_a_full_repaint"
+
+[[sabotage]]
+name = "the rows asked for are the ones left out"
+file = "src/ui/terminal_view.cpp"
+find = "\t\tif (!row_asked(row)) continue;\n"
+replace = "\t\tif (row_asked(row)) continue;\n"
+expect = "a_scrolled_terminal_matches_a_full_repaint"
+
+[[sabotage]]
+name = "the corner is carried off with the text"
+file = "src/ui/terminal_view.cpp"
+find = "\t\tupdate(over->geometry());\n"
+replace = ""
+expect = "a_scrolled_terminal_matches_a_full_repaint"
