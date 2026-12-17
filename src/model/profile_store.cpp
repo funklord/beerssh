@@ -52,7 +52,7 @@ namespace {
  */
 const char *const BSSH_HOST_KEYS[] = {
 	"name", "host", "user", "port", "preset", "has_password", "identity_file",
-	"proxy_jump", "fuzznet"
+	"proxy_jump", "fuzznet", "session_helper"
 };
 
 QString slug_for(const QString &name) {
@@ -553,6 +553,7 @@ void bssh_profile_store::load_profiles() {
 		        file.value(QStringLiteral("port")).toString(), 22);
 		profile.identity_file = file.value(QStringLiteral("identity_file")).toString();
 		profile.proxy_jump = file.value(QStringLiteral("proxy_jump")).toString();
+		profile.session_helper = file.value(QStringLiteral("session_helper")).toString();
 		profile.has_stored_password =
 		        file.value(QStringLiteral("has_password"), false).toBool();
 		profile.fuzznet = file.value(QStringLiteral("fuzznet"), false).toBool();
@@ -778,6 +779,8 @@ bool bssh_profile_store::write_profiles_once() {
 		if (!profile.identity_file.isEmpty()) {
 			file.setValue(QStringLiteral("identity_file"), profile.identity_file);
 		}
+		if (!profile.session_helper.isEmpty())
+			file.setValue(QStringLiteral("session_helper"), profile.session_helper);
 		if (!profile.proxy_jump.isEmpty()) {
 			file.setValue(QStringLiteral("proxy_jump"), profile.proxy_jump);
 		}

@@ -601,7 +601,7 @@ void sshd_window_test::with_sessions_the_fuzznet_host_runs_and_pairs_a_device() 
 	session.set_raw_channel(true);
 	session.set_command({ QStringLiteral("beerssh-session"), QStringLiteral("version") });
 	session.open_shell(80, 24);
-	QTRY_COMPARE_WITH_TIMEOUT(heard, QByteArray("beerssh-session 1\n"), 15000);
+	QTRY_VERIFY_WITH_TIMEOUT(heard.startsWith("beerssh-session 1\nbuild "), 15000);
 	session.disconnect_from_host();
 
 	/*
@@ -643,7 +643,7 @@ void sshd_window_test::with_sessions_the_fuzznet_host_runs_and_pairs_a_device() 
 		again.set_raw_channel(true);
 		again.set_command({ QStringLiteral("beerssh-session"), QStringLiteral("version") });
 		again.open_shell(80, 24);
-		QTRY_COMPARE_WITH_TIMEOUT(heard_again, QByteArray("beerssh-session 1\n"), 15000);
+		QTRY_VERIFY_WITH_TIMEOUT(heard_again.startsWith("beerssh-session 1\nbuild "), 15000);
 		again.disconnect_from_host();
 	}
 

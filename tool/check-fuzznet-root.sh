@@ -132,7 +132,7 @@ grep -q 'root is never a fuzznet login' "$dir/server.log" || fail "a line naming
 # The device's own line, and no restart: the map is read for each session.
 printf '# the device paired for this run\n%s %s\n' "$key" "$user" > "$map"
 said=$(ask)
-[ "$said" = "beerssh-session 1" ] || fail "the mapped device's session did not answer: \"$said\""
+[ "$(printf '%s\n' "$said" | head -1)" = "beerssh-session 1" ] || fail "the mapped device's session did not answer: \"$said\""
 who=$(cat "$dir"/who/* 2>/dev/null | tail -n 1)
 [ -n "$who" ] || fail "the helper never ran"
 case "$who" in

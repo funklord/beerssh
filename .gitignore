@@ -30,6 +30,9 @@ fonts/
 terminfo/
 android/assets/terminfo/
 
+# The session helpers a phone puts on servers, built by the tree.
+android/assets/session/
+
 # The built binary, copied out of build/ by `make`
 /beerssh
 /beersshd

@@ -163,7 +163,7 @@ void fuzznet_session_test::the_helper_answers_through_the_transport() {
 	session.set_raw_channel(true);
 	session.set_command({ QStringLiteral("beerssh-session"), QStringLiteral("version") });
 	session.open_shell(80, 24);
-	QTRY_COMPARE_WITH_TIMEOUT(heard, QByteArray("beerssh-session 1\n"), 15000);
+	QTRY_VERIFY_WITH_TIMEOUT(heard.startsWith("beerssh-session 1\nbuild "), 15000);
 	QCOMPARE(failures.size(), 0);
 
 	session.disconnect_from_host();

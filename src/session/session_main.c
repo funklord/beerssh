@@ -36,6 +36,9 @@
 #include <unistd.h>
 
 #define PROTOCOL_VERSION 1
+#ifndef BSSH_VERSION_STRING
+#define BSSH_VERSION_STRING "unknown"
+#endif
 #define LOG_BYTES (8u * 1024u * 1024u)
 #define LOG_MARKS 4096u
 #define LINGER_MS (10 * 60 * 1000)
@@ -244,7 +247,10 @@ static int attach(const char *name) {
 
 int main(int argc, char *argv[]) {
 	if (argc == 2 && !strcmp(argv[1], "version")) {
-		printf("beerssh-session %d\n", PROTOCOL_VERSION);
+		/* The first line is the protocol's, which is all a client before
+		 * 1.02-017 reads; the second is which build this is, so that a copy
+		 * a client put here can be replaced by a newer one. */
+		printf("beerssh-session %d\nbuild %s\n", PROTOCOL_VERSION, BSSH_VERSION_STRING);
 		return 0;
 	}
 	if (argc == 3 && !strcmp(argv[1], "attach")) return attach(argv[2]);

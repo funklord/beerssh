@@ -1,0 +1,29 @@
+# beerssh-session put on a host that has none (project.md sec 5.6).
+
+[[sabotage]]
+name = "a copy that does not run takes the name of one that does"
+file = "src/model/session_helper.cpp"
+find = "&& v=$(\\\"$f\\\" version 2>&1) && mv"
+replace = "&& mv"
+expect = "the_session_helpers_commands_do_what_they_say"
+
+[[sabotage]]
+name = "a host's path may hold anything"
+file = "src/model/session_helper.cpp"
+find = "\treturn plain.match(path).hasMatch() && !path.contains(QLatin1String(\"..\"));\n"
+replace = "\treturn path.startsWith(QLatin1Char('/'));\n"
+expect = "the_session_helpers_commands_do_what_they_say"
+
+[[sabotage]]
+name = "the next connection does not start the copy put there"
+file = "src/model/session.cpp"
+find = "\treturn placed.isEmpty() ? QStringLiteral(BSSH_RESUME_PROGRAM) : placed;\n"
+replace = "\treturn QStringLiteral(BSSH_RESUME_PROGRAM);\n"
+expect = "a_host_without_the_session_helper_is_given_one"
+
+[[sabotage]]
+name = "one a package installed is replaced"
+file = "src/model/session.cpp"
+find = "\tif (!m_profile.session_helper.isEmpty()\n\t    && bssh_session_helper_outdated("
+replace = "\tif (bssh_session_helper_outdated("
+expect = "an_older_session_helper_of_ours_is_replaced"

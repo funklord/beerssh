@@ -364,7 +364,7 @@ echo "check-deb: the packaged beersshd pairs a device over fuzznet"
 # beerssh-session, what a server needs for a kept shell (sec 5.6). The exact
 # line, since it is what BeerSSH reads. Static is the promise that lets it be
 # copied to a server with nothing else on it, and apt would not notice a lost one.
-if [ "$(beerssh-session version 2>&1)" != "beerssh-session 1" ]; then
+if [ "$(beerssh-session version 2>&1 | head -1)" != "beerssh-session 1" ]; then
 	echo "check-deb: the installed beerssh-session did not answer its probe" >&2
 	exit 1
 fi

@@ -4,6 +4,7 @@
 #include <QLoggingCategory>
 
 #include "model/key_install.h"
+#include "model/session_helper.h"
 #include "model/key_ring.h"
 #include "model/server_words.h"
 #include "model/piece_map.h"
@@ -47,6 +48,12 @@ static const uint64_t BSSH_RESUME_ACK_EVERY = 64 * 1024;
  * "the build finished" is one event, and a remote printing them in a
  * loop is not a reason to bury the phone's notification shade. */
 static const int BSSH_NOTIFICATION_GAP_MS = 3000;
+
+/* A newer helper is copied once the shell and its listing have settled. */
+static const int BSSH_HELPER_RENEW_MS = 5000;
+
+/* beerssh-session put on a host that has none (sec 5.6). */
+Q_LOGGING_CATEGORY(bssh_helper_log, "bssh.helper", QtInfoMsg)
 
 /* What becomes of the notifications programs ask for. */
 Q_LOGGING_CATEGORY(bssh_program_notify_log, "bssh.notify.program", QtInfoMsg)
@@ -685,6 +692,8 @@ void bssh_session::wire_transport() {
 		 */
 		end_transfer(TRANSFER_UP, ok, directory, written, why);
 		emit upload_finished(ok, directory, written, why);
+		if (m_helper_step == HELPER_COPYING && directory == m_helper_incoming)
+			place_session_helper(ok && written.size() == 1, why);
 	});
 
 	/* The file panel's listing and copies back (sec 6.4). */
@@ -712,6 +721,10 @@ void bssh_session::wire_transport() {
 	         [this](const QByteArray &output) {
 		if (m_resume == RESUME_PROBING) {
 			answer_resume_probe(output);
+			return;
+		}
+		if (m_helper_step == HELPER_ASKING || m_helper_step == HELPER_PLACING) {
+			continue_session_helper(output);
 			return;
 		}
 		if (m_key_installing) {
@@ -806,6 +819,8 @@ void bssh_session::wire_transport() {
 			m_key_installing = false;
 			emit key_installed(-1, tr("the connection went before %1 answered").arg(m_profile.host));
 		}
+		if (state == bssh_ssh_session::DISCONNECTED || state == bssh_ssh_session::FAILED)
+			end_session_helper(QString(), tr("the connection went before %1 answered").arg(m_profile.host));
 
 		if (state == bssh_ssh_session::CONNECTED) {
 			/*
@@ -843,7 +858,7 @@ void bssh_session::wire_transport() {
 					m_resume_name = QUuid::createUuid().toByteArray(QUuid::Id128);
 				m_typed_early.clear();
 				m_resume = RESUME_PROBING;
-				m_transport->run_on_the_side(QLatin1String(BSSH_RESUME_PROGRAM " version"));
+				m_transport->run_on_the_side(resume_program() + QLatin1String(" version"));
 			} else {
 				open_remote_shell();
 			}
@@ -1027,7 +1042,8 @@ void bssh_session::note_shell_not_kept() {
 	if (m_profile.resume_choice != bssh_profile_t::RESUME_ALWAYS || m_told_shell_not_kept) return;
 	m_told_shell_not_kept = true;
 	m_emulator->feed(QByteArrayLiteral("[shell not kept: this server has no usable "
-	                                    BSSH_RESUME_PROGRAM "]\r\n"));
+	                                    BSSH_RESUME_PROGRAM "; Keep Shells on This Server, in the menu, "
+	                                    "puts one there]\r\n"));
 }
 
 /*
@@ -1044,6 +1060,22 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 		open_remote_shell();
 		deliver_typed_early();
 		return;
+	}
+
+	/*
+	 * A copy put here by a BeerSSH older than this one, replaced by this
+	 * one's: what keeps a shell runs on the host with what any program
+	 * there prints, and 1.02-016 was a fix the old copies need. The shells
+	 * it keeps go on in it; the next one started is the new one's. Once
+	 * the shell is up, and said only in the log.
+	 */
+	if (!m_profile.session_helper.isEmpty()
+	    && bssh_session_helper_outdated(output, QCoreApplication::applicationVersion())) {
+		QTimer::singleShot(BSSH_HELPER_RENEW_MS, this, [this] {
+			if (m_resume != RESUME_ACTIVE || is_asking_beside_the_shell() || m_uploading) return;
+			m_helper_renewing = true;
+			install_session_helper();
+		});
 	}
 
 	if (!m_resume_client) {
@@ -1130,7 +1162,7 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 	m_resume = RESUME_ACTIVE;
 	m_shell_not_kept = false;
 	m_transport->set_raw_channel(true);
-	m_transport->set_command({ QLatin1String(BSSH_RESUME_PROGRAM), QStringLiteral("attach"),
+	m_transport->set_command({ resume_program(), QStringLiteral("attach"),
 	                           QString::fromLatin1(m_resume_name) });
 	m_transport->open_shell(m_cols, m_rows);
 	m_sent_cols = m_cols;
@@ -1212,7 +1244,7 @@ void bssh_session::pair_over_fuzznet() {
 		emit fuzznet_paired(QString(), tr("pairing over fuzznet needs this host connected over SSH"));
 		return;
 	}
-	if (m_fuzznet_pairing || m_key_installing || m_mux_listing || m_resume == RESUME_PROBING) {
+	if (is_asking_beside_the_shell()) {
 		emit fuzznet_paired(QString(), tr("this connection is busy asking something else; try again"));
 		return;
 	}
@@ -1220,6 +1252,95 @@ void bssh_session::pair_over_fuzznet() {
 	/* A minute, not the listing's five seconds: a phone's beersshd stops its
 	 * host, runs fuzznet's four steps and starts it again. */
 	m_transport->run_on_the_side(QStringLiteral("beersshd --fuzznet-pair"), 60000);
+}
+
+/* One question beside the shell at a time: the next answer is the last one's. */
+bool bssh_session::is_asking_beside_the_shell() const {
+	return m_fuzznet_pairing || m_key_installing || m_mux_listing || m_resume == RESUME_PROBING
+	       || m_helper_step != HELPER_NONE;
+}
+
+/*
+ * What keeps a shell on the host: the copy put there for this host, or
+ * what its PATH finds. A stored path that is not one made here is not run.
+ */
+QString bssh_session::resume_program() const {
+	const QString placed = bssh_session_helper_quoted(m_profile.session_helper);
+	return placed.isEmpty() ? QStringLiteral(BSSH_RESUME_PROGRAM) : placed;
+}
+
+bool bssh_session::can_place_session_helper() const {
+	return can_install_key() && m_profile.resume_session() && m_shell_not_kept && m_helper_step == HELPER_NONE;
+}
+
+void bssh_session::install_session_helper() {
+	if (!can_install_key()) {
+		emit session_helper_placed(QString(), tr("%1 is not connected over SSH").arg(m_profile.host));
+		return;
+	}
+	if (is_asking_beside_the_shell() || m_uploading) {
+		emit session_helper_placed(QString(), tr("this connection is busy with something else; try again"));
+		return;
+	}
+	m_helper_step = HELPER_ASKING;
+	m_helper_incoming.clear();
+	m_transport->run_on_the_side(bssh_session_helper_ask_command(), 15000);
+}
+
+void bssh_session::continue_session_helper(const QByteArray &output) {
+	if (m_helper_step == HELPER_PLACING) {
+		const bssh_helper_placed_t placed = bssh_session_helper_place_answer(output);
+		m_helper_incoming.clear();
+		if (!placed.path.isEmpty()) {
+			m_profile.session_helper = placed.path;
+			end_session_helper(placed.path, QString());
+		} else {
+			/* A home that runs no programs (noexec), or another C library. */
+			end_session_helper(QString(), placed.why.isEmpty()
+			                                      ? tr("%1 did not run it").arg(m_profile.host)
+			                                      : tr("%1 did not run it: %2").arg(m_profile.host, placed.why));
+		}
+		return;
+	}
+
+	const bssh_helper_host_t host = bssh_session_helper_ask_answer(output);
+	if (!host.ready()) {
+		end_session_helper(QString(), tr("%1 made no place for it in ~/.local/share/beerssh").arg(m_profile.host));
+		return;
+	}
+	m_helper_incoming = host.incoming;
+	const QString program = bssh_session_helper_for(host.system, host.machine);
+	if (program.isEmpty()) {
+		end_session_helper(QString(), tr("%1 is %2 on %3, which this BeerSSH has none for")
+		                                      .arg(m_profile.host, host.system, host.machine));
+		return;
+	}
+	m_helper_step = HELPER_COPYING;
+	upload({ program }, m_helper_incoming);
+}
+
+void bssh_session::place_session_helper(bool copied, const QString &why) {
+	if (!copied) {
+		end_session_helper(QString(), why.isEmpty() ? tr("it was not copied") : why);
+		return;
+	}
+	m_helper_step = HELPER_PLACING;
+	m_transport->run_on_the_side(bssh_session_helper_place_command(m_helper_incoming), 15000);
+}
+
+/* Ended, either way. A directory still there for the copy is taken away. */
+void bssh_session::end_session_helper(const QString &path, const QString &why) {
+	if (m_helper_step == HELPER_NONE) return;
+	m_helper_step = HELPER_NONE;
+	const QString left = std::exchange(m_helper_incoming, QString());
+	if (!left.isEmpty() && m_transport && m_transport->state() == bssh_ssh_session::CONNECTED)
+		m_transport->run_on_the_side(bssh_session_helper_drop_command(left));
+	qCInfo(bssh_helper_log, "%s: the session helper %s", qPrintable(m_profile.name),
+	       path.isEmpty() ? qPrintable(QStringLiteral("was not placed: ") + why)
+	                      : qPrintable(QStringLiteral("is at ") + path));
+	const bool quiet = std::exchange(m_helper_renewing, false);
+	if (quiet && path.isEmpty()) return;
+	if (!quiet) emit session_helper_placed(path, why);
 }
 
 bool bssh_session::can_install_key() const {
@@ -1232,7 +1353,7 @@ void bssh_session::install_key(const QString &public_line) {
 		emit key_installed(-1, tr("%1 is not connected over SSH").arg(m_profile.host));
 		return;
 	}
-	if (m_fuzznet_pairing || m_key_installing || m_mux_listing || m_resume == RESUME_PROBING) {
+	if (is_asking_beside_the_shell()) {
 		emit key_installed(-1, tr("this connection is busy asking something else; try again"));
 		return;
 	}
@@ -1804,6 +1925,8 @@ bool bssh_session::export_handoff(QByteArray &state, QList<int> &fds, QString *w
 		QJsonObject settings = m_settings;
 		settings.insert(QStringLiteral("old_algorithms"), m_profile.old_algorithms);
 		settings.insert(QStringLiteral("forward_agent"), m_profile.forward_agent);
+		if (!m_profile.session_helper.isEmpty())
+			settings.insert(QStringLiteral("session_helper"), m_profile.session_helper);
 		out << QJsonDocument(settings).toJson(QJsonDocument::Compact) << qint32(m_font_zoom)
 		    << qint32(m_emulator->screen().cols()) << qint32(m_emulator->screen().rows())
 		    << m_remote_title << m_password << m_used_key_auth << m_password_requested
@@ -1845,6 +1968,8 @@ bool bssh_session::export_handoff(QByteArray &state, QList<int> &fds, QString *w
 	/* The server keeps its agent socket for the connection, and asks the
 	 * process that has it next. */
 	settings.insert(QStringLiteral("forward_agent"), m_profile.forward_agent);
+	if (!m_profile.session_helper.isEmpty())
+		settings.insert(QStringLiteral("session_helper"), m_profile.session_helper);
 	out << QJsonDocument(settings).toJson(QJsonDocument::Compact) << qint32(m_font_zoom)
 	    /*
 	     * The size the screen has, not the one asked for: a pane laid out
@@ -1955,6 +2080,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 		QJsonObject carried_settings = QJsonDocument::fromJson(settings).object();
 		profile.old_algorithms = carried_settings.take(QStringLiteral("old_algorithms")).toBool();
 		profile.forward_agent = carried_settings.take(QStringLiteral("forward_agent")).toBool();
+		profile.session_helper = carried_settings.take(QStringLiteral("session_helper")).toString();
 		/* Kept, whatever the taker's default: the shell is there to attach to. */
 		profile.resume_choice = bssh_profile_t::RESUME_ALWAYS;
 		bssh_session *session = new bssh_session(profile, parent);
@@ -2008,6 +2134,7 @@ bssh_session *bssh_session::import_handoff(const QByteArray &state, const QList<
 	QJsonObject carried_settings = QJsonDocument::fromJson(settings).object();
 	profile.old_algorithms = carried_settings.take(QStringLiteral("old_algorithms")).toBool();
 	profile.forward_agent = carried_settings.take(QStringLiteral("forward_agent")).toBool();
+	profile.session_helper = carried_settings.take(QStringLiteral("session_helper")).toString();
 	bssh_session *session = new bssh_session(profile, parent);
 	session->set_settings(carried_settings);
 	session->set_font_zoom(font_zoom);

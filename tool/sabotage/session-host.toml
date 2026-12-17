@@ -459,7 +459,7 @@ expect = "keeping_the_shell_is_a_choice_and_not_a_value"
 [[sabotage]]
 name = "a shell not kept is not said on screen"
 file = "src/model/session.cpp"
-find = "\tm_told_shell_not_kept = true;\n\tm_emulator->feed(QByteArrayLiteral(\"[shell not kept: this server has no usable \"\n\t                                    BSSH_RESUME_PROGRAM \"]\\r\\n\"));\n"
+find = "\tm_told_shell_not_kept = true;\n\tm_emulator->feed(QByteArrayLiteral(\"[shell not kept: this server has no usable \"\n\t                                    BSSH_RESUME_PROGRAM \"; Keep Shells on This Server, in the menu, \"\n\t                                    \"puts one there]\\r\\n\"));\n"
 replace = "\tm_told_shell_not_kept = true;\n"
 expect = "a_shell_that_could_not_be_kept_is_said_so"
 

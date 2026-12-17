@@ -1107,10 +1107,11 @@ $(SESSION_BIN): $(SESSION_SRCS) $(VTERM_LIB) $(wildcard src/session/*.h src/sess
                $(BUILD_DIR)/session.flags
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu11 -Os $(BSSH_HANDED_CFLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections \
-	      $(BSSH_HANDED_LDFLAGS) -static -Isrc -I$(VTERM_DIR)/include -o $@ $(filter %.c,$^) $(VTERM_LIB)
+	      $(BSSH_HANDED_LDFLAGS) -static -Isrc -I$(VTERM_DIR)/include -DBSSH_VERSION_STRING='"$(VERSION)"' \
+	      -o $@ $(filter %.c,$^) $(VTERM_LIB)
 
 $(BUILD_DIR)/session.flags: FORCE
-	$(call bssh_flags_record,$(BSSH_HANDED_CFLAGS)|$(BSSH_HANDED_LDFLAGS))
+	$(call bssh_flags_record,$(BSSH_HANDED_CFLAGS)|$(BSSH_HANDED_LDFLAGS)|$(VERSION))
 
 # The session protocol's bytes are defined by src/session/frame.situ, and what
 # situ generates from it is committed, so building needs no situ. This says
@@ -1671,7 +1672,7 @@ android-check-beerssh:
 # Which project an Android build is of, and what it bundles beside its
 # code. BeerSSH's by default; android-sshd below names beersshd's.
 ANDROID_PRO    ?= beerssh.pro
-ANDROID_ASSETS ?= android-fonts android-terminfo
+ANDROID_ASSETS ?= android-fonts android-terminfo android-session-helpers
 
 # BeerSSH on Android plays in snurra's player (project.md sec 6.4, *Playing
 # a file*): the phone has no other road, since Android opens no app's
@@ -1731,12 +1732,12 @@ endif
 # when ANDROID_SESSION_HELPER is set, which SSHD_ANDROID does.
 ANDROID_SESSION_DIR = build-session-android/$(ANDROID_ABI)
 ANDROID_SESSION_BIN = $(ANDROID_SESSION_DIR)/libbeerssh_session.so
-$(ANDROID_SESSION_BIN): $(SESSION_SRCS) $(VTERM_ANDROID_LIB) $(wildcard src/session/*.h src/session/generated/*.h)
+$(ANDROID_SESSION_BIN): VERSION $(SESSION_SRCS) $(VTERM_ANDROID_LIB) $(wildcard src/session/*.h src/session/generated/*.h)
 	@mkdir -p $(ANDROID_SESSION_DIR)
 	@test -n "$(ANDROID_TRIPLE)" || { echo "android: no NDK triple for '$(ANDROID_ABI)'" >&2; exit 1; }
 	$(NDK_BIN)/clang --target=$(ANDROID_TRIPLE)$(ANDROID_API) -std=gnu11 -Os -ffunction-sections \
 	        -fdata-sections -Wl,--gc-sections -Wl,-z,max-page-size=16384 -static -Isrc \
-	        -I$(VTERM_DIR)/include -o $@ $(filter %.c,$^) $(VTERM_ANDROID_LIB)
+	        -I$(VTERM_DIR)/include -DBSSH_VERSION_STRING='"$(VERSION)"' -o $@ $(filter %.c,$^) $(VTERM_ANDROID_LIB)
 
 # And the fuzznet host beside it (src/sshd/fuzznet_main.c), for kept
 # sessions over fuzznet: fuzznet's consumer archive built by fuzznet's make
@@ -1930,6 +1931,26 @@ android-terminfo: terminfo
 	mkdir -p $(ANDROID_TERMINFO_DIR); \
 	cp -r terminfo/. $(ANDROID_TERMINFO_DIR)/; \
 	echo "android-terminfo: bundled $$(find $(ANDROID_TERMINFO_DIR) -type f | wc -l) entry(ies)"
+
+# beerssh-session for the servers a phone puts it on (sec 5.6): the static
+# helper beersshd's APK has, for the two kinds of machine a server mostly
+# is, named as uname -m names them. Bionic's static programs run on any
+# Linux. Each by a make of its own, since the NDK's compiler and libvterm's
+# objects go by ANDROID_ABI.
+ANDROID_HELPER_DIR = android/assets/session
+# Without their symbols, two megabytes to a third of one: they go over a
+# phone's connection.
+$(ANDROID_HELPER_DIR)/x86_64: build-session-android/x86_64/libbeerssh_session.so
+	$(NDK_BIN)/llvm-strip -o $@ $<
+$(ANDROID_HELPER_DIR)/aarch64: build-session-android/arm64-v8a/libbeerssh_session.so
+	$(NDK_BIN)/llvm-strip -o $@ $<
+.PHONY: android-session-helpers
+android-session-helpers:
+	@mkdir -p $(ANDROID_HELPER_DIR)
+	@$(MAKE) --no-print-directory ANDROID_ABI=x86_64 build-session-android/x86_64/libbeerssh_session.so
+	@$(MAKE) --no-print-directory ANDROID_ABI=arm64-v8a build-session-android/arm64-v8a/libbeerssh_session.so
+	@$(MAKE) --no-print-directory $(ANDROID_HELPER_DIR)/x86_64 $(ANDROID_HELPER_DIR)/aarch64
+	@echo "android-session-helpers: $$(du -sh $(ANDROID_HELPER_DIR) | cut -f1), x86_64 and aarch64"
 
 
 # Copied rather than symlinked: androiddeployqt packages what it finds in

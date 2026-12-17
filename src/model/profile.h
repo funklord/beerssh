@@ -72,6 +72,12 @@ struct bssh_profile_t {
 	QString proxy_jump;
 
 	/*
+	 * Where beerssh-session was put on this host over SFTP (sec 5.6), or
+	 * empty: then it is what the host's own PATH finds, if anything.
+	 */
+	QString session_helper;
+
+	/*
 	 * Whether a password for this host exists in the secret store. NOT a
 	 * secret -- it is the hint that lets the app know it is worth asking
 	 * for the store's passphrase, without unlocking the store to find

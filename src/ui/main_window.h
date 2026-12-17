@@ -1363,6 +1363,9 @@ private:
 	void show_corner_menu(const QPoint &global, bool terminal = true);
 
 	/* A pairing over fuzznet answered: a host beside `asked` that reaches it so (sec 5.6). */
+	/* beerssh-session put on a host that has none (sec 5.6): asked, and the answer. */
+	void offer_session_helper(bssh_session *session);
+	void session_helper_answered(bssh_session *session, const QString &path, const QString &why);
 	void add_fuzznet_twin(bssh_session *asked, const QString &image, const QString &why);
 	QAction *m_menu_bar_action = nullptr;
 	QAction *m_terminals_action = nullptr;

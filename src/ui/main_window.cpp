@@ -3530,6 +3530,11 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	 * where a session nobody is looking at reports itself, and
 	 * bssh_tab_status::state_for() already answers DISCONNECTED for it.
 	 */
+	connect(session, &bssh_session::session_helper_placed, this,
+	        [this, held = QPointer<bssh_session>(session)](const QString &path, const QString &why) {
+		if (held) session_helper_answered(held, path, why);
+	}, Qt::QueuedConnection);
+
 	/* Queued: answering opens a message box, and the host list reloads under it. */
 	connect(session, &bssh_session::fuzznet_paired, this,
 	        [this, held = QPointer<bssh_session>(session)](const QString &image, const QString &why) {
@@ -6948,6 +6953,17 @@ void bssh_main_window::build_menu_bar() {
 	});
 	m_session_actions.append(close_tab);
 
+	/*
+	 * A shell that outlives a drop needs beerssh-session on the host (sec
+	 * 5.6); this puts it there, over the connection this tab has.
+	 */
+	QAction *keep = file->addAction(tr("&Keep Shells on This Server..."));
+	keep->setObjectName(QStringLiteral("menu_keep_shells"));
+	connect(keep, &QAction::triggered, this, [this] { offer_session_helper(m_current); });
+	connect(file, &QMenu::aboutToShow, keep, [this, keep] {
+		keep->setEnabled(m_current && m_current->can_place_session_helper());
+	});
+
 #ifdef BSSH_FUZZNET
 	/*
 	 * The same host over fuzznet as well (sec 5.6), paired through the SSH
@@ -7570,6 +7586,12 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	multiplexers->setObjectName(QStringLiteral("terminal_multiplexers"));
 	multiplexers->setEnabled(m_current && m_current->can_offer_multiplexers());
 
+	/* Only where it would do something: the menu has no row to spare. */
+	if (m_current && m_current->can_place_session_helper()) {
+		QAction *keep = terminal_menu->addAction(tr("&Keep Shells on This Server..."));
+		keep->setObjectName(QStringLiteral("terminal_keep_shells"));
+	}
+
 #ifdef BSSH_FUZZNET
 	/*
 	 * File's Pair Over Fuzznet, for the front door with no menu bar: a
@@ -8078,6 +8100,12 @@ void bssh_main_window::act_on_terminal_menu(QMenu *menu, const QAction *chosen,
 	        menu->findChild<QAction *>(QStringLiteral("terminal_multiplexers"));
 	if (chosen == multiplexers) {
 		if (m_current) m_current->offer_multiplexers_again();
+		return;
+	}
+
+	const QAction *keep = menu->findChild<QAction *>(QStringLiteral("terminal_keep_shells"));
+	if (keep && chosen == keep) {
+		offer_session_helper(m_current);
 		return;
 	}
 
@@ -9184,6 +9212,56 @@ bool bssh_main_window::start_this_program(const QStringList &arguments, QString 
  * unless told otherwise), the session always kept -- its image in the
  * secret store. Beside, not instead: the SSH host stays what it was.
  */
+/*
+ * Asked first, and in plain words: what it does leaves a program on
+ * somebody's server, and replaces it later without asking again.
+ */
+void bssh_main_window::offer_session_helper(bssh_session *session) {
+	if (!session || !session->can_place_session_helper()) return;
+	const QPointer<bssh_session> held(session);
+	QMessageBox box(this);
+	box.setObjectName(QStringLiteral("session-helper-question"));
+	box.setIcon(QMessageBox::Question);
+	box.setWindowTitle(tr("Keep shells on this server"));
+	box.setTextFormat(Qt::PlainText);
+	box.setText(tr("Put a small program on %1, so that a shell there goes on when the connection drops?")
+	                    .arg(session->profile().host));
+	box.setInformativeText(tr("beerssh-session is copied to ~/.local/share/beerssh in your account there, under 1 MB. "
+	                          "It runs while it keeps a shell of yours: closing the tab ends that shell, and one whose "
+	                          "connection is lost waits until you come back. BeerSSH replaces the program when it has "
+	                          "a newer one; delete that folder to be rid of it."));
+	QPushButton *put = box.addButton(tr("Put It There"), QMessageBox::AcceptRole);
+	put->setObjectName(QStringLiteral("session-helper-accept"));
+	box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
+	box.setDefaultButton(put);
+	box.exec();
+	if (box.clickedButton() == put && held) held->install_session_helper();
+}
+
+void bssh_main_window::session_helper_answered(bssh_session *session, const QString &path, const QString &why) {
+	if (path.isEmpty()) {
+		QMessageBox::warning(this, tr("Shells are not kept"), tr("The program was not put on the server: %1").arg(why));
+		return;
+	}
+	bssh_profile_t saved = m_profile_store->profile(session->profile().id);
+	if (saved.id == 0 || session->profile().id == 0) {
+		QMessageBox::information(this, tr("Shells are kept in this tab"),
+		                         tr("From the next time this tab connects. The host is not saved, so a new tab "
+		                            "to it does not know of the program; save the host to have it used there too."));
+		return;
+	}
+	saved.session_helper = path;
+	if (m_profile_store->save(saved) == 0) {
+		QMessageBox::warning(this, tr("Shells are not kept"),
+		                     tr("The program is on the server, but the host could not be saved: %1")
+		                             .arg(m_profile_store->last_error()));
+		return;
+	}
+	QMessageBox::information(this, tr("Shells are kept"),
+	                         tr("From the next time %1 is connected, its shell goes on when the connection drops. "
+	                            "This one still ends with it.").arg(session->profile().host));
+}
+
 void bssh_main_window::add_fuzznet_twin(bssh_session *asked, const QString &image, const QString &why) {
 	if (image.isEmpty()) {
 		QMessageBox::warning(this, QStringLiteral("Not paired"), why);

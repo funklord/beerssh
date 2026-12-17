@@ -177,6 +177,7 @@ SOURCES += \
     ../src/model/key_ring.cpp \
     ../src/model/server_words.cpp \
     ../src/model/key_install.cpp \
+    ../src/model/session_helper.cpp \
     ../src/ssh/key_material.cpp \
     ../src/ui/key_page.cpp \
     ../src/ui/back_key.cpp \
@@ -342,6 +343,7 @@ HEADERS += \
     ../src/model/key_ring.h \
     ../src/model/server_words.h \
     ../src/model/key_install.h \
+    ../src/model/session_helper.h \
     ../src/ssh/key_material.h \
     ../src/ui/key_page.h \
     ../src/ui/back_key.h \

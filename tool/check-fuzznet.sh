@@ -102,7 +102,7 @@ stop() {
 serve --sessions
 for attempt in first second; do
 	said=$(timeout 30 "$probe" "$image" 127.0.0.1 "$port" 2>"$dir/probe.err")
-	if [ "$said" != "beerssh-session 1" ]; then
+	if [ "$(printf '%s\n' "$said" | head -1)" != "beerssh-session 1" ]; then
 		stop
 		echo "check-fuzznet: FAILED -- the $attempt time, the helper's version did not come" \
 		     "back over fuzznet: \"$said\"; $(head -c 300 "$dir/probe.err")" >&2

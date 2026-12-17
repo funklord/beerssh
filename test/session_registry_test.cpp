@@ -9,6 +9,7 @@
 #include "model/conn_manager.h"
 #include "model/app_settings.h"
 #include "model/multiplexer.h"
+#include "model/session_helper.h"
 #include "platform/platform.h"
 #include "model/session.h"
 #include "model/profile_store.h"
@@ -24,6 +25,7 @@
 #include "ui/pane_container.h"
 #include <QLineEdit>
 #include <QListWidget>
+#include <QProcess>
 #include <QToolButton>
 #include "ui/pane_corner.h"
 #include "ui/store_view.h"
@@ -2067,6 +2069,183 @@ void session_registry_test::a_flood_of_output_is_taken_a_frame_at_a_time() {
 	fake->emit_chunk("the last words");
 	emit fake->shell_exited(0);
 	QVERIFY(session.emulator()->screen().to_text().contains(QStringLiteral("the last words")));
+}
+
+/*
+ * The commands a host is sent to take beerssh-session (sec 5.6), run by the
+ * shell here in a home of their own: the directory made, the copy run once
+ * and given its name, nothing left beside it; one that does not run refused
+ * in its own words; and no path from a host that could end the quoting.
+ */
+void session_registry_test::the_session_helpers_commands_do_what_they_say() {
+#ifdef Q_OS_WIN
+	QSKIP("no sh to run them");
+#else
+	QTemporaryDir home;
+	QVERIFY(home.isValid());
+	const auto run = [&home](const QString &command) {
+		QProcess process;
+		QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+		environment.insert(QStringLiteral("HOME"), home.path());
+		process.setProcessEnvironment(environment);
+		process.start(QStringLiteral("/bin/sh"), { QStringLiteral("-c"), command });
+		process.waitForFinished(10000);
+		return process.readAllStandardOutput();
+	};
+	const auto copy_in = [](const QString &incoming, const QByteArray &program) {
+		QFile file(incoming + QStringLiteral("/beerssh-session"));
+		return file.open(QIODevice::WriteOnly) && file.write(program) == program.size();
+	};
+	const QString kept = home.path() + QStringLiteral("/.local/share/beerssh");
+
+	const bssh_helper_host_t host = bssh_session_helper_ask_answer("a login file's words\n" + run(bssh_session_helper_ask_command()));
+	QVERIFY(host.ready());
+	QCOMPARE(host.system, QSysInfo::kernelType() == QLatin1String("linux") ? QStringLiteral("Linux") : host.system);
+	QVERIFY(host.incoming.startsWith(kept + QStringLiteral("/new.")));
+	QVERIFY(copy_in(host.incoming, "#!/bin/sh\necho 'beerssh-session 1'\n"));
+	const bssh_helper_placed_t placed = bssh_session_helper_place_answer(run(bssh_session_helper_place_command(host.incoming)));
+	QCOMPARE(placed.path, kept + QStringLiteral("/beerssh-session"));
+	QCOMPARE(run(bssh_session_helper_quoted(placed.path) + QStringLiteral(" version")), QByteArray("beerssh-session 1\n"));
+	QCOMPARE(QDir(kept).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList { QStringLiteral("beerssh-session") });
+
+	/* One that does not run there leaves the one that does alone. */
+	const bssh_helper_host_t again = bssh_session_helper_ask_answer(run(bssh_session_helper_ask_command()));
+	QVERIFY(copy_in(again.incoming, "#!/bin/sh\necho no such luck >&2\nexit 1\n"));
+	const bssh_helper_placed_t refused = bssh_session_helper_place_answer(run(bssh_session_helper_place_command(again.incoming)));
+	QVERIFY(refused.path.isEmpty());
+	QCOMPARE(refused.why, QStringLiteral("no such luck"));
+	QCOMPARE(run(bssh_session_helper_quoted(placed.path) + QStringLiteral(" version")), QByteArray("beerssh-session 1\n"));
+
+	/* And one that never came. */
+	const bssh_helper_host_t third = bssh_session_helper_ask_answer(run(bssh_session_helper_ask_command()));
+	run(bssh_session_helper_drop_command(third.incoming));
+	QCOMPARE(QDir(kept).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList { QStringLiteral("beerssh-session") });
+
+	for (const char *path : { "/home/u/$(touch x)", "/home/u/a'b", "/home/u/`id`", "/home/u/a\"b", "relative", "/a/../b", "/a\nb" }) {
+		QVERIFY2(bssh_session_helper_quoted(QString::fromLatin1(path)).isEmpty(), path);
+		QVERIFY2(bssh_session_helper_place_command(QString::fromLatin1(path)).isEmpty(), path);
+		/* A newline ends the path there, and what is left of it is plain. */
+		if (!strchr(path, '\n'))
+			QVERIFY2(!bssh_session_helper_ask_answer(QByteArray("bssh-helper Linux x86_64\n") + path).ready(), path);
+	}
+	QVERIFY(bssh_session_helper_outdated("beerssh-session 1\n", QStringLiteral("1.02-017")));
+	QVERIFY(bssh_session_helper_outdated("beerssh-session 1\nbuild 1.02-016\n", QStringLiteral("1.02-017")));
+	QVERIFY(bssh_session_helper_outdated("beerssh-session 1\nbuild 1.02\n", QStringLiteral("1.02-001")));
+	QVERIFY(!bssh_session_helper_outdated("beerssh-session 1\nbuild 1.02-017\n", QStringLiteral("1.02-017")));
+	QVERIFY(!bssh_session_helper_outdated("beerssh-session 1\nbuild 1.10\n", QStringLiteral("1.02-017")));
+#endif
+}
+
+/* Asked for, and then: copied, run, kept in the host's entry, and the next
+ * connection's shell started by it. */
+void session_registry_test::a_host_without_the_session_helper_is_given_one() {
+	QTemporaryDir helpers;
+	QVERIFY(QDir(helpers.path()).mkpath(QStringLiteral("x86_64")));
+	const QString ours = helpers.filePath(QStringLiteral("x86_64/beerssh-session"));
+	{
+		QFile file(ours);
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write("the helper");
+	}
+	bssh_session_helper_set_directory(helpers.path());
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+	const auto restore = qScopeGuard([] {
+		bssh_ssh_session::set_factory(nullptr);
+		bssh_session_helper_set_directory(QString());
+	});
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("plain.example.com");
+	bssh_session session(profile);
+	QSignalSpy answered(&session, &bssh_session::session_helper_placed);
+	QVERIFY(!session.can_place_session_helper());
+	session.connect_to_host();
+	QVERIFY(fake);
+	fake->simulate_key_auth_success();
+	QVERIFY(!session.is_kept());
+	QVERIFY(session.can_place_session_helper());
+
+	/* Nothing is asked of the host, or sent, until somebody asks for it. */
+	const int before = fake->side_commands().size();
+	const int sent = fake->upload_count();
+	QTest::qWait(50);
+	QCOMPARE(fake->side_commands().size(), before);
+	QCOMPARE(fake->upload_count(), sent);
+
+	/* A machine this build has none for: said, and the directory given back. */
+	session.install_session_helper();
+	fake->simulate_side_output("bssh-helper Linux riscv64\n/home/u/.local/share/beerssh/new.a1\n");
+	QCOMPARE(answered.count(), 1);
+	QVERIFY(answered.at(0).at(0).toString().isEmpty());
+	QVERIFY(answered.at(0).at(1).toString().contains(QStringLiteral("riscv64")));
+	QVERIFY(fake->side_commands().last().contains(QStringLiteral("rmdir")));
+	QCOMPARE(fake->upload_count(), sent);
+
+	session.install_session_helper();
+	fake->simulate_side_output("bssh-helper Linux x86_64\n/home/u/.local/share/beerssh/new.b2\n");
+	QTRY_COMPARE(fake->upload_count(), sent + 1);
+	QCOMPARE(fake->uploaded(), QStringList { ours });
+	QCOMPARE(fake->uploaded_to(), QStringLiteral("/home/u/.local/share/beerssh/new.b2"));
+	QTRY_VERIFY(fake->side_commands().last().contains(QStringLiteral("new.b2")));
+	fake->simulate_side_output("bssh-helper at /home/u/.local/share/beerssh/beerssh-session\n");
+	QCOMPARE(answered.count(), 2);
+	QCOMPARE(answered.at(1).at(0).toString(), QStringLiteral("/home/u/.local/share/beerssh/beerssh-session"));
+	QCOMPARE(session.profile().session_helper, QStringLiteral("/home/u/.local/share/beerssh/beerssh-session"));
+
+	/* Kept with the host, as itself. */
+	QTemporaryDir directory;
+	bssh_profile_store store(directory.path());
+	const int id = store.save(session.profile());
+	QVERIFY(id > 0);
+	QCOMPARE(bssh_profile_store(directory.path()).profile(id).session_helper, session.profile().session_helper);
+
+	/* The next connection asks for it by that path, and starts the shell with it. */
+	bssh_session next(session.profile());
+	next.connect_to_host();
+	fake->set_answers_probe(false);
+	fake->simulate_key_auth_success();
+	QCOMPARE(fake->side_commands().last(), QStringLiteral("'/home/u/.local/share/beerssh/beerssh-session' version"));
+	fake->simulate_side_output("beerssh-session 1\nbuild 999.0\n");
+	QVERIFY(next.is_kept());
+	QVERIFY(fake->command().first().contains(QStringLiteral("/.local/share/beerssh/beerssh-session")));
+	QVERIFY(!next.can_place_session_helper());
+}
+
+/* What the host runs is ours to keep up to date, and only where we put it. */
+void session_registry_test::an_older_session_helper_of_ours_is_replaced() {
+	const QString version = QCoreApplication::applicationVersion();
+	QCoreApplication::setApplicationVersion(QStringLiteral("1.02-017"));
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		fake->set_answers_probe(false);
+		return fake;
+	});
+	const auto restore = qScopeGuard([version] {
+		bssh_ssh_session::set_factory(nullptr);
+		QCoreApplication::setApplicationVersion(version);
+	});
+	const auto asks = [&fake](const QString &helper, const QByteArray &build) {
+		bssh_profile_t profile;
+		profile.host = QStringLiteral("plain.example.com");
+		profile.session_helper = helper;
+		bssh_session session(profile);
+		QSignalSpy answered(&session, &bssh_session::session_helper_placed);
+		session.connect_to_host();
+		fake->simulate_key_auth_success();
+		fake->simulate_side_output("beerssh-session 1\n" + build);
+		QTest::qWait(5300);
+		const bool asked = fake->side_commands().last().contains(QStringLiteral("mktemp"));
+		if (asked) fake->simulate_side_output("nothing it knows\n");
+		return asked && answered.isEmpty();
+	};
+	const QString ours = QStringLiteral("/home/u/.local/share/beerssh/beerssh-session");
+	QVERIFY(asks(ours, "build 1.02-016\n"));
+	QVERIFY(!asks(ours, "build 1.02-017\n"));
+	QVERIFY(!asks(QString(), "build 1.02-016\n"));
 }
 
 /*

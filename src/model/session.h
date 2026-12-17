@@ -266,6 +266,16 @@ public:
 	 */
 	void install_key(const QString &public_line);
 
+	/*
+	 * Puts beerssh-session on this host, in ~/.local/share/beerssh, so that
+	 * the next connection's shell outlives a drop (model/session_helper.h).
+	 * session_helper_placed() says how it went. Only where somebody asked:
+	 * it leaves a program on somebody's server.
+	 */
+	void install_session_helper();
+	/* Whether this host has none, and could be given one. */
+	bool can_place_session_helper() const;
+
 	/* Whether install_key() has somewhere to put one: a shell over SSH. */
 	bool can_install_key() const;
 
@@ -503,6 +513,9 @@ signals:
 	/* pair_over_fuzznet()'s answer: the device image, or empty and `why`. */
 	void fuzznet_paired(const QString &image, const QString &why);
 
+	/* install_session_helper()'s answer: where it is on the host, or empty and why not. */
+	void session_helper_placed(const QString &path, const QString &why);
+
 	/* install_key()'s answer: a bssh_key_install_t, or -1 and why it was not asked. */
 	void key_installed(int answer, const QString &why);
 
@@ -655,6 +668,17 @@ private:
 	QList<bssh_mux_session_t> m_mux_here;
 	bool m_fuzznet_pairing = false;
 	bool m_key_installing = false;
+
+	/* install_session_helper(), as far as it has come. */
+	enum helper_step_t { HELPER_NONE, HELPER_ASKING, HELPER_COPYING, HELPER_PLACING };
+	helper_step_t m_helper_step = HELPER_NONE;
+	QString m_helper_incoming;     /* the directory on the host made for the copy */
+	bool m_helper_renewing = false;  /* a newer one in place of ours: said to nobody */
+	void continue_session_helper(const QByteArray &output);
+	void place_session_helper(bool copied, const QString &why);
+	void end_session_helper(const QString &path, const QString &why);
+	QString resume_program() const;
+	bool is_asking_beside_the_shell() const;
 
 	/* A session kept on the server (sec 5.6). */
 	enum resume_t { RESUME_NONE, RESUME_PROBING, RESUME_ACTIVE, RESUME_REFUSED };

@@ -23,6 +23,7 @@
 #include "platform/secret_store.h"
 #include "ssh/ssh_session.h"
 #include "model/session.h"
+#include "model/session_helper.h"
 #include "model/app_settings.h"
 #include "model/conn_manager.h"
 #include "input/input_router.h"
@@ -1144,6 +1145,93 @@ QByteArray shell_output(int cols, int rows, const QByteArray &command,
 }
 
 } /* namespace */
+
+/*
+ * A host with no beerssh-session given one (sec 5.6): asked what it is,
+ * the program sent by SFTP, run there and named, and the next connection's
+ * shell kept by it through a drop. In a home of this run's own.
+ */
+void live_ssh_test::a_plain_host_is_given_the_session_helper() {
+	if (!server_available()) return;
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	const QString program = qEnvironmentVariable("BSSH_TEST_SESSION_BIN");
+	const QString remote_home = qEnvironmentVariable("BSSH_TEST_REMOTE_HOME");
+	if (!QFile::exists(program) || remote_home.isEmpty())
+		QSKIP("no beerssh-session: run this through make check-ssh");
+
+	/* Off the host's PATH, and into what this side has to send. */
+	QTemporaryDir here;
+	const QString machine = QSysInfo::currentCpuArchitecture() == QLatin1String("arm64")
+	                                ? QStringLiteral("aarch64") : QSysInfo::currentCpuArchitecture();
+	QVERIFY(QDir(here.path()).mkpath(machine));
+	QVERIFY(QFile::copy(program, here.filePath(machine + QStringLiteral("/beerssh-session"))));
+	const QString aside = program + QStringLiteral(".aside");
+	QVERIFY(QFile::rename(program, aside));
+	{
+		/* Ahead of one this machine has installed: a host that has none. */
+		QFile none(program);
+		QVERIFY(none.open(QIODevice::WriteOnly));
+		none.write("#!/bin/sh\necho 'beerssh-session: not found' >&2\nexit 127\n");
+		none.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+	}
+	bssh_session_helper_set_directory(here.path());
+	const auto restore = qScopeGuard([&] {
+		QFile::remove(program);
+		QFile::rename(aside, program);
+		bssh_session_helper_set_directory(QString());
+	});
+
+	bssh_profile_t profile;
+	profile.name = QStringLiteral("plain");
+	profile.host = QStringLiteral("127.0.0.1");
+	profile.port = test_port();
+	profile.user = qEnvironmentVariable("USER");
+	profile.identity_file = test_key();
+
+	bssh_session session(profile);
+	connect(&session, &bssh_session::host_key_unknown, &session,
+	        [&session](const QString &) { session.accept_host_key(); });
+	QSignalSpy answered(&session, &bssh_session::session_helper_placed);
+	session.connect_to_host();
+	QTRY_VERIFY_WITH_TIMEOUT(session.can_place_session_helper(), 15000);
+	/* The listing of tmux sessions has the side channel first. */
+	QElapsedTimer waited;
+	for (waited.start(); answered.isEmpty() && waited.elapsed() < 20000; QTest::qWait(200)) {
+		session.install_session_helper();
+		QTRY_VERIFY_WITH_TIMEOUT(!answered.isEmpty(), 20000);
+		if (answered.last().at(1).toString().contains(QStringLiteral("busy"))) answered.clear();
+	}
+	QCOMPARE(answered.count(), 1);
+	QVERIFY2(answered.at(0).at(1).toString().isEmpty(), qPrintable(answered.at(0).at(1).toString()));
+	const QString placed = answered.at(0).at(0).toString();
+	QCOMPARE(placed, remote_home + QStringLiteral("/.local/share/beerssh/beerssh-session"));
+	QVERIFY(QFileInfo(placed).isExecutable());
+	QCOMPARE(QDir(QFileInfo(placed).path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size(), 1);
+	const bssh_profile_t given = session.profile();
+	session.disconnect_from_host();
+
+	bssh_session kept(given);
+	connect(&kept, &bssh_session::host_key_unknown, &kept, [&kept](const QString &) { kept.accept_host_key(); });
+	const auto hang_up = qScopeGuard([&kept] {
+		kept.disconnect_from_host();
+		QTest::qWait(300);
+	});
+	kept.connect_to_host();
+	QTRY_VERIFY_WITH_TIMEOUT(kept.is_kept(), 15000);
+	const auto says = [&kept](const QString &what) { return kept.emulator()->screen().to_text().contains(what); };
+	const auto type = [&kept](const QString &text) {
+		kept.emulator()->send_paste(text);
+		kept.emulator()->send_char(U'\r', 0);
+	};
+	QTest::qWait(500);
+	type(QStringLiteral("kept_by=the_helper; echo is-$kept_by"));
+	QTRY_VERIFY_WITH_TIMEOUT(says(QStringLiteral("is-the_helper")), 10000);
+	kept.reconnect();
+	QTRY_VERIFY_WITH_TIMEOUT(kept.is_kept() && kept.state() == bssh_ssh_session::CONNECTED, 15000);
+	QTest::qWait(500);
+	type(QStringLiteral("clear; echo still-$kept_by"));
+	QTRY_VERIFY_WITH_TIMEOUT(says(QStringLiteral("still-the_helper")), 10000);
+}
 
 void live_ssh_test::a_kept_session_comes_back_to_the_same_shell()
 {

@@ -19,6 +19,9 @@ private slots:
 	void the_last_of_several_kitty_notifications_is_shown();
 	void a_trusted_hosts_programs_are_told_they_may_copy();
 	void a_flood_of_output_is_taken_a_frame_at_a_time();
+	void the_session_helpers_commands_do_what_they_say();
+	void a_host_without_the_session_helper_is_given_one();
+	void an_older_session_helper_of_ours_is_replaced();
 	void program_notifications_follow_the_setting();
 	void creates_and_lists_sessions();
 	void session_outlives_the_view_that_showed_it();

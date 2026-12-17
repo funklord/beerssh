@@ -134,13 +134,14 @@ PubkeyAuthentication yes
 UsePAM no
 StrictModes no
 Subsystem sftp internal-sftp
-SetEnv PATH=$DIR/bin:/usr/bin:/bin XDG_RUNTIME_DIR=$DIR/run
+SetEnv PATH=$DIR/bin:/usr/bin:/bin XDG_RUNTIME_DIR=$DIR/run HOME=$DIR/remote
 AcceptEnv LANG LC_* COLORTERM
 EOF
 
 # The program a kept session runs on the host (sec 5.6), found by PATH as it
 # would be anywhere, with its sockets in this run's own directory.
-mkdir -p "$DIR/bin" "$DIR/run"
+# And a home for what a test leaves on the host, the account's own being real.
+mkdir -p "$DIR/bin" "$DIR/run" "$DIR/remote"
 chmod 700 "$DIR/run"
 if [ -n "${BSSH_SESSION_BIN:-}" ]; then cp "$BSSH_SESSION_BIN" "$DIR/bin/beerssh-session"; fi
 
@@ -180,6 +181,7 @@ run_phase() {
 	BSSH_TEST_SSH_PHASE="$phase" \
 	BSSH_TEST_SESSION_DIR="$DIR/run/beerssh-session" \
 	BSSH_TEST_SESSION_BIN="$DIR/bin/beerssh-session" \
+	BSSH_TEST_REMOTE_HOME="$DIR/remote" \
 	BSSH_TEST_SSH_READY="${BSSH_TEST_SSH_READY:-}" \
 	BSSH_TEST_SSH_NOTICED="${BSSH_TEST_SSH_NOTICED:-}" \
 	BSSH_TEST_OPENSSH_KNOWN_HOSTS="${BSSH_TEST_OPENSSH_KNOWN_HOSTS:-}" \

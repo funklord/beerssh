@@ -2616,8 +2616,36 @@ with any SFTP client.
   rejected). What it would cost: a helper build per server architecture
   shipped inside the client, the user's consent before an executable is
   placed on their host, a place for it that can execute (a `noexec` home
-  breaks it), and a version check so an old upload is replaced. Until one
-  of the two routes is there, a plain `sshd` host gets plain SSH as today.
+  breaks it), and a version check so an old upload is replaced.
+  **Built 2026-12-17, each of the four answered**
+  (`model/session_helper.h`, `bssh_session::install_session_helper`):
+  - *Asked for, never offered by itself*: "Keep Shells on This Server..." in
+    the File menu and the terminal's, there only where the host answered that
+    it has none, and a question that says what is put where, how long it runs
+    and how to be rid of it. Nothing is sent to a host nobody asked about.
+  - *Three steps beside the shell*: the host says what it is and makes
+    `~/.local/share/beerssh/new.XXXXXX`; the program goes there by SFTP, the
+    file panel's own upload; the host runs it once and only then gives it its
+    name. One that does not run there -- `noexec`, another system -- is taken
+    away again and said in the host's own words.
+  - *Which machines*: the APK carries x86_64 and aarch64, the NDK's static
+    build, a third of a megabyte each, which any Linux runs (the whole live
+    suite passed against an ordinary sshd with it). The desktop sends the one
+    installed beside it, so its own kind of machine only.
+  - *Replaced when older*: `version` prints the build on a second line, which
+    clients before this skip, and a copy this put there is replaced five
+    seconds into a connection when it is older than the client. One a package
+    installed is never touched: the host's entry has `session_helper=` only
+    where we put it.
+  The path comes from the far end and goes back into commands, so it may hold
+  nothing but a plain path's characters (`bssh_session_helper_quoted`); a
+  stored one that does is not run. Seen whole on an API 36 emulator against a
+  throwaway sshd: asked, put there, and the same shell (its process, variable
+  and directory) after the connection was cut. Tests:
+  `session_registry_test` (the commands run by a real sh),
+  `live_ssh_test::a_plain_host_is_given_the_session_helper`; sabotages in
+  `tool/sabotage/session-helper.toml`. Not done: a Mac or BSD server, and the
+  desktop sending another machine's.
 - *fuzznet or QUIC for UDP*: **settled by the holder 2026-11-18, fuzznet.**
   QUIC (the UDP transport under HTTP/3) would carry bytes but bring none of
   the identity, trust or revocation, which fuzznet already does for the
