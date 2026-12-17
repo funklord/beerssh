@@ -142,3 +142,10 @@ file = "src/ui/file_panel.cpp"
 find = "\tif (!m_overlay) {\n\t\tQWidget::keyPressEvent(event);"
 replace = "\tif (true) {\n\t\tQWidget::keyPressEvent(event);"
 expect = "files_over_a_terminal_have_its_keys"
+
+[[sabotage]]
+name = "the window's shortcuts take keys over the hidden shell"
+file = "src/ui/file_panel.cpp"
+find = "\tif (m_overlay && event->type() == QEvent::ShortcutOverride\n"
+replace = "\tif (false && event->type() == QEvent::ShortcutOverride\n"
+expect = "files_over_a_terminal_have_its_keys"

@@ -19422,6 +19422,12 @@ void layout_test::files_over_a_terminal_have_its_keys() {
 	QVERIFY(QDir(here.path()).mkpath(QStringLiteral("inner/deep")));
 	const QString top = QFileInfo(here.path()).canonicalFilePath();
 	const forced_touch_t as(1);
+	/* With the menu bar, whose shortcuts would take a key before the panel. */
+	struct restore_t {
+		bool shown = bssh_app_settings().menu_bar_shown();
+		~restore_t() { bssh_app_settings().set_menu_bar_shown(shown); }
+	} restore;
+	bssh_app_settings().set_menu_bar_shown(true);
 	bssh_main_window window;
 	window.resize(780, 560);
 	window.show();
@@ -19451,11 +19457,20 @@ void layout_test::files_over_a_terminal_have_its_keys() {
 	QTRY_COMPARE(files->path(), top);
 
 	/* Nothing it has no use for reaches the shell out of sight. */
+	/* Something to paste, or the window's Paste is not there to take it. */
+	QGuiApplication::clipboard()->setText(QStringLiteral("echo pasted"));
 	QSignalSpy typed(local->input_router(), &bssh_input_router::typed);
+	const auto where = [] {
+		const QWidget *has = QApplication::focusWidget();
+		return QStringLiteral(", the keyboard at %1").arg(has ? QString::fromLatin1(has->metaObject()->className())
+		                                                       : QStringLiteral("nothing"));
+	};
 	QTest::keyClick(list, Qt::Key_Tab, Qt::ControlModifier);
+	QVERIFY2(typed.isEmpty(), qPrintable(QStringLiteral("Ctrl+Tab") + where()));
 	QTest::keyClick(list, Qt::Key_F5);
+	QVERIFY2(typed.isEmpty(), qPrintable(QStringLiteral("F5") + where()));
 	QTest::keyClick(list, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
-	QCOMPARE(typed.count(), 0);
+	QVERIFY2(typed.isEmpty(), qPrintable(QStringLiteral("Ctrl+Shift+V") + where()));
 
 	/* But a chord that goes elsewhere does. */
 	QSignalSpy chord(local->input_router(), &bssh_input_router::shortcut_pressed);

@@ -405,6 +405,8 @@ public:
 	 * else is, a paste least of all: the terminal is out of sight.
 	 */
 	bool press_over_terminal(const QKeyEvent *event);
+	/* Whether it would be one of those. */
+	static bool passes_over_terminal(const QKeyEvent *event);
 
 	/* The built-in bindings, for showing a default and offering a reset. */
 	static const QList<chord_t> &default_chords();

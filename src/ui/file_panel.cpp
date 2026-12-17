@@ -550,6 +550,20 @@ bool bssh_file_panel::list_key(QKeyEvent *event) {
 	return true;
 }
 
+bool bssh_file_panel::event(QEvent *event) {
+	/*
+	 * Over the terminal a window's shortcut is not let take a key either, but
+	 * for those that go on: the window's Paste pasted into the shell beneath,
+	 * where the terminal's own chord never would have.
+	 */
+	if (m_overlay && event->type() == QEvent::ShortcutOverride
+	    && !bssh_input_router::passes_over_terminal(static_cast<QKeyEvent *>(event))) {
+		event->accept();
+		return true;
+	}
+	return QWidget::event(event);
+}
+
 void bssh_file_panel::keyPressEvent(QKeyEvent *event) {
 	/*
 	 * Over the terminal nothing the panel has no use for goes on to it: the

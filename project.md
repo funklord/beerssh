@@ -3020,7 +3020,7 @@ panel covers the terminal, and the keyboard stayed beneath: Up and Enter ran
 the last command again with nobody seeing it. The list has it now, whenever the
 terminal would; Enter opens, Backspace goes up, Menu is the file menu, Esc
 closes, and the chords to other panes, tabs and workspaces still go. Nothing
-else passes to the shell, a paste least of all
+else passes to the shell, a paste least of all, nor to the window's shortcuts
 (`files_over_a_terminal_have_its_keys`). Walked by keys on the emulator.
 
 ### 6.2 On-screen keyboard strategy (touch platforms)
