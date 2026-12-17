@@ -1,3 +1,20 @@
+beerssh (1.02-024) unstable; urgency=medium
+
+  * Android: the Menu key opens the terminal's menu. It did nothing, and
+    another press could freeze the app until Android closed it.
+  * Ctrl+Shift+M opens the terminal's menu, on every system.
+  * Android: the file panel over a terminal has the keyboard. Keys went to
+    the shell behind it, where Enter could run a command unseen. Enter
+    opens, Backspace goes up, Menu opens the file menu, Esc closes.
+  * Android: the settings list opens by keyboard too.
+  * Android: Back swiped over a menu on a busy phone closes the menu alone.
+  * Android: coming back to BeerSSH with a screen reader on is guarded
+    against the abort that showing a window could end in.
+  * beersshd: an update Android's installer does not answer is handed to it
+    again, three times at most.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 23:16:00 +0100
+
 beerssh (1.02-023) unstable; urgency=medium
 
   * Android: Back swiped from the edge beside an open prompt closes the
