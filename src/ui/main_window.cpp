@@ -7948,6 +7948,19 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 			here_too += m_layout->workspace_of(each) == m_layout->current_workspace() ? 1 : 0;
 	to_workspace->setEnabled(m_current && here_too > 1);
 
+	/* And to one there is, named as its tab is: the way for a finger and
+	 * for the keyboard, where a mouse drags it there. */
+	if (m_current && m_layout && m_layout->workspace_count() > 1) {
+		QMenu *others = pane_menu->addMenu(tr("Move to Wor&kspace"));
+		others->setObjectName(QStringLiteral("terminal_move_to_workspace"));
+		for (int index = 0; index < m_layout->workspace_count(); ++index) {
+			if (index == m_layout->workspace_of(m_current)) continue;
+			QString name = m_workspace_bar->tabText(index);
+			QAction *each = others->addAction(name.replace(QLatin1Char('&'), QStringLiteral("&&")));
+			each->setObjectName(QStringLiteral("terminal_move_to_workspace_%1").arg(index));
+		}
+	}
+
 	QAction *maximise = pane_menu->addAction(QStringLiteral("&Maximise Pane"));
 	maximise->setObjectName(QStringLiteral("terminal_maximise_pane"));
 	maximise->setCheckable(true);
@@ -8435,6 +8448,11 @@ void bssh_main_window::act_on_terminal_menu(QMenu *menu, const QAction *chosen,
 
 	const QAction *to_workspace =
 	        menu->findChild<QAction *>(QStringLiteral("terminal_move_to_new_workspace"));
+	for (int index = 0; m_layout && index < m_layout->workspace_count(); ++index) {
+		if (chosen->objectName() != QStringLiteral("terminal_move_to_workspace_%1").arg(index)) continue;
+		drop_session_on_workspace(m_current, index);
+		return;
+	}
 	if (chosen == to_workspace) {
 		move_to_new_workspace(m_current);
 		return;

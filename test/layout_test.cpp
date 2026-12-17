@@ -19286,6 +19286,33 @@ void layout_test::a_terminal_is_carried_into_another_workspace() {
 	}
 }
 
+void layout_test::the_menu_moves_a_terminal_to_another_workspace() {
+	const forced_touch_t phone(1);
+	bssh_main_window window;
+	window.resize(1200, 800);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	const two_workspaces_t w(window);
+	bssh_layout_manager *layout = window.layout_manager();
+	const int from = layout->workspace_of(w.b);
+	const int to = layout->workspace_of(w.c);
+	QVERIFY(from != to);
+	window.show_workspace(from);
+	window.panes()->focus_session(w.b);
+
+	const std::unique_ptr<QMenu> built(window.build_terminal_menu(nullptr));
+	QMenu &menu = *built;
+	QVERIFY(!menu.findChild<QAction *>(QStringLiteral("terminal_move_to_workspace_%1").arg(from)));
+	QAction *there = menu.findChild<QAction *>(QStringLiteral("terminal_move_to_workspace_%1").arg(to));
+	QVERIFY(there);
+	QVERIFY2(there->text().contains(layout->workspace_panes(to).first()->title()), qPrintable(there->text()));
+	window.act_on_terminal_menu(&menu, there, QString());
+	QCOMPARE(layout->workspace_of(w.b), layout->workspace_of(w.c));
+	QCOMPARE(layout->current_workspace(), layout->workspace_of(w.b));
+	QCOMPARE(window.panes()->focused_session(), w.b);
+}
+
 void layout_test::a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled() {
 	const forced_touch_t desktop(0);
 	bssh_main_window window;

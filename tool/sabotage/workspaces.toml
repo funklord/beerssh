@@ -105,3 +105,10 @@ file = "src/ui/main_window.cpp"
 find = "			if (before != now) window->show_workspace(before);\n			break;"
 replace = "			break;"
 expect = "a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled"
+
+[[sabotage]]
+name = "Move to Workspace does nothing"
+file = "src/ui/main_window.cpp"
+find = "		drop_session_on_workspace(m_current, index);\n		return;"
+replace = "		return;"
+expect = "the_menu_moves_a_terminal_to_another_workspace"

@@ -8930,6 +8930,9 @@ other's workspace. Dropped on the tab itself it goes beside the last terminal
 there, or into its pane as a tab where there is no room. The last one out
 closes the workspace it left.
 
+Without a mouse the pane menu's Move to Workspace lists the others, as their
+tabs name them, and does what a drop on the tab does.
+
 Cancelled by Escape, or where the window follows the pointer itself (X11) by
 the right button too; the picture carried says so ("Esc: put back"), except on
 touch, which has no such key. A drag that puts it nowhere shows again the
