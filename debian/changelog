@@ -1,3 +1,12 @@
+beerssh (1.02-017) unstable; urgency=medium
+
+  * A server that has no beerssh-session can be given one from here, so a
+    shell there goes on when the connection drops: Keep Shells on This
+    Server... in the File menu and the terminal's. Asked first; it goes in
+    ~/.local/share/beerssh, and a newer BeerSSH replaces it.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 01:44:17 +0100
+
 beerssh (1.02-016) unstable; urgency=high
 
   * Two bytes from a remote host, or in a binary file shown with cat,
