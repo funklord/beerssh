@@ -4992,6 +4992,13 @@ where the log was read, each Back over the prompt was one Qt would have
 dropped. `bssh_back_key` looks at each event ahead of Qt there, on Android
 alone, so the suite holds only the filter's half.
 
+**A swipe said to have lifted is told by its way, not by a clock
+(2026-12-17)**, qtkit's again: the 400 ms above were too few on a busy phone,
+and the Back then left the page as well. One that began within 48 dp of a side
+and went somewhere is a swipe, and has its 1500 ms; any other touch that
+closed a menu uses up no Back at all. 24 of 24 over the terminal's menu, quick
+and slow.
+
 **A hold is counted by the touches' own times (2026-12-17)**, qtkit's too: by
 a timer here, a 90 ms tap the app heard late had been "held" and opened the
 menu (`a_tap_heard_late_is_no_hold`).

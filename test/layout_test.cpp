@@ -14222,8 +14222,12 @@ void layout_test::a_back_swiped_over_a_menu_is_used_up_by_it() {
 		return heard;
 	};
 	std::unique_ptr<QPointingDevice> finger(QTest::createTouchDevice());
-	const auto touch = [&window, &finger](QEvent::Type type) {
-		QTouchEvent event(type, finger.get());
+	const int side = window.screen()->geometry().left() + 5;
+	const auto touch = [&window, &finger, side](QEvent::Type type, int x = -1) {
+		const QPointF at(x < 0 ? side : x, 300);
+		const QEventPoint point(0, type == QEvent::TouchBegin ? QEventPoint::State::Pressed : QEventPoint::State::Released,
+		                        at, at);
+		QTouchEvent event(type, finger.get(), Qt::NoModifier, { point });
 		QApplication::sendEvent(window.windowHandle(), &event);
 	};
 	QMenu menu(&window);
@@ -14258,12 +14262,14 @@ void layout_test::a_back_swiped_over_a_menu_is_used_up_by_it() {
 	menu.close();
 	QVERIFY(reaches_the_window());
 
-	/* Or it is said to have ended, and the Back is right behind. */
+	/* Or it is said to have ended, and the Back comes when a busy phone gets
+	 * to it. */
 	QVERIFY(open());
 	touch(QEvent::TouchBegin);
 	menu.close();
-	touch(QEvent::TouchEnd);
-	QVERIFY(!reaches_the_window());
+	touch(QEvent::TouchEnd, side + 150);
+	QTest::qWait(700);
+	QVERIFY2(!reaches_the_window(), "the swipe's Back was late, and left the page as well");
 
 	/* A tap beside the menu closes it, and a Back in its own time is
 	 * another. */
@@ -14271,8 +14277,14 @@ void layout_test::a_back_swiped_over_a_menu_is_used_up_by_it() {
 	touch(QEvent::TouchBegin);
 	menu.close();
 	touch(QEvent::TouchEnd);
-	QTest::qWait(450);
 	QVERIFY2(reaches_the_window(), "a tap beside the menu used up the Back after it");
+
+	/* As a drag that began well inside is: no swipe of Android's. */
+	QVERIFY(open());
+	touch(QEvent::TouchBegin, side + 200);
+	menu.close();
+	touch(QEvent::TouchEnd, side + 350);
+	QVERIFY(reaches_the_window());
 
 	/* Nor does a swipe with nothing open, which is most of them. */
 	touch(QEvent::TouchBegin);

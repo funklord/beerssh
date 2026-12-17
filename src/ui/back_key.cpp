@@ -3,7 +3,9 @@
 #include <QApplication>
 #include <QKeyEvent>
 #include <QLoggingCategory>
+#include <QScreen>
 #include <QTimer>
+#include <QTouchEvent>
 #include <QWidget>
 #include <QWindow>
 
@@ -89,17 +91,31 @@ static const int BSSH_SWIPE_MS = 1500;
 
 /*
  * Android says it took the touch, or over the terminal nothing at all, or,
- * one time in seven on an emulator, that it ended like any tap, with the
- * Back 0 to 150 ms behind. Nobody taps beside a menu and goes Back as
- * fast as this.
+ * one time in seven on an emulator, that it ended like any tap. Then it is the
+ * finger's way that tells: a swipe begins at a side of the screen, within
+ * this, and goes somewhere. It was told by time first, 400 ms for the Back to
+ * come, and on a busy phone the Back came later and left the page as well
+ * (qtkit's finding, 2026-12-17).
  */
-static const int BSSH_SWIPE_ENDED_MS = 400;
+static const int BSSH_SWIPE_EDGE_DP = 48;
+
+static QPointF finger_at(const QEvent *event) {
+	const QList<QEventPoint> points = static_cast<const QTouchEvent *>(event)->points();
+	return points.isEmpty() ? QPointF() : points.constFirst().globalPosition();
+}
+
+static bool is_a_swipe(const QWindow *window, const QPointF &from, const QPointF &to) {
+	const QRect screen = window->screen()->geometry();
+	return (from.x() < screen.left() + BSSH_SWIPE_EDGE_DP || from.x() > screen.right() - BSSH_SWIPE_EDGE_DP)
+	       && qAbs(to.x() - from.x()) > 2 * QApplication::startDragDistance();
+}
 
 void bssh_back_key::watch_touch(const QObject *window, const QEvent *event) {
 	const bool closed = !m_swiped.hasExpired();
 	switch (event->type()) {
 	case QEvent::TouchBegin:
 		m_touching = true;
+		m_from = finger_at(event);
 		m_swiped = QDeadlineTimer();
 		break;
 	case QEvent::Hide:
@@ -109,7 +125,9 @@ void bssh_back_key::watch_touch(const QObject *window, const QEvent *event) {
 	case QEvent::TouchEnd:
 	case QEvent::TouchCancel:
 		if (closed)
-			m_swiped = QDeadlineTimer(event->type() == QEvent::TouchEnd ? BSSH_SWIPE_ENDED_MS : BSSH_SWIPE_MS);
+			m_swiped = event->type() == QEvent::TouchCancel
+			                   || is_a_swipe(static_cast<const QWindow *>(window), m_from, finger_at(event))
+			               ? QDeadlineTimer(BSSH_SWIPE_MS) : QDeadlineTimer();
 		m_touching = false;
 		break;
 	default:

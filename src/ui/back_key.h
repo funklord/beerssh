@@ -3,6 +3,7 @@
 
 #include <QDeadlineTimer>
 #include <QObject>
+#include <QPointF>
 
 #include <memory>
 
@@ -72,6 +73,7 @@ private:
 	bool m_spent = false;   /* the press under way has closed something */
 
 	bool m_touching = false;
+	QPointF m_from;                 /* where the finger came down, on screen */
 	QDeadlineTimer m_swiped;        /* until when a Back is the one that closed a menu */
 
 	struct dropped_keys;            /* Android's alone, and empty elsewhere */

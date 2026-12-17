@@ -82,13 +82,13 @@ expect = "a_back_swiped_over_a_menu_is_used_up_by_it"
 [[sabotage]]
 name = "a swipe said to have ended leaves the page"
 file = "src/ui/back_key.cpp"
-find = "? BSSH_SWIPE_ENDED_MS : BSSH_SWIPE_MS"
-replace = "? 0 : BSSH_SWIPE_MS"
+find = "|| is_a_swipe(static_cast<const QWindow *>(window), m_from, finger_at(event))"
+replace = "|| false"
 expect = "a_back_swiped_over_a_menu_is_used_up_by_it"
 
 [[sabotage]]
 name = "a tap beside a menu uses up the Back after it"
 file = "src/ui/back_key.cpp"
-find = "? BSSH_SWIPE_ENDED_MS : BSSH_SWIPE_MS"
-replace = "? BSSH_SWIPE_MS : BSSH_SWIPE_MS"
+find = "|| is_a_swipe(static_cast<const QWindow *>(window), m_from, finger_at(event))"
+replace = "|| true"
 expect = "a_back_swiped_over_a_menu_is_used_up_by_it"
