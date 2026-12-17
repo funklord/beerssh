@@ -1,3 +1,22 @@
+beerssh (1.02-018) unstable; urgency=medium
+
+  * A program that scrolls by several lines at once, as tmux and fzf do,
+    had the top line put in the scrollback over and over and the others
+    lost. Every line is kept.
+  * Keep Shells on This Server works for ARM servers too, Raspberry Pis
+    among them, from the desktop and the phone.
+  * A shell that ended with its connection is said to have, as the new
+    one opens, with what keeps the next.
+  * A kept shell's screen is drawn right after the window was resized:
+    lines brought back from the history were cut at the new edge and lost
+    the accents on their letters. Update beerssh-session with it.
+  * A host whose config names a hardware security key's file is no longer
+    asked for a passphrase that could not be right.
+  * beersshd --fuzznet goes on after joining an estate, or taking over
+    from another host on its store, where it ended.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 05:23:34 +0100
+
 beerssh (1.02-017) unstable; urgency=medium
 
   * A server that has no beerssh-session can be given one from here, so a
