@@ -8934,8 +8934,9 @@ Without a mouse the pane menu's Move to Workspace lists the others, as their
 tabs name them, and does what a drop on the tab does.
 
 Cancelled by Escape, or where the window follows the pointer itself (X11) by
-the right button too; the picture carried says so ("Esc: put back"), except on
-touch, which has no such key. A drag that puts it nowhere shows again the
+the right button too; the picture carried says so ("Esc: put back"). Touch
+starts no such drag (sec 8.4), so the menu is the way there: seen on the
+foldable emulator. A drag that puts it nowhere shows again the
 workspace each window had, found by a terminal of it since the numbers may
 have moved, and gives the keyboard back. Seen with a real pointer under xfwm4;
 the Qt drag of Wayland, Windows and macOS is tested by its events only, and

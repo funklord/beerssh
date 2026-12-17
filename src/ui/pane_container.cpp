@@ -850,6 +850,14 @@ bool bssh_pane_container::swap_one_pane(const QList<bssh_session *> &panes) {
 	bssh_session *was = m_sessions.at(at);
 	bssh_session *now = panes.at(at);
 
+	/*
+	 * The keyboard, given back as rebuild() gives it: hiding the old pane
+	 * sends it to whatever is next in the window, and what was typed after a
+	 * tap on a workspace's tab reached nothing (2026-12-17).
+	 */
+	const auto *typed_in = qobject_cast<bssh_terminal_view *>(window()->focusWidget());
+	const bool has_keyboard = typed_in && m_views.contains(typed_in);
+
 	m_rebuilding = true;
 	/* The neighbours too: the slot is empty for a moment. */
 	hold_sizes();
@@ -871,6 +879,7 @@ bool bssh_pane_container::swap_one_pane(const QList<bssh_session *> &panes) {
 	m_rebuilding = false;
 	if (m_focused == was) m_focused = now;
 
+	if (has_keyboard && focused_view()) focused_view()->setFocus();
 	apply_focus_styling();
 	apply_column_visible();
 	emit panes_rebuilt();

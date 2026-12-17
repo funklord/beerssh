@@ -10,6 +10,6 @@ expect = "a_column_becomes_tiles_under_the_keyboard_focus"
 [[sabotage]]
 name = "the terminal typed in loses the keyboard to a rebuild"
 file = "src/ui/pane_container.cpp"
-find = "\tif (has_keyboard && focused_view()) focused_view()->setFocus();\n"
-replace = ""
+find = "\telse m_splitter->setMinimumWidth(0);\n\n\tif (has_keyboard && focused_view()) focused_view()->setFocus();\n"
+replace = "\telse m_splitter->setMinimumWidth(0);\n\n"
 expect = "a_column_becomes_tiles_under_the_keyboard_focus"

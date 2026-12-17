@@ -112,3 +112,12 @@ file = "src/ui/main_window.cpp"
 find = "		drop_session_on_workspace(m_current, index);\n		return;"
 replace = "		return;"
 expect = "the_menu_moves_a_terminal_to_another_workspace"
+
+# A pane replaced on its own hid the old one, and the keyboard went on to
+# whatever was next in the window.
+[[sabotage]]
+name = "a workspace tapped leaves the keyboard behind"
+file = "src/ui/pane_container.cpp"
+find = "	if (m_focused == was) m_focused = now;\n\n	if (has_keyboard && focused_view()) focused_view()->setFocus();"
+replace = "	if (m_focused == was) m_focused = now;\n	Q_UNUSED(has_keyboard)\n"
+expect = "the_keyboard_goes_to_the_workspace_tapped"

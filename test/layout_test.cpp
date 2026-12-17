@@ -19313,6 +19313,42 @@ void layout_test::the_menu_moves_a_terminal_to_another_workspace() {
 	QCOMPARE(window.panes()->focused_session(), w.b);
 }
 
+void layout_test::the_keyboard_goes_to_the_workspace_tapped() {
+	/* Two terminals in each, one in each, and one in each on a phone: where
+	 * one is all that changes, its pane alone is replaced. */
+	for (int way = 0; way < 3; ++way) {
+		const int touch = way == 2;
+		const forced_touch_t as(touch);
+		bssh_main_window window;
+		window.resize(780, 560);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		const registry_left_as_found_t tidy(window.registry());
+		const two_workspaces_t w(window);
+		bssh_layout_manager *layout = window.layout_manager();
+		QTabBar *bar = window.findChild<QTabBar *>(QStringLiteral("workspace_bar"));
+		QVERIFY(bar && bar->isVisible());
+		if (way > 0) {
+			window.registry()->close(w.b);
+			window.registry()->close(w.d);
+		}
+		window.activateWindow();
+		QTRY_VERIFY(window.isActiveWindow());
+		window.panes()->view_for(layout->visible_panes().first())->setFocus();
+
+		for (int turn = 0; turn < 4; ++turn) {
+			const int to = 1 - layout->current_workspace();
+			QTest::mouseClick(bar, Qt::LeftButton, Qt::NoModifier, bar->tabRect(to).center());
+			QCOMPARE(layout->current_workspace(), to);
+			QTest::qWait(50);
+			const QWidget *has = QApplication::focusWidget();
+			QVERIFY2(has && has == window.panes()->view_for(window.panes()->focused_session()),
+			         qPrintable(QStringLiteral("way %1, turn %2: the keyboard is at %3").arg(way).arg(turn)
+			                            .arg(has ? QString::fromLatin1(has->metaObject()->className()) : QStringLiteral("nothing"))));
+		}
+	}
+}
+
 void layout_test::a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled() {
 	const forced_touch_t desktop(0);
 	bssh_main_window window;
