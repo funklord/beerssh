@@ -233,6 +233,7 @@ static const VTermStateFallbacks fallbacks = {
 };
 
 static void drop_oldest(bssh_screen_model_t *model);
+static int blank(const bssh_screen_cell_t *cell);
 static int on_pushline4(int cols, const VTermScreenCell *cells, bool continuation, void *user);
 static int on_pushline(int cols, const VTermScreenCell *cells, void *user);
 static int on_popline4(int cols, VTermScreenCell *cells, bool *continuation, void *user);
@@ -374,8 +375,186 @@ int bssh_screen_model_history_after(const bssh_screen_model_t *model, uint64_t o
 	return low > 0 || model->gone == 0 || model->gone_at <= offset;
 }
 
+/* A place in the history being rewrapped: the row it is at before, and how
+ * many rows from the newest it is after, once that is known. */
+typedef struct place {
+	uint64_t *number;
+	size_t row;
+	size_t from_end;
+	uint64_t gone;   /* rows before the oldest, for one dropped already */
+	int known;
+} place_t;
+
+static int second_half(const bssh_screen_cell_t *cell) {
+	return cell->chars[0] == 0xFFFFFFFFu;
+}
+
+/*
+ * The history rewrapped to `columns`, as the client's is and with its rules
+ * (bssh_scrollback::rewrap): a line pulled back by the resize otherwise came
+ * at the width it left with, and was cut at the new edge. `keep_last` when
+ * the screen's first row goes on from the newest line here, which libvterm
+ * rewraps with it.
+ *
+ * Newest first, into as many rows as are kept at all, so that a window made
+ * one column wide costs no more than the limit.
+ *
+ * The rows get other numbers, and for the same text never a lower one: a
+ * client passes over numbers below what it has, so a lower one would be a
+ * line missing, where a higher one is at worst a line twice. `next` and
+ * `end`, what is being sent, go with the text they stood at: `next` back to
+ * the start of its row, `end` on to the end of its.
+ */
+static int rewrap_history(bssh_screen_model_t *model, int columns, int keep_last, uint64_t *next, uint64_t *end) {
+	if (!model->kept) return 0;
+	history_line_t *ring = calloc(model->limit, sizeof *ring);
+	if (!ring) return 0; /* as it was, rather than none */
+
+	const size_t was_kept = model->kept;
+	place_t places[2] = { { next, 0, 0, 0, 0 }, { end, 0, 0, 0, 0 } };
+	for (int i = 0; i < 2; ++i) {
+		if (!places[i].number) continue;
+		const uint64_t number = *places[i].number;
+		places[i].row = number <= model->gone ? 0 : (size_t)(number - model->gone);
+		if (number < model->gone) places[i].gone = model->gone - number;
+		/* At or past the newest: there still. */
+		if (places[i].row >= was_kept) places[i].known = 1;
+	}
+
+	size_t made = 0;        /* rows in `ring`, filled from its end */
+	size_t dropped = 0;     /* the older rows it has no room for */
+	uint64_t dropped_at = 0;
+	size_t stop = was_kept;
+	while (stop > 0) {
+		size_t start = stop - 1;
+#define OLD(row) model->history[(model->oldest + (row)) % model->limit]
+		while (start > 0 && OLD(start).continuation) --start;
+
+		size_t cells = 0;
+		for (size_t row = start; row < stop; ++row) cells += (size_t)OLD(row).width;
+
+		const int as_it_is = (keep_last && stop == was_kept)
+		                     || (stop == start + 1 && OLD(start).width <= columns
+		                         && (OLD(start).width == 0 || !blank(&OLD(start).cells[OLD(start).width - 1])));
+		bssh_screen_cell_t *joined = NULL;
+		size_t *begins = NULL;   /* where in `joined` each old row began */
+		if (!as_it_is) {
+			joined = malloc((cells ? cells : 1) * sizeof *joined);
+			begins = malloc((stop - start) * sizeof *begins);
+		}
+
+		if (!joined || !begins) {
+			for (size_t row = stop; row-- > start;) {
+				for (int i = 0; i < 2; ++i)
+					if (places[i].number && !places[i].known && places[i].row == row) {
+						places[i].from_end = made + dropped + 1;
+						places[i].known = 1;
+					}
+				if (made == model->limit) {
+					++dropped;
+					if (OLD(row).at > dropped_at) dropped_at = OLD(row).at;
+					continue;
+				}
+				ring[model->limit - ++made] = OLD(row);
+				OLD(row).cells = NULL; /* moved */
+			}
+		} else {
+			size_t length = 0;
+			for (size_t row = start; row < stop; ++row) {
+				const history_line_t *piece = &OLD(row);
+				/* The cell a wide glyph left empty when it wrapped is not text. */
+				if (row > start && length && joined[length - 1].chars[0] == 0 && piece->width
+				    && piece->cells[0].width == 2)
+					--length;
+				begins[row - start] = length;
+				if (piece->width) memcpy(joined + length, piece->cells, (size_t)piece->width * sizeof *joined);
+				length += (size_t)piece->width;
+			}
+			while (length && blank(&joined[length - 1])) --length;
+
+			/* Where the new rows begin, forwards, and then made backwards. */
+			size_t *cuts = malloc((length + 1) * sizeof *cuts);
+			size_t count = 0;
+			for (size_t at = 0; cuts && (at < length || count == 0);) {
+				size_t take = length - at < (size_t)columns ? length - at : (size_t)columns;
+				if (take > 1 && at + take < length && second_half(&joined[at + take])) --take;
+				cuts[count++] = at;
+				at += take;
+			}
+			for (int i = 0; i < 2; ++i) {
+				place_t *place = &places[i];
+				if (!place->number || place->known || place->row < start || place->row >= stop) continue;
+				const size_t at = begins[place->row - start];
+				size_t row = 0;
+				while (row < count && cuts[row] < at) ++row;
+				if (i == 0 && row > 0 && (row == count || cuts[row] > at)) --row;
+				place->from_end = made + dropped + count - row;
+				place->known = 1;
+			}
+			for (size_t row = count; row-- > 0;) {
+				const size_t from = cuts[row];
+				const size_t to = row + 1 < count ? cuts[row + 1] : length;
+				/* What its last cell came with: marked no earlier than it was. */
+				size_t source = stop - 1;
+				while (source > start && to <= begins[source - start]) --source;
+				const uint64_t at = OLD(source).at;
+				if (made == model->limit) {
+					++dropped;
+					if (at > dropped_at) dropped_at = at;
+					continue;
+				}
+				history_line_t line = { NULL, 0, row ? 1 : OLD(start).continuation, at };
+				if (to > from) line.cells = malloc((to - from) * sizeof *line.cells);
+				if (line.cells) {
+					memcpy(line.cells, joined + from, (to - from) * sizeof *line.cells);
+					line.width = (int)(to - from);
+				}
+				ring[model->limit - ++made] = line;
+			}
+			free(cuts);
+		}
+		free(joined);
+		free(begins);
+		stop = start;
+	}
+	for (size_t row = 0; row < was_kept; ++row) free(OLD(row).cells);
+#undef OLD
+	free(model->history);
+	model->history = ring;
+	model->oldest = made ? model->limit - made : 0;
+	model->kept = made;
+
+	/* Fewer rows: counted from the newest, whose number stays. More: from the
+	 * oldest, whose stays. Either way none goes down. */
+	const uint64_t was_end = model->gone + was_kept;
+	if (made + dropped < was_kept) model->gone = was_end - made;
+	else model->gone += dropped;
+	if (dropped && dropped_at > model->gone_at) model->gone_at = dropped_at;
+
+	for (int i = 0; i < 2; ++i) {
+		if (!places[i].number) continue;
+		/* Of a row dropped too, so that a client is told how many went. */
+		*places[i].number = model->gone + made - places[i].from_end - places[i].gone;
+	}
+	return 1;
+}
+
+static int first_row_continues(const bssh_screen_model_t *model) {
+	const VTermLineInfo *info = vterm_state_get_lineinfo(vterm_obtain_state(model->vt), 0);
+	return info && info->continuation;
+}
+
 void bssh_screen_model_resize(bssh_screen_model_t *model, int rows, int columns) {
-	if (!model || rows < 1 || columns < 1) return;
+	bssh_screen_model_resize_sending(model, rows, columns, NULL, NULL);
+}
+
+int bssh_screen_model_resize_sending(bssh_screen_model_t *model, int rows, int columns, uint64_t *next,
+                                     uint64_t *end) {
+	if (!model || rows < 1 || columns < 1) return 0;
+	int were_rows = 0, were_columns = 0;
+	vterm_get_size(model->vt, &were_rows, &were_columns);
+	const int rewraps = columns != were_columns;
+	int renumbered = 0;
 	/*
 	 * What a resize pushes, a client at the bytes so far has not seen: it is
 	 * marked past them. A client that resized with the host while attached
@@ -384,7 +563,12 @@ void bssh_screen_model_resize(bssh_screen_model_t *model, int rows, int columns)
 	 * at worst, never one missing.
 	 */
 	model->pushing_at = model->fed + 1;
+	/* Before libvterm pulls any of it back, so that what comes back fits, and
+	 * after for the rows a shrink pushed at the old width: the client's order. */
+	if (rewraps) renumbered = rewrap_history(model, columns, first_row_continues(model), next, end);
 	vterm_set_size(model->vt, rows, columns);
+	if (rewraps && rewrap_history(model, columns, first_row_continues(model), next, end)) renumbered = 1;
+	return renumbered;
 }
 
 void bssh_screen_model_size(const bssh_screen_model_t *model, int *rows, int *columns) {
@@ -522,9 +706,9 @@ static int on_pushline(int cols, const VTermScreenCell *cells, void *user) {
 
 /*
  * A resize that grows the screen takes the newest line back down, as the
- * client's does (its pop_line): the base character only, since that is all
- * the client keeps of a line it scrolled away, and the two screens have to
- * agree after the pop as before it.
+ * client's does (its pop_line), and the two screens have to agree after the
+ * pop as before it: a character with the marks on it, and a sized block with
+ * the marks that say so (0037).
  */
 static int on_popline4(int cols, VTermScreenCell *cells, bool *continuation, void *user) {
 	bssh_screen_model_t *model = user;
@@ -543,7 +727,16 @@ static int on_popline4(int cols, VTermScreenCell *cells, bool *continuation, voi
 		to->bg = default_bg;
 		if (col >= line.width || !line.cells) continue;
 		const bssh_screen_cell_t *from = &line.cells[col];
-		to->chars[0] = from->chars[0];
+		int count = 0;
+		while (count < BSSH_SCREEN_CELL_CHARS && from->chars[count]) {
+			to->chars[count] = from->chars[count];
+			++count;
+		}
+		if (from->sized && count) {
+			to->chars[count++] = VTERM_SIZE_MARK_LOW | (from->sized & ((1u << VTERM_SIZE_MARK_BITS) - 1));
+			to->chars[count++] = VTERM_SIZE_MARK_HIGH
+			                     | (from->sized >> VTERM_SIZE_MARK_BITS & ((1u << VTERM_SIZE_MARK_BITS) - 1));
+		}
 		to->width = from->width ? from->width : 1;
 		if (from->fg.kind == BSSH_SCREEN_COLOR_INDEXED) vterm_color_indexed(&to->fg, from->fg.index);
 		else if (from->fg.kind == BSSH_SCREEN_COLOR_RGB)

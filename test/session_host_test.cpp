@@ -782,6 +782,85 @@ void session_host_test::a_client_that_takes_keyframes_is_sent_the_screen_and_the
 	         qPrintable(terminal.screen().to_text()));
 }
 
+void session_host_test::a_window_resized_while_it_catches_up_misses_no_line() {
+	/*
+	 * Made narrower or wider while the lines it missed are coming: the
+	 * server rewraps its history and the rest goes on from the same text.
+	 * Counted by the numbers the lines start with: each one there, in order,
+	 * and nothing called lost. A row of one may come twice. And where the
+	 * narrower rows are more than the server keeps, how many went is said.
+	 */
+	struct { int columns; int lines; bool loses; } const each[] = { { 50, 600, false }, { 200, 600, false }, { 50, 900, true } };
+	for (const auto &one_case : each) {
+		const int columns = one_case.columns;
+		QTemporaryDir scratch;
+		const QByteArray marker = (scratch.path() + QStringLiteral("/done")).toUtf8();
+		const QByteArray command = "seq -f '%g " + QByteArray(110, 'x') + "' 10001 " + QByteArray::number(10000 + one_case.lines) + "; touch " + marker + "; read wait";
+		host_process_t host(command.constData(), 4096);
+		QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(QString::fromUtf8(marker)), 20000);
+		QTest::qSleep(300);
+
+		client_t link;
+		QVERIFY(link.connect_to(host.path));
+		uint8_t frame[32];
+		link.send_raw(frame, bssh_session_client_put_keyframes(frame, sizeof(frame)));
+		link.attach(0);
+
+		received_t received;
+		bssh_session_client_reset_link(&received.client);
+		bool resized = false;
+		QElapsedTimer timer;
+		timer.start();
+		while (!received.caught_up && timer.elapsed() < 10000) {
+			pollfd one = { link.fd, POLLIN, 0 };
+			if (poll(&one, 1, 100) <= 0) continue;
+			uint8_t chunk[2048];
+			const ssize_t got = read(link.fd, chunk, sizeof(chunk));
+			QVERIFY(got > 0);
+			QCOMPARE(bssh_session_client_feed(&received.client, chunk, size_t(got)), 0);
+			if (!resized && received.history.size() > 20) {
+				resized = true;
+				link.send_raw(frame, bssh_wire_put_resize(frame, sizeof(frame), uint16_t(columns), 24));
+				/* Taken before more is read, so that it lands in the middle. */
+				QTest::qSleep(100);
+			}
+		}
+		QVERIFY(resized);
+		QCOMPARE(received.caught_up, 1);
+		QStringList losses;
+		for (const uint64_t count : received.history_lost) losses.append(QString::number(count));
+		QVERIFY2(losses.size() == (one_case.loses ? 1 : 0), qPrintable(losses.join(QLatin1Char(' '))));
+		if (one_case.loses) {
+			/* Three rows each at 50 columns: the rows said, and the lines missing. */
+			int missing = 0, before = 0;
+			for (const QByteArray &line : received.history) {
+				if (!line.startsWith("10")) continue;
+				const int number = line.left(5).toInt();
+				if (before && number > before + 1) missing = number - before - 1;
+				before = number;
+			}
+			QVERIFY2(qAbs(int(received.history_lost.first()) - 3 * missing) <= 3,
+			         qPrintable(QStringLiteral("%1 rows said, %2 lines missing").arg(received.history_lost.first()).arg(missing)));
+			continue;
+		}
+
+		int last = 0, longest = 0, starts = 0;
+		for (const QByteArray &line : received.history) {
+			longest = qMax(longest, int(line.size()));
+			if (!line.startsWith("10")) continue;
+			const int number = line.left(5).toInt();
+			QVERIFY2(!last || number == last + 1 || number == last,
+			         qPrintable(QStringLiteral("%1 after %2, at %3 columns").arg(number).arg(last).arg(columns)));
+			last = number;
+			++starts;
+		}
+		QVERIFY2(starts > 550, qPrintable(QString::number(starts)));
+		/* And the new width reached the lines still to come. */
+		if (columns == 200) QVERIFY2(longest > 100, qPrintable(QString::number(longest)));
+		else QVERIFY(received.history.last().size() <= 51);
+	}
+}
+
 void session_host_test::a_question_nobody_watches_is_answered_by_the_server() {
 	/*
 	 * A program asking the terminal where its cursor is, then printing what

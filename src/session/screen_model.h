@@ -92,6 +92,15 @@ void bssh_screen_model_free(bssh_screen_model_t *model);
 void bssh_screen_model_feed(bssh_screen_model_t *model, const uint8_t *bytes, size_t length);
 void bssh_screen_model_resize(bssh_screen_model_t *model, int rows, int columns);
 
+/*
+ * The same while lines of the history are being sent: a new width rewraps it
+ * and its lines get other numbers, so `next` and `end`, the first line not yet
+ * sent and the one after the last to send, are moved to where that text is
+ * now. Returns whether the numbers changed. Either may be NULL.
+ */
+int bssh_screen_model_resize_sending(bssh_screen_model_t *model, int rows, int columns, uint64_t *next,
+                                     uint64_t *end);
+
 void bssh_screen_model_size(const bssh_screen_model_t *model, int *rows, int *columns);
 /* 0 when the position is off the screen, and the cell is left blank. */
 int bssh_screen_model_cell(const bssh_screen_model_t *model, int row, int column, bssh_screen_cell_t *out);

@@ -1,0 +1,44 @@
+# The session host's history over a resize, and what is being sent of it
+# (project.md sec 12.3z); and several lines scrolled at once.
+
+[[sabotage]]
+name = "the server's history keeps its width over a resize"
+file = "src/session/screen_model.c"
+find = "\tif (rewraps) renumbered = rewrap_history(model, columns, first_row_continues(model), next, end);\n"
+replace = ""
+expect = "the_servers_history_rewraps_as_the_clients_does"
+
+[[sabotage]]
+name = "a line pulled back loses its marks"
+file = "src/session/screen_model.c"
+find = "\t\twhile (count < BSSH_SCREEN_CELL_CHARS && from->chars[count]) {\n"
+replace = "\t\twhile (count < 1 && from->chars[count]) {\n"
+expect = "the_servers_history_agrees_with_the_clients_scrollback"
+
+[[sabotage]]
+name = "fewer rows are counted from the oldest"
+file = "src/session/screen_model.c"
+find = "\tif (made + dropped < was_kept) model->gone = was_end - made;\n\telse model->gone += dropped;\n"
+replace = "\t(void)was_end;\n\tmodel->gone += dropped;\n"
+expect = "a_rewrapped_history_is_sent_on_from_where_it_was"
+
+[[sabotage]]
+name = "the client is not told the new numbers"
+file = "src/session/session_host.c"
+find = "\t\thost->renumbered = 1;\n"
+replace = "\t\thost->renumbered = 0;\n"
+expect = "a_window_resized_while_it_catches_up_misses_no_line"
+
+[[sabotage]]
+name = "rows dropped by the rewrap go unsaid"
+file = "src/session/screen_model.c"
+find = "\t\t*places[i].number = model->gone + made - places[i].from_end - places[i].gone;\n"
+replace = "\t\t*places[i].number = model->gone + made - (places[i].from_end < made ? places[i].from_end : made);\n"
+expect = "a_window_resized_while_it_catches_up_misses_no_line"
+
+[[sabotage]]
+name = "every row scrolled at once is the top one"
+file = "src/term/emulator_vterm.cpp"
+find = "self->screen.row_data(vterm_screen_get_pushline_row(self->vts));"
+replace = "self->screen.row_data(0);"
+expect = "several_lines_scrolled_at_once_are_all_kept"

@@ -2146,11 +2146,11 @@ void push_top_line(bssh_emulator_private *self, int cols, bool continuation,
                    const VTermScreenCell *cells) {
 
 	/*
-	 * Taken from the MIRROR's top row, not converted from libvterm's
+	 * Taken from the MIRROR's row, not converted from libvterm's
 	 * cells a second time.
 	 *
 	 * This callback arrives before moverect -- checked, not assumed -- so
-	 * the row leaving the top of the screen is still logical row 0 here,
+	 * the row leaving the top of the screen is still where it was here,
 	 * and the mirror already holds it converted. Converting it again cost
 	 * a second pass over every cell of every scrolled line: with damage
 	 * conversion it was the larger half of what plain scrolling spends on
@@ -2193,7 +2193,11 @@ void push_top_line(bssh_emulator_private *self, int cols, bool continuation,
 		for (int col = 0; col < cols; ++col) converted.append(self->convert_cell(cells[col]));
 	}
 
-	const bssh_cell_t *row = cells ? converted.constData() : self->screen.row_data(0);
+	/* Which row, asked rather than taken for the top one: CSI 5 S sends five
+	 * before any has moved, and the history had the first of them five times
+	 * and the others not at all (vterm-patch/0041). */
+	const bssh_cell_t *row = cells ? converted.constData()
+	                               : self->screen.row_data(vterm_screen_get_pushline_row(self->vts));
 	int width = row ? qMin(cols, cells ? int(converted.size()) : self->screen.cols()) : 0;
 
 	/* One copy of the row, not a cell() and an append per column (sec 9.5). */

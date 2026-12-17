@@ -1,0 +1,51 @@
+Say which row a pushline without cells is for
+
+A scroll by several lines (CSI 5 S, tmux's and fzf's way) pushes every row
+that leaves before any has moved. A consumer reading its own copy of the
+grid, as pushline_without_cells lets it, took each for the top one, and its
+scrollback had that line five times and the other four not at all.
+
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -623,6 +623,11 @@
+  * and the row is not converted to build them. */
+ void vterm_screen_callbacks_pushline_without_cells(VTermScreen *screen);
+ 
++/* During a pushline without cells, the row that is leaving. Several go before
++ * any has moved where a program scrolls by more than one (CSI 5 S), so it is
++ * not always the top one. */
++int vterm_screen_get_pushline_row(const VTermScreen *screen);
++
+ void  vterm_screen_set_unrecognised_fallbacks(VTermScreen *screen, const VTermStateFallbacks *fallbacks, void *user);
+ void *vterm_screen_get_unrecognised_fbdata(VTermScreen *screen);
+ 
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -54,6 +54,7 @@
+   void *cbdata;
+   bool callbacks_has_pushline4;
+   bool pushline_without_cells;
++  int pushline_row;
+ 
+   VTermDamageSize damage_merge;
+   /* start_row == -1 => no damage */
+@@ -269,6 +270,7 @@
+ static void sb_pushline_from_row(VTermScreen *screen, int row, bool continuation)
+ {
+   VTermScreenCell *cells = NULL;
++  screen->pushline_row = row;
+ 
+   /* A consumer that keeps its own copy of the grid takes the departing
+    * row from that copy, and converting it here is a full pass over the
+@@ -1520,6 +1522,11 @@
+   screen->callbacks_has_pushline4 = true;
+ }
+ 
++int vterm_screen_get_pushline_row(const VTermScreen *screen)
++{
++  return screen->pushline_row;
++}
++
+ void vterm_screen_callbacks_pushline_without_cells(VTermScreen *screen)
+ {
+   screen->pushline_without_cells = true;

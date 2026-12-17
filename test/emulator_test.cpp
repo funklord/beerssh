@@ -854,11 +854,11 @@ namespace {
 
 /* Where the server's history and the client's scrollback differ, as the first
  * line that does; empty when they agree. */
-QString history_difference(const bssh_emulator &client, const bssh_screen_model_t *server) {
+QString history_difference(const bssh_emulator &client, const bssh_screen_model_t *server, bool numbered = true) {
 	const bssh_scrollback &mine = client.scrollback();
 	uint64_t first = 0, count = 0;
 	bssh_screen_model_history(server, &first, &count);
-	if (first + count != uint64_t(mine.base()) + uint64_t(mine.count()))
+	if (numbered && first + count != uint64_t(mine.base()) + uint64_t(mine.count()))
 		return QStringLiteral("%1 lines gone past against %2").arg(first + count).arg(mine.base() + mine.count());
 	if (count != uint64_t(mine.count()))
 		return QStringLiteral("%1 lines held against %2").arg(count).arg(mine.count());
@@ -875,7 +875,15 @@ QString history_difference(const bssh_emulator &client, const bssh_screen_model_
 			const bssh_screen_cell_t &theirs = cells.at(col);
 			const bssh_cell_t &ours = line.at(col);
 			if (ours.width == 0) continue;
-			const char32_t ch = theirs.chars[0] ? char32_t(theirs.chars[0]) : U' ';
+			/* With its marks; a sized cell's own are kept apart from them here. */
+			char32_t sequence[BSSH_SCREEN_CELL_CHARS];
+			int length = 0;
+			for (; length < BSSH_SCREEN_CELL_CHARS && theirs.chars[length]; ++length)
+				sequence[length] = char32_t(theirs.chars[length]);
+			const char32_t ch = length ? bssh_grapheme_intern(sequence, length) : U' ';
+			if (bool(theirs.sized) != bssh_text_size_of(ours.ch, nullptr))
+				return QStringLiteral("line %1 col %2: sized at one end only").arg(i).arg(col);
+			if (theirs.sized) continue;
 			if (ch != ours.ch || theirs.width != ours.width)
 				return QStringLiteral("line %1 col %2: U+%3 against U+%4").arg(i).arg(col)
 				        .arg(uint(ch), 0, 16).arg(uint(ours.ch), 0, 16);
@@ -951,6 +959,8 @@ void emulator_test::the_servers_history_agrees_with_the_clients_scrollback() {
 		if (i % 5 == 0) output += QByteArray(70, 'w'); /* wraps at 40 */
 		if (i % 9 == 0) output += "  trailing   ";
 		if (i % 11 == 0) output += " \xe4\xb8\xad";
+		/* Marks on a character, and a size, which come back with the line. */
+		if (i % 3 == 0) output += " e\xcc\x81 \x1b]66;w=2;A\x07";
 		/* Blanks right where it wraps: text, not trailing ("ls -l " wrapped). */
 		if (i % 13 == 0) output += QByteArray(30, 'x') + "        then more";
 		output += "\r\n";
@@ -974,6 +984,109 @@ void emulator_test::the_servers_history_agrees_with_the_clients_scrollback() {
 	difference = history_difference(client, server);
 	QVERIFY2(difference.isEmpty(), qPrintable(QStringLiteral("history after growing: %1").arg(difference)));
 	bssh_screen_model_free(server);
+}
+
+void emulator_test::several_lines_scrolled_at_once_are_all_kept() {
+	/*
+	 * CSI n S, which tmux and fzf send in place of n newlines: all n rows
+	 * leave before any has moved, and the history took the top one n times.
+	 */
+	bssh_emulator emulator(20, 6);
+	emulator.feed("one\r\ntwo\r\n" + QByteArray(25, 't') + "\r\nfour\r\nfive\x1b[4S");
+	const bssh_scrollback &kept = emulator.scrollback();
+	QCOMPARE(kept.count(), 4);
+	const auto text = [&kept](int line) {
+		QString out;
+		for (const bssh_cell_t &cell : kept.line(line)) out += QChar::fromUcs4(cell.ch);
+		return out.trimmed();
+	};
+	QCOMPARE(text(0), QStringLiteral("one"));
+	QCOMPARE(text(1), QStringLiteral("two"));
+	QCOMPARE(text(2), QString(20, QLatin1Char('t')));
+	QCOMPARE(text(3), QStringLiteral("ttttt"));
+	QVERIFY(kept.is_continuation(3));
+	QCOMPARE(row(emulator, 0).trimmed(), QStringLiteral("four"));
+}
+
+void emulator_test::the_servers_history_rewraps_as_the_clients_does() {
+	/*
+	 * A resize that widens or grows pulls lines back out of the history. The
+	 * server's came at the width they left with, cut at the edge of a
+	 * narrower screen, and a client coming back was drawn them cut.
+	 */
+	QByteArray output;
+	for (int i = 0; i < 70; ++i) {
+		output += "line " + QByteArray::number(i) + ' ';
+		if (i % 3 == 0) output += QByteArray(90, char('a' + i % 26));
+		if (i % 4 == 0) output += "\x1b[1;3" + QByteArray::number(i % 8) + "m \xe4\xb8\xad\xe6\x96\x87\xe4\xb8\xad\xe6\x96\x87 wide\x1b[0m";
+		if (i % 5 == 0) output += QByteArray(33, 'y') + "        after blanks   ";
+		if (i % 6 == 0) output += "\r\n";
+		output += "\r\n";
+	}
+	output += QByteArray(95, 'p'); /* a line still going on as the size changes */
+	bssh_emulator client(40, 10);
+	bssh_screen_model_t *server = bssh_screen_model_new(10, 40);
+	QVERIFY(server);
+	client.feed(output);
+	bssh_screen_model_feed(server, reinterpret_cast<const uint8_t *>(output.constData()), size_t(output.size()));
+
+	const QList<QSize> sizes = { { 25, 10 }, { 25, 24 }, { 61, 24 }, { 61, 6 }, { 13, 30 }, { 120, 40 }, { 1, 5 }, { 40, 10 } };
+	for (const QSize &size : sizes) {
+		client.resize(size.width(), size.height());
+		bssh_screen_model_resize(server, size.height(), size.width());
+		QString difference = screen_difference(client, server);
+		QVERIFY2(difference.isEmpty(), qPrintable(QStringLiteral("screen at %1x%2: %3").arg(size.width())
+		                                                  .arg(size.height()).arg(difference)));
+		/* One column is more rows than the server keeps. */
+		if (size.width() == 1) break;
+		difference = history_difference(client, server, false);
+		QVERIFY2(difference.isEmpty(), qPrintable(QStringLiteral("history at %1x%2: %3").arg(size.width())
+		                                                  .arg(size.height()).arg(difference)));
+	}
+	bssh_screen_model_free(server);
+}
+
+void emulator_test::a_rewrapped_history_is_sent_on_from_where_it_was() {
+	/*
+	 * A window resized while the lines it missed are coming. They get other
+	 * numbers, and a client passes over a number below what it has and calls
+	 * one past the next a loss: so the line being sent is followed to its new
+	 * number, and no text's number goes down.
+	 */
+	bssh_screen_model_t *model = bssh_screen_model_new(4, 40);
+	QVERIFY(model);
+	QByteArray output;
+	for (int i = 0; i < 50; ++i) output += QByteArray::number(1000 + i) + QByteArray(70, 'x') + "\r\n"; /* two rows each */
+	bssh_screen_model_feed(model, reinterpret_cast<const uint8_t *>(output.constData()), size_t(output.size()));
+
+	const auto text = [model](uint64_t number) {
+		bssh_screen_cell_t cells[128];
+		const int width = bssh_screen_model_history_line(model, number, cells, 128, nullptr);
+		QByteArray out;
+		for (int i = 0; i < width; ++i) out += char(cells[i].chars[0]);
+		return out;
+	};
+	uint64_t next = 60, end = 90; /* lines 1030 and 1045 */
+	QVERIFY(text(next).startsWith("1030"));
+	QVERIFY(text(end).startsWith("1045"));
+	int width = 40;
+	for (const int columns : { 20, 80, 25, 100, 40 }) {
+		const uint64_t was_next = next, was_end = end;
+		QVERIFY(bssh_screen_model_resize_sending(model, 4, columns, &next, &end));
+		const QByteArray at = QByteArray::number(width) + " to " + QByteArray::number(columns) + ": " + text(next) + " and " + text(end);
+		QVERIFY2(text(next).startsWith("1030"), at.constData());
+		QVERIFY2(text(end).startsWith("1045"), at.constData());
+		QVERIFY2(next >= was_next && end >= was_end, at.constData());
+		width = columns;
+	}
+	/* Within a line, its row again rather than one missing. */
+	next = next + 1;
+	QVERIFY(text(next).startsWith("xxx"));
+	bssh_screen_model_resize_sending(model, 4, 100, &next, &end);
+	QVERIFY2(text(next).startsWith("1030"), text(next).constData());
+	/* A new height alone renumbers nothing. */
+	QVERIFY(!bssh_screen_model_resize_sending(model, 8, 100, &next, &end));
+	bssh_screen_model_free(model);
 }
 
 void emulator_test::a_repaint_draws_the_servers_screen_on_a_fresh_client() {
@@ -4660,7 +4773,8 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 			trace.close();
 			QVERIFY(trace.open(QIODevice::WriteOnly | QIODevice::Truncate));
 		}
-		const int cols = 1 + pick(100), rows = 1 + pick(40);
+		const bool pictures = round % 2;
+		const int cols = (pictures ? 1 : 2) + pick(100), rows = 1 + pick(40);
 		note("new " + QByteArray::number(cols) + ' ' + QByteArray::number(rows));
 		bssh_emulator emulator(cols, rows);
 		bssh_screen_model_t *server = bssh_screen_model_new(rows, cols);
@@ -4670,11 +4784,10 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 		emulator.set_image_budget(qint64(1) << 22);
 
 		/* Every other round without pictures, to compare the copies at its end. */
-		const bool pictures = round % 2;
 		for (int piece = 0; piece < 60; ++piece) {
 			QByteArray bytes;
 			int what = pick(13);
-			if (!pictures && (what == 3 || what == 4 || what == 6 || what == 8)) what = 5;
+			if (!pictures && (what == 3 || what == 4 || what == 6)) what = 5;
 			switch (what) {
 			case 0:
 				bytes = "\x1b[" + QByteArray(intermediates[pick(9)]) + parameters() +
@@ -4729,7 +4842,8 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 				bytes = "\r\n" + QByteArray("line text ").repeated(pick(20));
 				break;
 			case 8: {
-				const int to_cols = 1 + pick(100), to_rows = 1 + pick(40);
+				/* Wide glyphs in one column, which none fits, go apart. */
+				const int to_cols = (pictures ? 1 : 2) + pick(100), to_rows = 1 + pick(40);
 				note("resize " + QByteArray::number(to_cols) + ' ' + QByteArray::number(to_rows));
 				emulator.resize(to_cols, to_rows);
 				bssh_screen_model_resize(server, to_rows, to_cols);
@@ -4767,9 +4881,7 @@ void emulator_test::random_input_and_resizes_do_not_break_the_emulator() {
 			 * What the two may draw apart, for reasons that are no fault:
 			 * malformed UTF-8 split between reads, a mark with nothing under
 			 * it, a line doubled after it was written, a wide character cut
-			 * in half by an insert or a delete. And a resize, after
-			 * which the two may wrap a line pulled back from the history
-			 * apart (project.md sec 12.3x).
+			 * in half by an insert or a delete.
 			 */
 			if (!pictures && (bytes.startsWith("\x1b#") || (what == 0 && (bytes.endsWith('@') || bytes.endsWith('P')))))
 				continue;

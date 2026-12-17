@@ -20537,11 +20537,24 @@ drawing though it was on (`vterm-patch/0039`).
 
 What the two still draw apart, left out of the comparison: malformed UTF-8
 split between reads, a lone mark, a line doubled after it was written, a wide
-character halved at an edge. **Open:** after a resize that pulls a wrapped
-line back from the history, the host's copy may wrap it where the client's
-does not, so a client coming back is drawn it so; the bytes that show it are
-`new 85 10`, `resize 11 19`, ` text line t`, CSI 28 H, `resize 11 13`,
-`resize 62 27` (a trace for `BSSH_FUZZ_REPLAY`, with `BSSH_FUZZ_COMPARE=1`).
+character halved at an edge, wide characters in a terminal one column wide.
+
+**Resizes are compared too, since the host's history rewraps as the client's
+does** (2026-12-17; until then they were left out, for a line wrapped apart).
+It had kept its lines at the width they left with, so one pulled back onto a
+narrower screen was cut at the edge, and without the marks on its characters,
+and a client coming back was drawn it so. The rows get other numbers when
+they rewrap, and the rule is that a text's number never goes down: a client
+passes over numbers below what it has, so lower would be a line missing where
+higher is at worst one twice. A keyframe on its way goes on from the same
+text, and says the new number by sending its header again, which clients of
+every version take (`bssh_screen_model_resize_sending`). Narrower rows past
+the 2000 kept are counted and said to be lost, as any are.
+
+**And it found the client's own history wrong**: a program scrolling several
+lines at once, `CSI 5 S`, which is how tmux and fzf do it, put the top line
+in the scrollback five times and the other four nowhere
+(`vterm-patch/0041`). 15,000 rounds agree since.
 
 ### 12.3y Where the 2026-11-15 session stopped -- **[OPEN]**
 

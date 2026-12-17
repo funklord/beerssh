@@ -68,6 +68,9 @@ private slots:
 	void a_history_line_wider_than_the_terminal_is_wrapped_to_it();
 	void the_servers_history_agrees_with_the_clients_scrollback();
 	void the_servers_history_says_which_lines_a_client_lacks();
+	void several_lines_scrolled_at_once_are_all_kept();
+	void the_servers_history_rewraps_as_the_clients_does();
+	void a_rewrapped_history_is_sent_on_from_where_it_was();
 	void wide_characters_take_two_cells();
 	void utf8_split_across_chunks_still_composes();
 	void device_status_report_produces_a_reply();

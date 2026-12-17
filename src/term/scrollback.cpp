@@ -1,5 +1,7 @@
 #include "term/scrollback.h"
 
+#include "term/text_size.h"
+
 namespace {
 
 const QList<bssh_cell_t> &empty_line() {
@@ -147,8 +149,12 @@ void bssh_scrollback::rewrap(int cols, bool keep_last) {
 			 * Never end a row on the first half of a wide glyph. The row
 			 * is left a cell short rather than padded, because a blank
 			 * stored there would be joined back into the text as a space.
+			 * The cells of a sized block past its text have no width either,
+			 * and are cut where the edge is, as the screen's are.
 			 */
-			if (take > 1 && at + take < joined.size() && joined.at(at + take).width == 0) --take;
+			if (take > 1 && at + take < joined.size() && joined.at(at + take).width == 0
+			    && !bssh_text_size_of(joined.at(at + take).ch, nullptr))
+				--take;
 			lines.append(joined.mid(at, take));
 			at += take;
 			continuations.append(first ? m_continuations.at(index) : true);

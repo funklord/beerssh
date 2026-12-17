@@ -83,6 +83,7 @@ typedef struct host {
 	int keyframe_step;    /* KEYFRAME_* */
 	uint64_t history_next;
 	uint64_t history_end;   /* the first line pushed after the repaint's offset */
+	int renumbered;         /* the header is due again, with `history_next` as it is now */
 	int history_lost;
 	uint8_t *repaint;
 	size_t repaint_len;
@@ -134,6 +135,7 @@ static void end_keyframe(host_t *host) {
 	free(host->repaint);
 	host->repaint = NULL;
 	host->keyframe_step = KEYFRAME_NONE;
+	host->renumbered = 0;
 }
 
 static void drop_client(host_t *host) {
@@ -172,7 +174,12 @@ static void set_size(host_t *host, uint16_t columns, uint16_t rows) {
 	size.ws_col = columns;
 	size.ws_row = rows;
 	ioctl(host->pty, TIOCSWINSZ, &size);
-	bssh_screen_model_resize(host->screen, rows, columns);
+
+	/* A keyframe on its way goes on from the line it was at, whose number is
+	 * another now: the client is told that one by the header, sent again. */
+	if (bssh_screen_model_resize_sending(host->screen, rows, columns, &host->history_next, &host->history_end)
+	    && host->keyframe_step > KEYFRAME_HEADER)
+		host->renumbered = 1;
 }
 
 static void flush_to_program(host_t *host) {
@@ -326,6 +333,12 @@ static int start_keyframe(host_t *host) {
  * it was, to be sent the keyframe again.
  */
 static void fill_keyframe(host_t *host) {
+	if (host->renumbered) {
+		host->renumbered = 0;
+		host->out_used = bssh_wire_put_keyframe(host->out, sizeof(host->out), host->history_next, 0);
+		return;
+	}
+
 	if (host->keyframe_step == KEYFRAME_HEADER) {
 		/* The screen now, standing for every byte the model has taken. */
 		host->repaint_len = bssh_screen_model_repaint(host->screen, NULL, 0);

@@ -33,8 +33,8 @@ expect = "a_terminal_resized_several_ways_keeps_its_lines_in_order"
 [[sabotage]]
 name = "the cells given are ignored"
 file = "src/term/emulator_vterm.cpp"
-find = "\tconst bssh_cell_t *row = cells ? converted.constData() : self->screen.row_data(0);\n"
-replace = "\tconst bssh_cell_t *row = self->screen.row_data(0);\n"
+find = "\tconst bssh_cell_t *row = cells ? converted.constData()\n"
+replace = "\tconst bssh_cell_t *row = cells && false ? converted.constData()\n"
 expect = "a_terminal_resized_several_ways_keeps_its_lines_in_order"
 
 # Restored rows handed back as bare characters in the default colours:
