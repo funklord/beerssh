@@ -19332,6 +19332,7 @@ void layout_test::a_keyboard_alone_opens_a_host_on_a_phone() {
 	QListWidget *rows = list.findChild<QListWidget *>();
 	QVERIFY(rows);
 	QTRY_VERIFY(rows->hasFocus());
+	QVERIFY2(rows->currentRow() == -1, "a row looks chosen before any key");
 
 	const auto press = [](int key, Qt::KeyboardModifiers with = Qt::NoModifier) {
 		QTest::keyClick(QApplication::focusWidget(), Qt::Key(key), with);

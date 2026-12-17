@@ -11,6 +11,7 @@
 #include <QSignalBlocker>
 #include <QResizeEvent>
 #include <QScroller>
+#include <QCoreApplication>
 #include <QEvent>
 #include <QKeyEvent>
 #include <QMenu>
@@ -201,6 +202,20 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
 }
 
 bool bssh_host_list::eventFilter(QObject *watched, QEvent *event) {
+	/*
+	 * Qt makes the first row the current one as a list takes the keyboard,
+	 * whenever that is -- on Android once the window has the focus, well after
+	 * it is shown -- and a row nothing chose is not to look chosen. The first
+	 * arrow goes to it all the same.
+	 */
+	if (watched == m_list && event->type() == QEvent::FocusIn && m_list->currentRow() < 0) {
+		const QSignalBlocker quiet(m_list);
+		m_list->removeEventFilter(this);
+		QCoreApplication::sendEvent(m_list, event);
+		m_list->installEventFilter(this);
+		m_list->setCurrentRow(-1);
+		return true;
+	}
 	if (watched != m_list || event->type() != QEvent::KeyPress) return QWidget::eventFilter(watched, event);
 
 	const auto *key = static_cast<QKeyEvent *>(event);
@@ -228,12 +243,7 @@ bool bssh_host_list::eventFilter(QObject *watched, QEvent *event) {
 void bssh_host_list::showEvent(QShowEvent *event) {
 	QWidget::showEvent(event);
 	const QWidget *has = window()->focusWidget();
-	if (has && isAncestorOf(has)) return;
-	const bool chosen = m_list->currentRow() >= 0;
-	m_list->setFocus();
-	/* Qt makes the first row the current one with it, and a row nothing
-	 * chose is not to look chosen. The first arrow goes to it all the same. */
-	if (!chosen) m_list->setCurrentRow(-1);
+	if (!has || !isAncestorOf(has)) m_list->setFocus();
 }
 
 void bssh_host_list::resizeEvent(QResizeEvent *event) {

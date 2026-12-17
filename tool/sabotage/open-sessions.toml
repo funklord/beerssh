@@ -47,6 +47,6 @@ expect = "no_menu_gives_a_letter_to_two_entries"
 [[sabotage]]
 name = "Enter on a host does nothing, as on a phone with a keyboard"
 file = "src/ui/host_list.cpp"
-find = "\tm_list->installEventFilter(this);\n"
-replace = ""
+find = "\tm_list->installEventFilter(this);\n\n\treload();"
+replace = "\treload();"
 expect = "a_keyboard_alone_opens_a_host_on_a_phone"
