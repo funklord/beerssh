@@ -1,0 +1,15 @@
+# @revoked in a known-hosts file (ssh/revoked_keys.cpp). The jump host's half is
+# seen by the live suite, a_revoked_key_is_refused_not_offered.
+[[sabotage]]
+name = "a revocation's pattern is read as a name"
+file = "src/ssh/revoked_keys.cpp"
+find = "\t\tif (at < pattern.size() && pattern.at(at) == '*') {\n"
+replace = "\t\tif (false) {\n"
+expect = "a_revocation_is_read_as_ssh_reads_it"
+
+[[sabotage]]
+name = "a host left out by ! is revoked all the same"
+file = "src/ssh/revoked_keys.cpp"
+find = "\t\t\tif (pattern_matches(each.mid(1), name)) return false;\n"
+replace = ""
+expect = "a_revocation_is_read_as_ssh_reads_it"

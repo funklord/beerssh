@@ -5,7 +5,33 @@
 #include <libssh/libssh.h>
 
 #include "host_key_test.h"
+#include "ssh/revoked_keys.h"
 #include "ssh/ssh_session_libssh.h"
+
+void host_key_test::a_revocation_is_read_as_ssh_reads_it() {
+	const auto revokes = [](const QByteArray &line, const char *host = "web.example.com", quint16 port = 22) {
+		return bssh_line_revokes_key(line, "AAAAkey", QString::fromUtf8(host), port);
+	};
+	/* For every host, which is the form sshd(8) shows. */
+	QVERIFY(revokes("@revoked * ssh-ed25519 AAAAkey"));
+	QVERIFY(revokes("@revoked * ssh-ed25519 AAAAkey", "web.example.com", 2222));
+	QVERIFY(revokes("@revoked *.example.com ssh-ed25519 AAAAkey stolen\n"));
+	QVERIFY(revokes("@revoked\tother,w?b.example.com\tssh-ed25519\tAAAAkey"));
+	QVERIFY(revokes("@revoked WEB.example.com ssh-ed25519 AAAAkey", "Web.Example.com"));
+	QVERIFY(revokes("@revoked [web.example.com]:2222 ssh-ed25519 AAAAkey", "web.example.com", 2222));
+
+	QVERIFY(!revokes("@revoked *.example.org ssh-ed25519 AAAAkey"));
+	QVERIFY(!revokes("@revoked *.example.com,!web.* ssh-ed25519 AAAAkey"));
+	QVERIFY(!revokes("@revoked web.example ssh-ed25519 AAAAkey"));
+	QVERIFY(!revokes("@revoked * ssh-ed25519 AAAAother"));
+	QVERIFY(!revokes("@cert-authority * ssh-ed25519 AAAAkey"));
+	QVERIFY(!revokes("* ssh-ed25519 AAAAkey"));
+	QVERIFY(!revokes("# @revoked * ssh-ed25519 AAAAkey"));
+	QVERIFY(!revokes("@revoked *"));
+	/* A pattern made to be slow is not. */
+	QVERIFY(!revokes("@revoked " + QByteArray("*a").repeated(2000) + "b ssh-ed25519 AAAAkey",
+	                 QByteArray(250, 'a').constData()));
+}
 
 void host_key_test::a_recorded_and_unchanged_key_is_trusted() {
 	QCOMPARE(bssh_host_key_verdict(SSH_KNOWN_HOSTS_OK), BSSH_HOST_KEY_TRUSTED);

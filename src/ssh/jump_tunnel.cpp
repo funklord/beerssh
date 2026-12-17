@@ -1,5 +1,7 @@
 #include "ssh/jump_tunnel.h"
 
+#include "ssh/revoked_keys.h"
+
 #include <QDataStream>
 #include <QIODevice>
 
@@ -205,7 +207,8 @@ bssh_jump_tunnel::hop_t bssh_jump_tunnel::parse(const QString &spec,
 	return hop;
 }
 
-bool bssh_jump_tunnel::reach(const hop_t &hop, const QString &known_hosts, const QString &identity_file) {
+bool bssh_jump_tunnel::reach(const hop_t &hop, const QString &known_hosts, const QStringList &revocations,
+                             const QString &identity_file) {
 	if (!hop.valid) {
 		m_why = QStringLiteral("the jump host could not be understood "
 		                        "(one hop only, as [user@]host[:port])");
@@ -287,6 +290,11 @@ bool bssh_jump_tunnel::reach(const hop_t &hop, const QString &known_hosts, const
 	 * answer sensibly. Telling them to ssh to it once is a better answer
 	 * than teaching them to click through key warnings.
 	 */
+	if (bssh_server_key_is_revoked(m_session, hop.host, hop.port, revocations)) {
+		m_why = QStringLiteral("the jump host %1 has a key that is marked REVOKED").arg(hop.host);
+		close();
+		return false;
+	}
 	const enum ssh_known_hosts_e known = ssh_session_is_known_server(m_session);
 	if (known != SSH_KNOWN_HOSTS_OK) {
 		m_why = known == SSH_KNOWN_HOSTS_CHANGED

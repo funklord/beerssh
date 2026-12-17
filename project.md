@@ -16032,6 +16032,12 @@ public half and deletes it.
   (`make check-ssh`, Ed25519 and RSA). **Not done:** a server's own
   certificate (`@cert-authority` in known_hosts) is not read, so such a host
   is asked about once like any other.
+- **`@revoked` is read as ssh(1) reads it [2026-12-17]**
+  (`ssh/revoked_keys.cpp`), since libssh skips the marker. Two ways past it
+  were open until then: a pattern was taken for a name, so the form sshd(8)
+  itself shows, `@revoked * ssh-rsa ...`, revoked nothing; and a jump host's
+  key was never looked up, so one both recorded and revoked carried the whole
+  connection. A jump host is refused in those words.
 
 `key_ring_test`, two cases of `login_test`,
 `tool/sabotage/key-ring.toml`, `tool/sabotage/key-install.toml`,

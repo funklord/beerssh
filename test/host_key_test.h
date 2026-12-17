@@ -23,6 +23,7 @@ class host_key_test : public QObject {
 
 private slots:
 	void a_recorded_and_unchanged_key_is_trusted();
+	void a_revocation_is_read_as_ssh_reads_it();
 	void an_unrecorded_host_is_a_first_contact();
 	void a_key_that_does_not_match_is_a_mismatch_whichever_way();
 	void a_check_that_could_not_run_is_never_a_first_contact();

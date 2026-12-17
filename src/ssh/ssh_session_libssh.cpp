@@ -10,6 +10,7 @@ Q_DECLARE_LOGGING_CATEGORY(bssh_media_socket_log)
 #include "ssh/key_material.h"
 
 #include "ssh/jump_tunnel.h"
+#include "ssh/revoked_keys.h"
 #ifndef _WIN32
 #include "ssh/pty_session.h"
 #endif
@@ -649,20 +650,6 @@ QString bssh_libssh_worker::server_fingerprint() const {
 }
 
 /*
- * Whether a known-hosts line marked @revoked names this server's key.
- *
- * libssh does not do this. It reports a revoked key as UNKNOWN, so
- * without this the app would offer a friendly "trust this new host?"
- * prompt for a key somebody went out of their way to revoke -- and
- * accepting would then write it back as trusted. OpenSSH refuses
- * outright, and reading the same file (sec 11) while disagreeing about
- * what a line MEANS is worse than not reading it.
- *
- * The host field may be plain or hashed, so both are compared: hashed
- * entries are the default on Debian and Ubuntu, and a revocation nobody
- * can match is a revocation that does nothing.
- */
-/*
  * Every file a revocation could be recorded in, in the order they are
  * consulted. All of them are read: a revocation in any one of them is a
  * revocation, and picking only the first would let a stale trusted entry
@@ -698,88 +685,8 @@ static QString primary_known_hosts_path() {
 	return known_hosts_path();
 }
 
-static bool bssh_host_field_matches(const QByteArray &field, const QList<QByteArray> &names) {
-	if (!field.startsWith("|1|")) {
-		/* Plain, possibly a comma-separated list of names. */
-		for (const QByteArray &candidate : field.split(',')) {
-			if (names.contains(candidate)) return true;
-		}
-		return false;
-	}
-
-	const QList<QByteArray> parts = field.split('|');
-	if (parts.size() < 4) return false;
-
-	const QByteArray salt = QByteArray::fromBase64(parts.at(2));
-	const QByteArray want = QByteArray::fromBase64(parts.at(3));
-	if (salt.isEmpty() || want.isEmpty()) return false;
-
-	for (const QByteArray &name : names) {
-		unsigned char mac[EVP_MAX_MD_SIZE];
-		unsigned int mac_len = 0;
-		if (!HMAC(EVP_sha1(), salt.constData(), int(salt.size()),
-		           reinterpret_cast<const unsigned char *>(name.constData()),
-		           size_t(name.size()), mac, &mac_len)) {
-			continue;
-		}
-		if (QByteArray(reinterpret_cast<const char *>(mac), int(mac_len)) == want) return true;
-	}
-	return false;
-}
-
 bool bssh_libssh_worker::server_key_is_revoked() const {
-	if (!m_session) return false;
-
-	ssh_key key = nullptr;
-	if (ssh_get_server_publickey(m_session, &key) != SSH_OK || !key) return false;
-
-	char *base64 = nullptr;
-	const int rc = ssh_pki_export_pubkey_base64(key, &base64);
-	const QByteArray type = QByteArray(ssh_key_type_to_char(ssh_key_type(key)));
-	ssh_key_free(key);
-
-	if (rc != SSH_OK || !base64) return false;
-	const QByteArray blob = QByteArray(base64).trimmed();
-	ssh_string_free_char(base64);
-
-	/*
-	 * The two spellings OpenSSH uses for a host: bare when the port is
-	 * 22, bracketed with the port otherwise. A revocation filed under one
-	 * must not be missed because the connection was described with the
-	 * other.
-	 */
-	const QByteArray host = m_host.toUtf8();
-	QList<QByteArray> names;
-	names << host;
-	names << '[' + host + "]:" + QByteArray::number(m_port);
-	if (m_port == 22) names << host;
-
-	for (const QString &path : known_hosts_files()) {
-		QFile file(path);
-		if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-
-		while (!file.atEnd()) {
-			const QByteArray line = file.readLine().trimmed();
-			if (!line.startsWith("@revoked")) continue;
-
-			const QList<QByteArray> fields =
-			        line.split(' ');
-			QList<QByteArray> kept;
-			for (const QByteArray &field : fields) {
-				if (!field.isEmpty()) kept << field;
-			}
-			/* @revoked <host> <keytype> <key> */
-			if (kept.size() < 4) continue;
-			if (kept.at(2) != type) continue;
-			if (kept.at(3) != blob) continue;
-			if (!bssh_host_field_matches(kept.at(1), names)) continue;
-
-			file.close();
-			return true;
-		}
-		file.close();
-	}
-	return false;
+	return bssh_server_key_is_revoked(m_session, m_host, m_port, known_hosts_files());
 }
 
 bssh_host_key_verdict_t bssh_host_key_verdict(int known_hosts_result) {
@@ -1199,7 +1106,7 @@ void bssh_libssh_worker::do_connect(const QString &host, quint16 port, const QSt
 
 		const bssh_jump_tunnel::hop_t hop =
 		        bssh_jump_tunnel::parse(m_proxy_jump, user);
-		if (!m_jump->reach(hop, primary_known_hosts_path(), m_identity_file)) {
+		if (!m_jump->reach(hop, primary_known_hosts_path(), known_hosts_files(), m_identity_file)) {
 			const QString why = m_jump->why();
 			fail(why);
 			return;

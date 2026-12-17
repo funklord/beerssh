@@ -980,6 +980,19 @@ void live_ssh_test::a_revoked_key_is_refused_not_offered()
 	const outcome_t out = attempt(test_key(), true);
 
 	/*
+	 * And revoked for every host while still recorded as trusted, as sshd(8)
+	 * writes it: for the server, and for the same one as a jump host, whose
+	 * key nobody is asked about.
+	 */
+	QFile both(theirs);
+	QVERIFY(both.open(QIODevice::WriteOnly | QIODevice::Truncate));
+	both.write(ours + "\n@revoked *" + ours.mid(ours.indexOf(' ')) + "\n");
+	both.close();
+	const outcome_t every = attempt(test_key(), true);
+	const outcome_t through = attempt(test_key(), true, QStringLiteral("%1@127.0.0.1:%2")
+	                                                            .arg(qEnvironmentVariable("USER")).arg(test_port()));
+
+	/*
 	 * Put the file back before asserting. This test deliberately leaves a
 	 * revocation in a file other checks read afterwards, and a test that
 	 * changes the world and then fails leaves the next one failing for
@@ -995,6 +1008,9 @@ void live_ssh_test::a_revoked_key_is_refused_not_offered()
 	QVERIFY2(!out.key_unknown,
 	          "and must NOT be offered as a new host -- accepting would re-trust it");
 	QVERIFY2(!out.connected, "a revoked key must not connect");
+	QVERIFY2(every.key_revoked && !every.connected, "a key revoked for every host was taken");
+	QVERIFY2(!through.connected, "a jump host with a revoked key was used");
+	QVERIFY2(through.reason.contains(QStringLiteral("REVOKED")), qPrintable(through.reason));
 }
 
 void live_ssh_test::a_host_is_reachable_through_a_jump_host()

@@ -116,6 +116,7 @@ SOURCES += \
     ../src/ssh/working_directory.cpp \
     ../src/ssh/ssh_session.cpp \
     ../src/ssh/jump_tunnel.cpp \
+    ../src/ssh/revoked_keys.cpp \
     ../src/ssh/login.cpp \
     ../src/ssh/config_used.cpp \
     ../src/ssh/old_algorithms.cpp \
@@ -289,6 +290,7 @@ HEADERS += \
     ../src/ssh/working_directory.h \
     ../src/ssh/ssh_session.h \
     ../src/ssh/jump_tunnel.h \
+    ../src/ssh/revoked_keys.h \
     ../src/ssh/login.h \
     ../src/ssh/config_used.h \
     ../src/ssh/old_algorithms.h \

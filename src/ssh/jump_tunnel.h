@@ -66,7 +66,8 @@ public:
 	 * the target is checked against; false with why() set. The login is
 	 * the caller's, on session(), and may wait for a person (bssh_login).
 	 */
-	bool reach(const hop_t &hop, const QString &known_hosts, const QString &identity_file);
+	bool reach(const hop_t &hop, const QString &known_hosts, const QStringList &revocations,
+	           const QString &identity_file);
 	ssh_session session() const { return m_session; }
 
 	/*
