@@ -19168,6 +19168,85 @@ void layout_test::an_emptied_workspace_closes() {
  * whole-window tab of its own, the bar shows with two, a click on it
  * switches, and closing a workspace's last terminal closes the workspace.
  */
+void layout_test::workspaces_are_dragged_into_another_order() {
+	/* The holder, 2026-12-17: "we can't move workspace tabs to reorder them". */
+	const forced_touch_t desktop(0);
+	bssh_main_window window;
+	window.resize(1200, 800);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	QTabBar *bar = window.findChild<QTabBar *>(QStringLiteral("workspace_bar"));
+	bssh_layout_manager *layout = window.layout_manager();
+
+	QList<bssh_session *> all;
+	for (const char *name : { "alpha", "beta", "gamma", "delta" }) {
+		bssh_session *one = window.registry()->create(named(QString::fromLatin1(name)));
+		window.adopt_session(one);
+		if (!all.isEmpty()) window.move_to_new_workspace(one);
+		all << one;
+	}
+	QCoreApplication::processEvents();
+	bssh_session *a = all.at(0), *b = all.at(1), *c = all.at(2), *d = all.at(3);
+	QCOMPARE(bar->count(), 4);
+
+	const auto order = [layout] {
+		QList<bssh_session *> out;
+		for (int i = 0; i < layout->workspace_count(); ++i) out << layout->workspace_panes(i).value(0);
+		return out;
+	};
+	const auto agree = [bar, layout, &order] {
+		const QList<bssh_session *> now = order();
+		for (int i = 0; i < now.size(); ++i)
+			if (!now.at(i) || bar->tabText(i) != QString::number(i + 1) + QStringLiteral("  ") + now.at(i)->title()) return false;
+		return bar->currentIndex() == layout->current_workspace();
+	};
+	const auto drag = [bar](int from, int to) {
+		const QPoint start = bar->tabRect(from).center();
+		const QPoint end(to > from ? bar->tabRect(to).right() - 2 : bar->tabRect(to).left() + 2, start.y());
+		QTest::mousePress(bar, Qt::LeftButton, Qt::NoModifier, start);
+		for (int step = 1; step <= 20; ++step) {
+			const QPointF at = QPointF(start) + QPointF(end - start) * step / 20.0;
+			QMouseEvent move(QEvent::MouseMove, at, bar->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+			QCoreApplication::sendEvent(bar, &move);
+		}
+		QTest::mouseRelease(bar, Qt::LeftButton, Qt::NoModifier, end);
+		QCoreApplication::processEvents();
+	};
+	QVERIFY(agree());
+	QCOMPARE(order(), QList<bssh_session *>({ a, b, c, d }));
+
+	/* The last to the front, then the first on two places. */
+	drag(3, 0);
+	QCOMPARE(order(), QList<bssh_session *>({ d, a, b, c }));
+	QVERIFY(agree());
+	QCOMPARE(layout->visible_panes(), QList<bssh_session *>({ d }));
+	QCOMPARE(window.panes()->focused_session(), d);
+	drag(0, 2);
+	QCOMPARE(order(), QList<bssh_session *>({ a, b, d, c }));
+	QVERIFY(agree());
+
+	/* One that is not shown, which the press shows. */
+	drag(0, 1);
+	QCOMPARE(order(), QList<bssh_session *>({ b, a, d, c }));
+	QVERIFY(agree());
+	QCOMPARE(layout->visible_panes(), QList<bssh_session *>({ a }));
+
+	/* From every place to every other, the shown one staying shown. */
+	for (int shown = 0; shown < 4; ++shown)
+		for (int from = 0; from < 4; ++from)
+			for (int to = 0; to < 4; ++to) {
+				layout->switch_workspace(shown);
+				const bssh_session *front = layout->visible_panes().value(0);
+				QList<bssh_session *> expected = order();
+				expected.move(from, to);
+				layout->move_workspace(from, to);
+				QCOMPARE(order(), expected);
+				QCOMPARE(layout->visible_panes().value(0), front);
+				QVERIFY(agree());
+			}
+}
+
 void layout_test::a_window_switches_its_workspaces() {
 	const forced_touch_t desktop(0);
 	bssh_main_window window;

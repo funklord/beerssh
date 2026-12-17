@@ -81,3 +81,11 @@ file = "src/ui/main_window.cpp"
 find = "\t\tcase bssh_input_router::SHORTCUT_MAXIMISE_PANE:\n"
 replace = ""
 expect = "a_window_switches_its_workspaces"
+
+# The bar's order kept from the layout's: the old one back at the next title.
+[[sabotage]]
+name = "a dragged workspace stays where it was"
+file = "src/ui/main_window.cpp"
+find = "\t\tif (m_layout) m_layout->move_workspace(from, to);\n"
+replace = "\t\tQ_UNUSED(from) Q_UNUSED(to)\n"
+expect = "workspaces_are_dragged_into_another_order"

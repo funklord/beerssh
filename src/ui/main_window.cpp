@@ -666,10 +666,20 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	m_workspace_bar->setDocumentMode(true);
 	m_workspace_bar->setExpanding(false);
 	m_workspace_bar->setDrawBase(false);
+	m_workspace_bar->setMovable(true);
 	m_workspace_bar->hide();
 	layout->addWidget(m_workspace_bar, 0);
 	connect(m_workspace_bar, &QTabBar::currentChanged, this, [this](int index) {
 		if (m_layout && index != m_layout->current_workspace()) show_workspace(index);
+	});
+	/*
+	 * Dragged along the bar (the holder, 2026-12-17). Qt reports a drag as
+	 * one step past each neighbour, and each is taken as it comes: nothing
+	 * on screen is laid out again, so the drag goes on, and a title changing
+	 * under it finds the bar and the layout in the same order.
+	 */
+	connect(m_workspace_bar, &QTabBar::tabMoved, this, [this](int from, int to) {
+		if (m_layout) m_layout->move_workspace(from, to);
 	});
 	connect(m_layout, &bssh_layout_manager::workspaces_changed, this, &bssh_main_window::refresh_workspace_bar);
 	connect(m_layout, &bssh_layout_manager::layout_changed, this, &bssh_main_window::refresh_workspace_bar);

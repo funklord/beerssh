@@ -399,6 +399,7 @@ private slots:
 	void workspaces_keep_their_shapes_apart();
 	void an_emptied_workspace_closes();
 	void a_window_switches_its_workspaces();
+	void workspaces_are_dragged_into_another_order();
 	void workspaces_come_back_after_a_restart();
 	void tile_all_gives_every_pane_the_same_size();
 

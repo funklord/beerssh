@@ -866,6 +866,24 @@ void bssh_layout_manager::switch_workspace(int index) {
 	emit layout_changed();
 }
 
+void bssh_layout_manager::move_workspace(int from, int to) {
+	const int count = workspace_count();
+	if (from == to || from < 0 || to < 0 || from >= count || to >= count) return;
+
+	if (from == m_current) {
+		/* m_others leaves the shown one out: only its number changes. */
+		m_current = to;
+	} else {
+		const int others_from = from < m_current ? from : from - 1;
+		const workspace_t moved = m_others[size_t(others_from)];
+		m_others.erase(m_others.begin() + others_from);
+		if (from < m_current && to >= m_current) --m_current;
+		else if (from > m_current && to <= m_current) ++m_current;
+		m_others.insert(m_others.begin() + (to < m_current ? to : to - 1), moved);
+	}
+	emit workspaces_changed();
+}
+
 void bssh_layout_manager::close_shown_workspace() {
 	/* The one before, or after the first: in m_others, which leaves the
 	 * shown one out, either is at that number. */

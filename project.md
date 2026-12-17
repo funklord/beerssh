@@ -8867,6 +8867,9 @@ opens), Next and Previous; the pane menu has Move to New Workspace where
 the shown one has another terminal to leave behind. `layout_test`'s
 `workspaces_keep_their_shapes_apart`, `an_emptied_workspace_closes`,
 `a_window_switches_its_workspaces`; `tool/sabotage/workspaces.toml`.
+A tab is dragged along the bar to another place (the holder, 2026-12-17), each
+step past a neighbour taken as it comes
+(`workspaces_are_dragged_into_another_order`).
 **Kept across a restart and a new version's takeover:** `layout.ini` gains
 `workspaces`, each one's shape as `shape` is written, and `workspace`, the
 one shown, both only with two or more; `shape` stays the shown one's, so a

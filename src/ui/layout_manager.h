@@ -295,6 +295,9 @@ public:
 	/* An empty workspace after the one shown, which is shown. */
 	void add_workspace();
 	void switch_workspace(int index);
+	/* The workspace at `from` put at `to`, the ones between closing up. The
+	 * one shown stays shown, so no pane is laid out again. */
+	void move_workspace(int from, int to);
 	/* A session carried to another workspace, as a pane beside the rest. */
 	bool move_to_workspace(bssh_session *session, int index);
 	/* A workspace's whole shape, for saving it. */
