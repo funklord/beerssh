@@ -13249,6 +13249,30 @@ void layout_test::a_resized_pane_tells_the_remote_its_size() {
 	while (shared->count() > 0) shared->close(shared->at(0));
 }
 
+void layout_test::settings_rows_are_close_under_a_mouse_and_not_under_a_thumb() {
+	/* The holder, 2026-12-17: widgets "much taller than they'd normally be,
+	 * wasting space and decreasing readability". From one tick box to the
+	 * next: a box under the mouse, a thumb's height on a phone. */
+	for (const int touch : { 0, 1 }) {
+		const forced_touch_t forced(touch);
+		bssh_app_settings_view view;
+		view.resize(600, 900);
+		view.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&view));
+		QCheckBox *caps = nullptr, *grips = nullptr;
+		for (QCheckBox *box : view.findChildren<QCheckBox *>()) {
+			if (box->text() == QStringLiteral("Caps Lock sends Ctrl")) caps = box;
+			if (box->text() == QStringLiteral("Drag bars to resize the keyboard")) grips = box;
+		}
+		QVERIFY(caps && grips);
+		QVERIFY(caps->isVisibleTo(&view) && grips->isVisibleTo(&view));
+		const int step = grips->mapTo(&view, QPoint()).y() - caps->mapTo(&view, QPoint()).y();
+		const int own = caps->sizeHint().height();
+		if (touch) QVERIFY2(step >= 48, qPrintable(QString::number(step)));
+		else QVERIFY2(step > 0 && step <= own + 8, qPrintable(QStringLiteral("%1 for a box of %2").arg(step).arg(own)));
+	}
+}
+
 void layout_test::the_wheel_scrolls_the_settings_page_and_changes_nothing() {
 	/*
 	 * Reported from use: "suddenly the text became dark when looking

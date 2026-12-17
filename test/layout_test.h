@@ -564,6 +564,7 @@ private slots:
 	 */
 	void a_key_remap_setting_reaches_a_sessions_router();
 	void the_wheel_scrolls_the_settings_page_and_changes_nothing();
+	void settings_rows_are_close_under_a_mouse_and_not_under_a_thumb();
 	void the_screenshot_setting_is_absent_where_it_cannot_work();
 	void the_biometric_setting_is_absent_where_it_cannot_work();
 	void every_surface_names_the_copyright_holder();

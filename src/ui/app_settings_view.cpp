@@ -170,8 +170,12 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 */
 	QWidget *content = new QWidget(this);
 	QVBoxLayout *body = new QVBoxLayout(content);
-	body->setContentsMargins(16, 16, 16, 16);
-	body->setSpacing(12);
+	/* Room between rows is for a thumb; under a mouse as close as the
+	 * desktop's own settings are (the holder, 2026-12-17) -- and no closer
+	 * than leaves a note nearer its own control than the next row. */
+	const int around = touch ? 16 : 6;
+	body->setContentsMargins(around, around, around, around);
+	body->setSpacing(touch ? 12 : 7);
 
 	QScrollArea *scroll = new QScrollArea(this);
 	scroll->setWidget(content);

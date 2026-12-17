@@ -11896,6 +11896,16 @@ category of that tree. The holder's correction: *"I only meant to follow
 putty in spirit, not exactly. Its config menu is far from perfect."* A
 sentence quoted to refuse things needs to say what it means.
 
+**As close as the desktop's own programs, under a mouse** (the holder,
+2026-12-17, from every Qt program here: "all the widgets are much taller than
+they'd normally be"). Looked at under their font and colours, the session and
+preset pages were already TDE's size, a list row 17 px and a field 25; the
+settings pages had a thumb's margins and gaps for everybody, 16 and 12, and
+have 6 and 7 without one, the least that keeps a note with its control. The 56 px titles are on pages only touch shows.
+The same look showed a menu's disabled entries doubled in white on a dark
+desktop, brighter than the rest: Fusion etches them in the palette's Light,
+which the dark palette (`ui/theme.cpp`) had never set.
+
 **Exactly one config menu.** Today there are several roads: the host
 list's overflow offers Import, Presets, This device and Licences, and
 "This device" opens an index that offers Licences again. Presets and
