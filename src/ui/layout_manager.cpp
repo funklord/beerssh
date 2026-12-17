@@ -120,6 +120,13 @@ const bssh_pane_node *find_pane(const bssh_pane_node &node, bssh_session *sessio
 	return find_pane(const_cast<bssh_pane_node &>(node), session);
 }
 
+/* `in` where `out` was in a pane: its front if that was, its slot among the tabs. */
+void trade(bssh_pane_node &pane, bssh_session *out, bssh_session *in) {
+	if (pane.session == out) pane.session = in;
+	const qsizetype at = pane.tabs.indexOf(out);
+	if (at >= 0) pane.tabs[at] = in;
+}
+
 bssh_pane_node *find_leaf(bssh_pane_node &node, bssh_session *session,
                           bssh_pane_node **parent) {
 	if (node.is_leaf()) return node.session == session ? &node : nullptr;
@@ -378,6 +385,25 @@ bool bssh_layout_manager::place(bssh_session *session, bssh_session *target,
 
 	/* Whatever it does, the panes it does it among are all shown again. */
 	m_maximised = nullptr;
+
+	/* Carried here from a workspace not shown: it leaves that one first,
+	 * or, for a swap, the target goes there into its place. */
+	const int from_workspace = workspace_of(session);
+	const bool from_another = from_workspace >= 0 && from_workspace != m_current;
+	if (from_another && edge == EDGE_MIDDLE) {
+		workspace_t &hidden = other(from_workspace);
+		hidden.maximised = nullptr;
+		trade(*find_pane(hidden.tree, session), session, target);
+		trade(*find_pane(m_tree, target), target, session);
+		hidden.intent.clear();
+		collect_leaves(hidden.tree, hidden.intent);
+		m_intent.clear();
+		collect_leaves(m_tree, m_intent);
+		emit workspaces_changed();
+		emit layout_changed();
+		return true;
+	}
+	if (from_another) forget(session);
 
 	if (edge == EDGE_MIDDLE) {
 		bssh_pane_node *there = find_pane(m_tree, target);
@@ -969,8 +995,11 @@ QList<bssh_session *> bssh_layout_manager::bar_tabs(bssh_session *front) const {
 }
 
 bool bssh_layout_manager::add_tab(bssh_session *session, bssh_session *member, int slot) {
+	if (!session || !find_pane(m_tree, member)) return false;
+
+	/* Carried here from a workspace not shown, which it leaves. */
+	if (!find_pane(m_tree, session)) forget(session);
 	bssh_pane_node *pane = find_pane(m_tree, member);
-	if (!session || !pane) return false;
 
 	QList<bssh_session *> list = pane->pane_tabs();
 	const int from = list.indexOf(session);

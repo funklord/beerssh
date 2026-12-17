@@ -262,6 +262,11 @@ protected:
 		follow(event->globalPosition().toPoint());
 	}
 
+	/* The other button, as Escape: put back where it was. */
+	void mousePressEvent(QMouseEvent *event) override {
+		if (event->button() == Qt::RightButton) end(false);
+	}
+
 	void mouseReleaseEvent(QMouseEvent *event) override {
 		if (event->button() != Qt::LeftButton) return;
 		m_at = event->globalPosition().toPoint();
@@ -300,6 +305,55 @@ private:
 };
 
 } /* namespace */
+
+/*
+ * The workspaces' bar under a drag of Qt's (Wayland, Windows, macOS, a phone):
+ * held over a tab it opens that workspace, and a drop on one goes into it. On
+ * X11 the window follows the pointer itself (run_own_session_drag). Another
+ * program's session is left to the window, as the tab row leaves it.
+ */
+class bssh_workspace_drop : public QObject {
+public:
+	bssh_workspace_drop(QTabBar *bar, bssh_main_window *window) : QObject(bar), m_bar(bar), m_window(window) {}
+
+	bool eventFilter(QObject *watched, QEvent *event) override {
+		if (watched != m_bar) return false;
+		switch (event->type()) {
+		case QEvent::DragEnter:
+		case QEvent::DragMove:
+		case QEvent::Drop:
+			break;
+		case QEvent::DragLeave:
+			bssh_main_window::open_workspace_under(QPoint(-1, -1));
+			return true;
+		default:
+			return false;
+		}
+
+		QDropEvent *drop = static_cast<QDropEvent *>(event);
+		QPointer<bssh_session> session = m_window->session_from_mime(drop->mimeData());
+		if (!session) {
+			drop->ignore();
+			return true;
+		}
+		drop->acceptProposedAction();
+		const QPoint at = drop->position().toPoint();
+		if (event->type() != QEvent::Drop) {
+			bssh_main_window::open_workspace_under(m_bar->mapToGlobal(at));
+			return true;
+		}
+		/* A turn later, outside the drop, as the tab row does it. */
+		const int index = m_bar->tabAt(at);
+		QMetaObject::invokeMethod(m_window, [window = m_window, session, index] {
+			if (session && index >= 0) window->drop_session_on_workspace(session, index);
+		}, Qt::QueuedConnection);
+		return true;
+	}
+
+private:
+	QTabBar *m_bar;
+	bssh_main_window *m_window;
+};
 
 /*
  * The tab row as a drop target while a session is being dragged (sec 8.4,
@@ -681,6 +735,8 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	connect(m_workspace_bar, &QTabBar::tabMoved, this, [this](int from, int to) {
 		if (m_layout) m_layout->move_workspace(from, to);
 	});
+	m_workspace_bar->setAcceptDrops(true);
+	m_workspace_bar->installEventFilter(new bssh_workspace_drop(m_workspace_bar, this));
 	connect(m_layout, &bssh_layout_manager::workspaces_changed, this, &bssh_main_window::refresh_workspace_bar);
 	connect(m_layout, &bssh_layout_manager::layout_changed, this, &bssh_main_window::refresh_workspace_bar);
 
@@ -4523,6 +4579,107 @@ static void set_session_drag_active_everywhere(bool active) {
 }
 
 /*
+ * The workspace tab a carried session is held over, and the windows whose
+ * workspace it has changed: each with a session of the one it showed, which
+ * finds that workspace again though the numbers have moved.
+ */
+namespace {
+struct opened_workspace_t {
+	QPointer<bssh_main_window> window;
+	QList<QPointer<bssh_session>> showed;
+};
+QList<opened_workspace_t> g_opened_workspaces;
+QPointer<bssh_main_window> g_held_window;
+int g_held_workspace = -1;
+QTimer *g_held_long = nullptr;
+
+/* As long as a file manager waits before it opens a folder under a drag. */
+const int BSSH_OPEN_UNDER_DRAG_MS = 600;
+}
+
+void bssh_main_window::open_workspace_under(const QPoint &at) {
+	const drop_spot_t spot = drop_spot_at(at, nullptr);
+	if (spot.window == g_held_window && spot.workspace == g_held_workspace) return;
+	g_held_window = spot.window;
+	g_held_workspace = spot.workspace;
+
+	if (!g_held_long) {
+		g_held_long = new QTimer(qApp);
+		g_held_long->setSingleShot(true);
+		g_held_long->setInterval(BSSH_OPEN_UNDER_DRAG_MS);
+		QObject::connect(g_held_long, &QTimer::timeout, qApp, [] {
+			bssh_main_window *window = g_held_window;
+			if (!window || !window->m_layout || g_held_workspace < 0
+			    || g_held_workspace == window->m_layout->current_workspace())
+				return;
+			const bool known = std::any_of(g_opened_workspaces.cbegin(), g_opened_workspaces.cend(),
+			                               [window](const opened_workspace_t &each) { return each.window == window; });
+			if (!known) {
+				opened_workspace_t opened{ window, {} };
+				for (bssh_session *each : window->m_layout->visible_panes()) opened.showed.append(each);
+				g_opened_workspaces.append(opened);
+			}
+			window->show_workspace(g_held_workspace);
+			/* The places a tab would go, for the panes that are shown now. */
+			window->set_session_drag_active(true);
+		});
+	}
+	if (g_held_workspace >= 0) g_held_long->start();
+	else g_held_long->stop();
+}
+
+void bssh_main_window::drag_over_workspaces_ended(bssh_session *carried) {
+	if (g_held_long) g_held_long->stop();
+	g_held_window.clear();
+	g_held_workspace = -1;
+
+	const QList<opened_workspace_t> opened = g_opened_workspaces;
+	g_opened_workspaces.clear();
+	for (const opened_workspace_t &each : opened) {
+		bssh_main_window *window = each.window;
+		if (!window || !window->m_layout) continue;
+		/* Put into the one it opened: that is the one to show. */
+		const int now = window->m_layout->current_workspace();
+		if (carried && window->m_layout->workspace_of(carried) == now) continue;
+		for (const QPointer<bssh_session> &session : each.showed) {
+			if (!session || session == carried) continue;
+			const int before = window->m_layout->workspace_of(session);
+			if (before < 0) continue;
+			if (before != now) window->show_workspace(before);
+			break;
+		}
+		/* It held the carried one alone, which is where it was. */
+		if (carried && each.showed.size() == 1 && each.showed.first() == carried) {
+			const int before = window->m_layout->workspace_of(carried);
+			if (before >= 0 && before != now) window->show_workspace(before);
+		}
+
+		/*
+		 * The keyboard with it, as before it was picked up: to its view, the
+		 * container holding it for the focused one still, though the view
+		 * that had the keyboard went when the workspace changed.
+		 */
+		if (!carried || !window->m_panes || !window->m_layout->visible_panes().contains(carried)) continue;
+		window->m_panes->focus_session(carried);
+		if (bssh_terminal_view *view = window->m_panes->view_for(carried)) view->setFocus();
+	}
+}
+
+void bssh_main_window::drop_session_on_workspace(bssh_session *session, int index) {
+	if (!session || !m_layout || !m_panes || index < 0 || index >= m_layout->workspace_count()) return;
+	if (m_layout->workspace_of(session) == index) return;
+
+	/* One size for each terminal at the end (bssh_size_hold). */
+	const bssh_size_hold_t hold;
+	show_workspace(index);
+	const QList<bssh_session *> panes = m_layout->visible_panes();
+	bssh_session *last = panes.isEmpty() ? nullptr : panes.last();
+	const int right = bssh_layout_manager::EDGE_RIGHT;
+	if (last && drop_zone_for(session, last, right) == right) drop_session_on(session, last, right);
+	else drop_session_as_tab(session, last, -1);
+}
+
+/*
  * What preview_arrival() lit, so the next hover clears it, and the timer
  * that clears everything if the other process goes quiet mid-drag -- it
  * may have been killed, and a lit zone nobody will ever end would stay.
@@ -4543,7 +4700,10 @@ void bssh_main_window::preview_arrival(const QPoint &global, bool active) {
 		}
 		g_arrival_lit.clear();
 		g_arrival_row.clear();
-		if (g_arrival_active) set_session_drag_active_everywhere(false);
+		if (g_arrival_active) {
+			set_session_drag_active_everywhere(false);
+			drag_over_workspaces_ended(nullptr);
+		}
 		g_arrival_active = false;
 		if (g_arrival_quiet) g_arrival_quiet->stop();
 		return;
@@ -4560,6 +4720,7 @@ void bssh_main_window::preview_arrival(const QPoint &global, bool active) {
 		QObject::connect(g_arrival_quiet, &QTimer::timeout, qApp, [] { preview_arrival(QPoint(), false); });
 	}
 	g_arrival_quiet->start(1500);
+	open_workspace_under(global);
 
 	const drop_spot_t spot = drop_spot_at(global, nullptr);
 	bssh_terminal_view *view = spot.window && spot.target && !spot.on_tab_row
@@ -4640,10 +4801,16 @@ QPixmap bssh_main_window::session_drag_pixmap(bssh_session *session) const {
 	        : QStringLiteral("session");
 
 	QFontMetrics metrics(font());
-	const int text_width = metrics.horizontalAdvance(name);
+	/*
+	 * And the way out, where there is a key for it: the place it came from
+	 * may be in a workspace that is no longer shown.
+	 */
+	const bool touch = bssh_platform::instance() && bssh_platform::instance()->is_touch_primary();
+	const QString way_out = touch ? QString() : tr("Esc: put back");
+	const int text_width = qMax(metrics.horizontalAdvance(name), metrics.horizontalAdvance(way_out));
 	const int box = 34;
 	const int width = qMin(320, box + 8 + text_width + 10);
-	const int height = qMax(box, metrics.height()) + 8;
+	const int height = qMax(box, metrics.height() * (touch ? 1 : 2)) + 8;
 
 	QPixmap canvas(width, height);
 	canvas.fill(Qt::transparent);
@@ -4669,9 +4836,15 @@ QPixmap bssh_main_window::session_drag_pixmap(bssh_session *session) const {
 
 	painter.setFont(font());
 	painter.setPen(palette().color(QPalette::WindowText));
-	painter.drawText(QRect(box + 4, 0, width - box - 6, height),
-	                  Qt::AlignLeft | Qt::AlignVCenter,
+	const QRect beside(box + 4, 0, width - box - 6, height);
+	painter.drawText(touch ? beside : QRect(beside.topLeft(), QSize(beside.width(), height / 2)),
+	                  Qt::AlignLeft | (touch ? Qt::AlignVCenter : Qt::AlignBottom),
 	                  metrics.elidedText(name, Qt::ElideMiddle, width - box - 8));
+	if (!touch) {
+		painter.setPen(palette().color(QPalette::PlaceholderText));
+		painter.drawText(QRect(beside.left(), height / 2, beside.width(), height / 2),
+		                  Qt::AlignLeft | Qt::AlignTop, way_out);
+	}
 	painter.end();
 
 	return canvas;
@@ -4745,6 +4918,11 @@ void bssh_main_window::start_session_drag(bssh_session *session) {
 	set_session_drag_active_everywhere(false);
 	if (source) source->set_being_dragged(false);
 
+	/* A turn later, after the drop, which is placed then too. */
+	QMetaObject::invokeMethod(qApp, [carried = QPointer<bssh_session>(session)] {
+		drag_over_workspaces_ended(carried);
+	}, Qt::QueuedConnection);
+
 	if (landed != Qt::IgnoreAction) return;
 
 	/*
@@ -4787,6 +4965,7 @@ void bssh_main_window::run_own_session_drag(bssh_session *session) {
 
 	session_drag_ghost ghost(session_drag_pixmap(session));
 	ghost.moved = [this, &ghost, &lit, &lit_row, carried, &hovered_pid, &hover_clock](const QPoint &at) {
+		open_workspace_under(at);
 		const drop_spot_t spot = drop_spot_at(at, carried);
 		bssh_terminal_view *view = spot.window && spot.target
 		        ? spot.window->panes()->view_for(spot.target) : nullptr;
@@ -4850,6 +5029,7 @@ void bssh_main_window::run_own_session_drag(bssh_session *session) {
 	 * and split it under a strip that had just said "a tab".
 	 */
 	if (dropped && carried) finish_session_drag(carried, released);
+	drag_over_workspaces_ended(carried);
 	set_session_drag_active_everywhere(false);
 }
 
@@ -4953,6 +5133,14 @@ bssh_main_window::drop_spot_t bssh_main_window::drop_spot_at(const QPoint &globa
 	if (!window) return spot;
 	spot.window = window;
 
+	if (QTabBar *bar = window->m_workspace_bar; bar && bar->isVisible()) {
+		const QPoint at = bar->mapFromGlobal(global);
+		if (at.y() >= 0 && at.y() < bar->height()) {
+			spot.workspace = bar->tabAt(at);
+			return spot;
+		}
+	}
+
 	/*
 	 * The tab row while a drag is up: the overlay over the bar or where it
 	 * would be, asked for the slot it draws. A slot of -1 means a drop
@@ -5030,7 +5218,8 @@ void bssh_main_window::finish_session_drag(bssh_session *session, const QPoint &
 	 * line, the keyboard, the front door's page: nothing (the holder,
 	 * 2026-10-09). It used to tile beside, with nothing drawn to say so.
 	 */
-	if (spot.on_tab_row) spot.window->drop_session_as_tab(session, spot.front, spot.slot);
+	if (spot.workspace >= 0) spot.window->drop_session_on_workspace(session, spot.workspace);
+	else if (spot.on_tab_row) spot.window->drop_session_as_tab(session, spot.front, spot.slot);
 	else if (spot.target) spot.window->drop_session_on(session, spot.target, spot.edge);
 }
 
@@ -5090,14 +5279,18 @@ void bssh_main_window::take_from_another_process(const QString &path, const QStr
 	 * this process's own is (see run_own_session_drag), and only then
 	 * taken down.
 	 */
-	const auto end_preview = qScopeGuard([] { preview_arrival(QPoint(), false); });
+	const auto end_preview = qScopeGuard([carried = QPointer<bssh_session>(session)] {
+		drag_over_workspaces_ended(carried);
+		preview_arrival(QPoint(), false);
+	});
 	/*
 	 * A window of its own only where it landed on none of ours. The swap
 	 * below once took this branch as its own else, so every arrival that
 	 * was not a swap was placed where the highlight said and then moved
 	 * into a new window (the holder, 2026-12-14).
 	 */
-	if (spot.on_tab_row && spot.front) spot.window->drop_session_as_tab(session, spot.front, spot.slot);
+	if (spot.workspace >= 0) spot.window->drop_session_on_workspace(session, spot.workspace);
+	else if (spot.on_tab_row && spot.front) spot.window->drop_session_as_tab(session, spot.front, spot.slot);
 	else if (spot.window && spot.target) spot.window->drop_session_on(session, spot.target, spot.edge);
 	else if (spot.window) spot.window->adopt_session(session);
 	else {

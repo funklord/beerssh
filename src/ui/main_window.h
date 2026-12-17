@@ -54,6 +54,7 @@ class bssh_profile_store;
 class bssh_session_dialog;
 class bssh_password_prompt;
 class bssh_session;
+class bssh_workspace_drop;
 class bssh_session_registry;
 class bssh_terminal_view;
 
@@ -792,6 +793,27 @@ public:
 	void drop_session_as_tab(bssh_session *session, bssh_session *front, int slot);
 
 	/*
+	 * A session dropped on a workspace's own tab (sec 8.1): into that
+	 * workspace, beside the last of its panes, or a tab there where there is
+	 * no room for a pane. It is shown. On the one it is in already, nothing.
+	 */
+	void drop_session_on_workspace(bssh_session *session, int index);
+
+	/*
+	 * A session carried over a workspace's tab opens it after a moment, so
+	 * the drop can be aimed at a terminal in it (the holder, 2026-12-17).
+	 * `at` is on screen; over no tab, nothing is waited for any more.
+	 */
+	static void open_workspace_under(const QPoint &at);
+
+	/*
+	 * That drag is over. Each window goes back to the workspace it showed,
+	 * but for the one `carried` was put into; all of them where it was put
+	 * nowhere, as when the drag was cancelled.
+	 */
+	static void drag_over_workspaces_ended(bssh_session *carried);
+
+	/*
 	 * Where on the bar of the pane showing `front` a drop of `session` at
 	 * `at` (in that pane's drop overlay's coordinates) would go: the slot,
 	 * and in `mark` where it is drawn; -1 where the drop would do nothing.
@@ -1125,6 +1147,7 @@ private:
 		bssh_session *front = nullptr;   /* whose bar, when on_tab_row */
 		int slot = -1;
 		int mark = -1;
+		int workspace = -1;              /* whose tab, when on that bar */
 	};
 	static drop_spot_t drop_spot_at(const QPoint &global, bssh_session *session = nullptr);
 
@@ -1152,6 +1175,7 @@ public:
 	 */
 	static QString session_mime_type();
 	bssh_session *session_from_mime(const QMimeData *mime) const;
+	friend class bssh_workspace_drop;
 
 public:
 	/*

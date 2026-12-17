@@ -89,3 +89,19 @@ file = "src/ui/main_window.cpp"
 find = "\t\tif (m_layout) m_layout->move_workspace(from, to);\n"
 replace = "\t\tQ_UNUSED(from) Q_UNUSED(to)\n"
 expect = "workspaces_are_dragged_into_another_order"
+
+# A terminal carried to a workspace not shown has to leave the one it was in:
+# it was drawn in both, and the second to let go took the first's with it.
+[[sabotage]]
+name = "a terminal carried to another workspace stays in both"
+file = "src/ui/layout_manager.cpp"
+find = "	if (from_another) forget(session);"
+replace = ""
+expect = "a_terminal_is_carried_into_another_workspace"
+
+[[sabotage]]
+name = "a cancelled drag leaves the workspace it opened"
+file = "src/ui/main_window.cpp"
+find = "			if (before != now) window->show_workspace(before);\n			break;"
+replace = "			break;"
+expect = "a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled"

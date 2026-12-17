@@ -400,6 +400,8 @@ private slots:
 	void an_emptied_workspace_closes();
 	void a_window_switches_its_workspaces();
 	void workspaces_are_dragged_into_another_order();
+	void a_terminal_is_carried_into_another_workspace();
+	void a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled();
 	void workspaces_come_back_after_a_restart();
 	void tile_all_gives_every_pane_the_same_size();
 

@@ -8919,6 +8919,24 @@ the shown one has another terminal to leave behind. `layout_test`'s
 A tab is dragged along the bar to another place (the holder, 2026-12-17), each
 step past a neighbour taken as it comes
 (`workspaces_are_dragged_into_another_order`).
+
+**A terminal goes to another workspace by dragging** (the holder, 2026-12-17:
+"should the drag&drop cursor held above the workspace tab open the tab? and how
+do I cancel the drop if I can't pull it back to where it came from?"). Held
+over a workspace's tab for 600 ms it opens that workspace, as a file manager
+opens a folder, and the drop is aimed there as anywhere: a side splits, an edge
+band or a bar makes a tab, the middle trades the two, each staying in the
+other's workspace. Dropped on the tab itself it goes beside the last terminal
+there, or into its pane as a tab where there is no room. The last one out
+closes the workspace it left.
+
+Cancelled by Escape, or where the window follows the pointer itself (X11) by
+the right button too; the picture carried says so ("Esc: put back"), except on
+touch, which has no such key. A drag that puts it nowhere shows again the
+workspace each window had, found by a terminal of it since the numbers may
+have moved, and gives the keyboard back. Seen with a real pointer under xfwm4;
+the Qt drag of Wayland, Windows and macOS is tested by its events only, and
+another BeerSSH's drag opens a workspace only on X11.
 **Kept across a restart and a new version's takeover:** `layout.ini` gains
 `workspaces`, each one's shape as `shape` is written, and `workspace`, the
 one shown, both only with two or more; `shape` stays the shown one's, so a

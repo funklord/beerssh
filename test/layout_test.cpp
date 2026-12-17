@@ -19192,6 +19192,152 @@ void layout_test::an_emptied_workspace_closes() {
  * whole-window tab of its own, the bar shows with two, a click on it
  * switches, and closing a workspace's last terminal closes the workspace.
  */
+namespace {
+
+/* Workspaces { a, b } and { c, d }, the first shown. */
+struct two_workspaces_t {
+	bssh_session *a = nullptr, *b = nullptr, *c = nullptr, *d = nullptr;
+
+	explicit two_workspaces_t(bssh_main_window &window) {
+		const auto make = [&window](const char *name) {
+			return window.registry()->create(named(QString::fromLatin1(name)));
+		};
+		a = make("alpha");
+		window.adopt_session(a);
+		c = make("gamma");
+		window.adopt_session(c);
+		window.move_to_new_workspace(c);
+		d = make("delta");
+		window.drop_session_on(d, c, bssh_layout_manager::EDGE_RIGHT);
+		window.layout_manager()->switch_workspace(0);
+		b = make("beta");
+		window.drop_session_on(b, a, bssh_layout_manager::EDGE_RIGHT);
+		QCoreApplication::processEvents();
+	}
+};
+
+} /* namespace */
+
+void layout_test::a_terminal_is_carried_into_another_workspace() {
+	/* The holder, 2026-12-17: "how can i move one terminal from a workspace to another". */
+	const forced_touch_t desktop(0);
+	typedef QList<bssh_session *> list;
+	for (int way = 0; way < 5; ++way) {
+		bssh_main_window window;
+		window.resize(1200, 800);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		const registry_left_as_found_t tidy(window.registry());
+		const two_workspaces_t w(window);
+		bssh_layout_manager *layout = window.layout_manager();
+		QCOMPARE(layout->workspace_panes(0), list({ w.a, w.b }));
+		QCOMPARE(layout->workspace_panes(1), list({ w.c, w.d }));
+
+		switch (way) {
+		case 0:
+			/* On the workspace's tab: beside its last pane, and shown. */
+			window.drop_session_on_workspace(w.b, 1);
+			QCOMPARE(layout->workspace_panes(0), list({ w.a }));
+			QCOMPARE(layout->workspace_panes(1), list({ w.c, w.d, w.b }));
+			break;
+		case 1:
+			/* With that workspace opened, beside one of its terminals. */
+			window.show_workspace(1);
+			window.drop_session_on(w.b, w.c, bssh_layout_manager::EDGE_LEFT);
+			QCOMPARE(layout->workspace_panes(0), list({ w.a }));
+			QCOMPARE(layout->workspace_panes(1), list({ w.b, w.c, w.d }));
+			break;
+		case 2:
+			/* As a tab of one. */
+			window.show_workspace(1);
+			window.drop_session_as_tab(w.b, w.c, -1);
+			QCOMPARE(layout->workspace_panes(0), list({ w.a }));
+			QCOMPARE(layout->tabs(w.b), list({ w.c, w.b }));
+			break;
+		case 3:
+			/* On the middle of one: the two trade places. */
+			window.show_workspace(1);
+			window.drop_session_on(w.b, w.c, bssh_layout_manager::EDGE_MIDDLE);
+			QCOMPARE(layout->workspace_panes(0), list({ w.a, w.c }));
+			QCOMPARE(layout->workspace_panes(1), list({ w.b, w.d }));
+			break;
+		case 4:
+			/* The last one out closes the workspace it leaves. */
+			window.drop_session_on_workspace(w.b, 1);
+			window.drop_session_on_workspace(w.a, 1);
+			window.drop_session_on_workspace(w.a, 1);
+			window.show_workspace(0);
+			window.drop_session_on_workspace(w.a, 1);
+			QCOMPARE(layout->workspace_count(), 1);
+			QCOMPARE(layout->sessions().size(), 4);
+			continue;
+		}
+		QCOMPARE(layout->workspace_count(), 2);
+		QCOMPARE(layout->current_workspace(), 1);
+		QCOMPARE(layout->sessions().size(), 4);
+		QCOMPARE(window.panes()->focused_session(), w.b);
+		for (bssh_session *each : layout->visible_panes()) {
+			bssh_terminal_view *view = window.panes()->view_for(each);
+			QVERIFY(view && view->isVisible());
+		}
+	}
+}
+
+void layout_test::a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled() {
+	const forced_touch_t desktop(0);
+	bssh_main_window window;
+	window.resize(780, 560);   /* inside the offscreen screen */
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	const two_workspaces_t w(window);
+	bssh_layout_manager *layout = window.layout_manager();
+	QTabBar *bar = window.findChild<QTabBar *>(QStringLiteral("workspace_bar"));
+	QVERIFY(bar && bar->isVisible());
+	const QPoint over_other = bar->mapToGlobal(bar->tabRect(1).center());
+	const QPoint over_panes = window.panes()->mapToGlobal(window.panes()->rect().center());
+
+	/* Passed over on the way somewhere, it stays as it is. */
+	bssh_main_window::open_workspace_under(over_other);
+	QTest::qWait(100);
+	bssh_main_window::open_workspace_under(over_panes);
+	QTest::qWait(900);
+	QCOMPARE(layout->current_workspace(), 0);
+
+	/* Held, it opens; and a drag given up there goes back to where it began. */
+	bssh_main_window::open_workspace_under(over_other);
+	QTRY_COMPARE(layout->current_workspace(), 1);
+	QCOMPARE(layout->visible_panes(), QList<bssh_session *>({ w.c, w.d }));
+	bssh_main_window::drag_over_workspaces_ended(w.b);
+	QCOMPARE(layout->current_workspace(), 0);
+	QCOMPARE(layout->workspace_panes(0), QList<bssh_session *>({ w.a, w.b }));
+	QCOMPARE(window.panes()->focused_session(), w.b);
+	QTRY_VERIFY2(window.panes()->view_for(w.b)->hasFocus(),
+	             qPrintable(QStringLiteral("the keyboard is at %1").arg(
+	                     QApplication::focusWidget() ? QString::fromLatin1(QApplication::focusWidget()->metaObject()->className())
+	                                                 : QStringLiteral("nothing"))));
+
+	/* Put into the one it opened, that one stays. */
+	bssh_main_window::open_workspace_under(over_other);
+	QTRY_COMPARE(layout->current_workspace(), 1);
+	window.drop_session_on(w.b, w.c, bssh_layout_manager::EDGE_MIDDLE);
+	bssh_main_window::drag_over_workspaces_ended(w.b);
+	QCOMPARE(layout->current_workspace(), 1);
+
+	/* With a drag of Qt's, the bar takes the drop itself. */
+	const std::unique_ptr<QMimeData> mime(window.session_drag_mime(w.d));
+	QVERIFY(mime);
+	const QPoint first = bar->tabRect(0).center();
+	QDragEnterEvent enter(first, Qt::MoveAction, mime.get(), Qt::LeftButton, Qt::NoModifier);
+	QCoreApplication::sendEvent(bar, &enter);
+	QVERIFY(enter.isAccepted());
+	QDropEvent drop(first, Qt::MoveAction, mime.get(), Qt::LeftButton, Qt::NoModifier);
+	QCoreApplication::sendEvent(bar, &drop);
+	QTRY_COMPARE(layout->workspace_of(w.d), 0);
+	bssh_main_window::drag_over_workspaces_ended(w.d);
+	QCOMPARE(layout->current_workspace(), 0);
+}
+
 void layout_test::workspaces_are_dragged_into_another_order() {
 	/* The holder, 2026-12-17: "we can't move workspace tabs to reorder them". */
 	const forced_touch_t desktop(0);
