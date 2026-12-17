@@ -19368,6 +19368,30 @@ void layout_test::a_keyboard_alone_opens_a_host_on_a_phone() {
 	QCOMPARE(opened.size(), 1);
 }
 
+void layout_test::a_keyboard_alone_opens_a_settings_page() {
+	const forced_touch_t phone(1);
+	bssh_main_window window;
+	window.resize(400, 760);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	window.activateWindow();
+	QTRY_VERIFY(window.isActiveWindow());
+	bssh_host_list *hosts = window.findChild<bssh_host_list *>();
+	QVERIFY(hosts);
+	emit hosts->settings_requested();
+
+	QListWidget *sections = nullptr;
+	QTRY_VERIFY((sections = qobject_cast<QListWidget *>(QApplication::focusWidget())) != nullptr);
+	QVERIFY(!hosts->isAncestorOf(sections));
+	QCOMPARE(sections->currentRow(), -1);
+	QTest::keyClick(sections, Qt::Key_Down);
+	QTest::keyClick(sections, Qt::Key_Down);
+	QCOMPARE(sections->currentRow(), 1);
+	QTest::keyClick(sections, Qt::Key_Return);
+	QTRY_VERIFY(!sections->isVisible());
+	QCOMPARE(sections->currentRow(), -1);
+}
+
 void layout_test::enter_in_a_field_adds_the_host() {
 	const forced_touch_t phone(1);
 	bssh_host_editor editor;

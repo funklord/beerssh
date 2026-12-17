@@ -2998,7 +2998,10 @@ quirks on Android.
 so a phone with a keyboard could type in a terminal and not open one: Enter
 did nothing. The arrows find a row, Enter or Space opens it, and Menu or
 Shift+F10 is the hold; the list has the keys as it comes up
-(`a_keyboard_alone_opens_a_host_on_a_phone`).
+(`a_keyboard_alone_opens_a_host_on_a_phone`). The settings' own list had been kept from the
+keyboard altogether, so that no row looked chosen on arrival; both use
+`bssh_list_keys` now, which leaves the first row unchosen instead
+(`a_keyboard_alone_opens_a_settings_page`).
 
 ### 6.2 On-screen keyboard strategy (touch platforms)
 

@@ -63,11 +63,9 @@ protected:
 	void resizeEvent(QResizeEvent *event) override;
 
 	/*
-	 * A keyboard of the phone's own (sec 6.1): the arrows find a row, Enter
-	 * opens it as a tap does, and Menu or Shift+F10 is the hold. The list has
-	 * the keys when it comes up, so nothing has to be touched first.
+	 * The list has the keys when it comes up (bssh_list_keys), so with a
+	 * keyboard of the phone's own nothing has to be touched first.
 	 */
-	bool eventFilter(QObject *watched, QEvent *event) override;
 	void showEvent(QShowEvent *event) override;
 	void changeEvent(QEvent *event) override;
 

@@ -2,6 +2,7 @@
 #include "platform/platform.h"
 #include "ui/host_list.h"
 
+#include "ui/list_keys.h"
 #include "ui/pane_corner.h"
 #include "ui/ssh_config_import.h"
 
@@ -11,9 +12,7 @@
 #include <QSignalBlocker>
 #include <QResizeEvent>
 #include <QScroller>
-#include <QCoreApplication>
 #include <QEvent>
-#include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -196,48 +195,9 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
 		on_row_menu(m_list->viewport()->mapFromGlobal(at));
 	});
 
-	m_list->installEventFilter(this);
+	new bssh_list_keys(m_list, [this] { on_row_activated(); }, [this](const QPoint &at) { on_row_menu(at); });
 
 	reload();
-}
-
-bool bssh_host_list::eventFilter(QObject *watched, QEvent *event) {
-	/*
-	 * Qt makes the first row the current one as a list takes the keyboard,
-	 * whenever that is -- on Android once the window has the focus, well after
-	 * it is shown -- and a row nothing chose is not to look chosen. The first
-	 * arrow goes to it all the same.
-	 */
-	if (watched == m_list && event->type() == QEvent::FocusIn && m_list->currentRow() < 0) {
-		const QSignalBlocker quiet(m_list);
-		m_list->removeEventFilter(this);
-		QCoreApplication::sendEvent(m_list, event);
-		m_list->installEventFilter(this);
-		m_list->setCurrentRow(-1);
-		return true;
-	}
-	if (watched != m_list || event->type() != QEvent::KeyPress) return QWidget::eventFilter(watched, event);
-
-	const auto *key = static_cast<QKeyEvent *>(event);
-	const QListWidgetItem *item = m_list->currentItem();
-	if (!item || item->isHidden()) return false;
-	switch (key->key()) {
-	case Qt::Key_Return:
-	case Qt::Key_Enter:
-	case Qt::Key_Space:
-	case Qt::Key_Select:
-		/* Held down it repeats, and would open one after another. */
-		if (!key->isAutoRepeat()) on_row_activated();
-		return true;
-	case Qt::Key_F10:
-		if (!(key->modifiers() & Qt::ShiftModifier)) return false;
-		Q_FALLTHROUGH();
-	case Qt::Key_Menu:
-		on_row_menu(m_list->visualItemRect(item).center());
-		return true;
-	default:
-		return false;
-	}
 }
 
 void bssh_host_list::showEvent(QShowEvent *event) {
@@ -436,11 +396,12 @@ void bssh_host_list::style_add_button() {
 	m_add->setStyleSheet(QStringLiteral(
 	        "QToolButton { border-radius: 28px; background: %1; color: %2;"
 	        " font-size: 28px; }"
-	        "QToolButton:focus { border: 3px solid %2; }"
+	        "QToolButton:focus { border: 3px solid %4; }"
 	        "QToolButton:pressed { background: %3; }")
 	                              .arg(accent.name(),
 	                                    palette().color(QPalette::HighlightedText).name(),
-	                                    pressed.name()));
+	                                    pressed.name(),
+	                                    palette().color(QPalette::WindowText).name()));
 }
 
 /*

@@ -86,6 +86,7 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "model/window_title.h"
 #include "model/settings_resolver.h"
 #include "ui/layout_manager.h"
+#include "ui/list_keys.h"
 #include "ui/find_bar.h"
 #include "ui/pane_bar.h"
 #include "ui/pane_container.h"
@@ -1297,10 +1298,11 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		 * Nothing is chosen until a thumb chooses it. A QListWidget
 		 * gives its first row the current-item focus rectangle, which
 		 * on a touch list reads as a selection the user did not make --
-		 * on the device the Keyboard row came up already boxed.
+		 * on the device the Keyboard row came up already boxed. It took
+		 * no keyboard at all for that reason; bssh_list_keys leaves it
+		 * unchosen and lets one in.
 		 */
-		sections->setFocusPolicy(Qt::NoFocus);
-		sections->setSelectionMode(QAbstractItemView::NoSelection);
+		sections->setSelectionMode(QAbstractItemView::SingleSelection);
 
 		/*
 		 * A rule between the rows, for the reason sec 8.5 records
@@ -1372,9 +1374,12 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		licences_row->setSizeHint(QSize(0, BSSH_TOUCH_TARGET_DP));
 		section_pages.append(licences);
 
+		new bssh_list_keys(sections, [sections] { emit sections->itemClicked(sections->currentItem()); });
 		connect(sections, &QListWidget::itemClicked, this,
 		         [this, section_pages](QListWidgetItem *item) {
 			const int row = item->listWidget()->row(item);
+			/* Opened, it is chosen no longer: coming back it would look it. */
+			item->listWidget()->setCurrentRow(-1);
 			if (row < 0 || row >= section_pages.size()) return;
 
 			QWidget *page = section_pages.at(row);
@@ -6010,8 +6015,11 @@ void bssh_main_window::style_settings_index() {
 	if (!m_settings_sections) return;
 
 	m_settings_sections->setStyleSheet(QStringLiteral(
-	        "QListWidget::item { border-bottom: 1px solid %1; padding-left: 8px; }")
-	                                            .arg(palette().color(QPalette::Mid).name()));
+	        "QListWidget::item { border-bottom: 1px solid %1; padding-left: 8px; }"
+	        "QListWidget::item:selected { background: %2; color: %3; }")
+	                                            .arg(palette().color(QPalette::Mid).name(),
+	                                                 palette().color(QPalette::Highlight).name(),
+	                                                 palette().color(QPalette::HighlightedText).name()));
 }
 
 void bssh_main_window::changeEvent(QEvent *event) {
