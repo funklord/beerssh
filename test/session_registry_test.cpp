@@ -2253,7 +2253,7 @@ void session_registry_test::an_older_session_helper_of_ours_is_replaced() {
 		bssh_ssh_session::set_factory(nullptr);
 		QCoreApplication::setApplicationVersion(version);
 	});
-	const auto asks = [&fake](const QString &helper, const QByteArray &build) {
+	const auto asks = [&fake](const QString &helper, const QByteArray &build, bool expected) {
 		bssh_profile_t profile;
 		profile.host = QStringLiteral("plain.example.com");
 		profile.session_helper = helper;
@@ -2262,15 +2262,18 @@ void session_registry_test::an_older_session_helper_of_ours_is_replaced() {
 		session.connect_to_host();
 		fake->simulate_key_auth_success();
 		fake->simulate_side_output("beerssh-session 1\n" + build);
-		QTest::qWait(5300);
-		const bool asked = fake->side_commands().last().contains(QStringLiteral("mktemp"));
+		const auto is_asked = [&fake] { return fake->side_commands().last().contains(QStringLiteral("mktemp")); };
+		/* Five seconds after the shell, and a busy machine's timers run late. */
+		if (expected) (void)QTest::qWaitFor(is_asked, 30000);
+		else QTest::qWait(5600);
+		const bool asked = is_asked();
 		if (asked) fake->simulate_side_output("nothing it knows\n");
 		return asked && answered.isEmpty();
 	};
 	const QString ours = QStringLiteral("/home/u/.local/share/beerssh/beerssh-session");
-	QVERIFY(asks(ours, "build 1.02-016\n"));
-	QVERIFY(!asks(ours, "build 1.02-017\n"));
-	QVERIFY(!asks(QString(), "build 1.02-016\n"));
+	QVERIFY(asks(ours, "build 1.02-016\n", true));
+	QVERIFY(!asks(ours, "build 1.02-017\n", false));
+	QVERIFY(!asks(QString(), "build 1.02-016\n", false));
 }
 
 /*
