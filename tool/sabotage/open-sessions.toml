@@ -17,8 +17,8 @@ expect = "the_host_list_leads_back_to_open_sessions"
 [[sabotage]]
 name = "the touch front door is called Hosts and Settings"
 file = "src/ui/main_window.cpp"
-find = "\tQAction *front_door = menu->addAction(m_host_list ? QStringLiteral(\"&Sessions and Hosts\")\n"
-replace = "\tQAction *front_door = menu->addAction(false ? QStringLiteral(\"&Sessions and Hosts\")\n"
+find = "\tQAction *front_door = menu->addAction(m_host_list ? QStringLiteral(\"Sessions and &Hosts\")\n"
+replace = "\tQAction *front_door = menu->addAction(false ? QStringLiteral(\"Sessions and &Hosts\")\n"
 expect = "the_host_list_leads_back_to_open_sessions"
 
 # The first row comes back drawn as chosen after Back.
@@ -36,3 +36,10 @@ file = "src/ui/host_list.cpp"
 find = "\t\t\trow->setSizeHint(QSize(0, BSSH_TOUCH_ROW_DP));\n\t\t}\n\t}"
 replace = "\t\t\trow->setSizeHint(QSize(0, BSSH_TOUCH_ROW_DP));\n\t\t}\n\t\tnew QListWidgetItem(QStringLiteral(\"Hosts\"), m_list);\n\t}"
 expect = "the_host_list_leads_back_to_open_sessions"
+
+[[sabotage]]
+name = "two entries of the terminal's menu share a letter"
+file = "src/ui/main_window.cpp"
+find = "QStringLiteral(\"Pa&ne\")"
+replace = "QStringLiteral(\"&Pane\")"
+expect = "no_menu_gives_a_letter_to_two_entries"

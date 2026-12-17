@@ -9723,7 +9723,7 @@ void layout_test::the_host_list_leads_back_to_open_sessions() {
 	QVERIFY(menu);
 	QAction *door = menu->findChild<QAction *>(QStringLiteral("terminal_front_door"));
 	QVERIFY2(door, "the touch terminal menu has no way to the sessions");
-	QCOMPARE(door->text(), QStringLiteral("&Sessions and Hosts"));
+	QCOMPARE(door->text(), QStringLiteral("Sessions and &Hosts"));
 	QVERIFY2(!menu->findChild<QAction *>(QStringLiteral("terminal_sessions")),
 	          "the sessions are offered twice in one menu");
 	QVERIFY2(!menu->findChild<QAction *>(QStringLiteral("terminal_new_tab")),
@@ -19311,6 +19311,50 @@ void layout_test::the_menu_moves_a_terminal_to_another_workspace() {
 	QCOMPARE(layout->workspace_of(w.b), layout->workspace_of(w.c));
 	QCOMPARE(layout->current_workspace(), layout->workspace_of(w.b));
 	QCOMPARE(window.panes()->focused_session(), w.b);
+}
+
+void layout_test::no_menu_gives_a_letter_to_two_entries() {
+	/*
+	 * A letter two entries share only goes from one to the other, and opens
+	 * neither: P in a terminal's menu was Paste's and Pane's.
+	 */
+	const auto shared = [](const QString &name, const QList<QAction *> &entries) {
+		QHash<QChar, QString> taken;
+		QStringList found;
+		for (const QAction *entry : entries) {
+			const QString plain = QString(entry->text()).replace(QStringLiteral("&&"), QString());
+			const qsizetype at = plain.indexOf(QLatin1Char('&'));
+			if (entry->isSeparator() || at < 0 || at + 1 >= plain.size()) continue;
+			const QChar letter = plain.at(at + 1).toLower();
+			if (taken.contains(letter))
+				found << QStringLiteral("%1: %2 is %3 and %4").arg(name, QString(letter), taken.value(letter), entry->text());
+			taken.insert(letter, entry->text());
+		}
+		return found;
+	};
+	QStringList found;
+	int menus = 0;
+	for (int touch = 0; touch < 2; ++touch) {
+		const forced_touch_t as(touch);
+		bssh_main_window window;
+		window.resize(1200, 800);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		const registry_left_as_found_t tidy(window.registry());
+		const two_workspaces_t w(window);
+		const std::unique_ptr<QMenu> own(window.build_terminal_menu(nullptr, QStringLiteral("https://example.com")));
+		QList<QMenu *> all{ own.get() };
+		all << own->findChildren<QMenu *>() << window.findChildren<QMenu *>();
+		for (QMenu *menu : std::as_const(all)) {
+			if (menu->actions().size() < 2) continue;
+			++menus;
+			const QString name = menu->title().isEmpty() ? menu->objectName() : menu->title();
+			found << shared(QStringLiteral("touch %1, %2").arg(touch).arg(name), menu->actions());
+		}
+	}
+	QVERIFY2(menus > 12, qPrintable(QString::number(menus)));
+	found.removeDuplicates();
+	QVERIFY2(found.isEmpty(), qPrintable(found.join(QStringLiteral("\n"))));
 }
 
 void layout_test::closing_a_panel_gives_the_keyboard_back() {

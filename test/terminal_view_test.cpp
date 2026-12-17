@@ -3760,14 +3760,14 @@ void terminal_view_test::the_terminal_menu_offers_the_three_verbs_in_order() {
 	 * so, and this one pins what the grouping did to the shape.
 	 */
 	QVERIFY(actions.at(6)->isSeparator());
-	QCOMPARE(actions.at(7)->text(), QStringLiteral("Text &Size"));
+	QCOMPARE(actions.at(7)->text(), QStringLiteral("Text Si&ze"));
 	QVERIFY2(actions.at(7)->menu(), "Text Size must be a submenu, not a verb");
 
 	QVERIFY(actions.at(8)->isSeparator());
-	QCOMPARE(actions.at(9)->text(), QStringLiteral("&Pane"));
+	QCOMPARE(actions.at(9)->text(), QStringLiteral("Pa&ne"));
 	QVERIFY2(actions.at(9)->menu(), "Pane must be a submenu, not a verb");
 
-	QCOMPARE(actions.at(10)->text(), QStringLiteral("&Session"));
+	QCOMPARE(actions.at(10)->text(), QStringLiteral("S&ession"));
 	QVERIFY2(actions.at(10)->menu(), "Session must be a submenu, not a verb");
 
 	/*
@@ -3809,9 +3809,9 @@ void terminal_view_test::the_terminal_menu_offers_the_three_verbs_in_order() {
 	QCOMPARE(panes.at(2)->text(), QStringLiteral("&Detach to a Window"));
 	QCOMPARE(panes.at(3)->text(), QStringLiteral("Move Pane &Left"));
 	QCOMPARE(panes.at(4)->text(), QStringLiteral("Move Pane &Right"));
-	QCOMPARE(panes.at(5)->text(), QStringLiteral("&Tile All"));
+	QCOMPARE(panes.at(5)->text(), QStringLiteral("T&ile All"));
 	QCOMPARE(panes.at(6)->text(), QStringLiteral("Move to New &Workspace"));
-	QCOMPARE(panes.at(7)->text(), QStringLiteral("&Maximise Pane"));
+	QCOMPARE(panes.at(7)->text(), QStringLiteral("Maximis&e Pane"));
 
 	/*
 	 * Access keys on every verb, which is what makes the menu usable from

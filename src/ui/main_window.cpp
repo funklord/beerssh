@@ -7173,7 +7173,7 @@ void bssh_main_window::build_menu_bar() {
 	 * connection this tab has: the host's beersshd asked for a device, and
 	 * a second host made beside this one that reaches it that way.
 	 */
-	QAction *pair = file->addAction(QStringLiteral("&Pair Over Fuzznet..."));
+	QAction *pair = file->addAction(QStringLiteral("Pair Over Fu&zznet..."));
 	pair->setObjectName(QStringLiteral("menu_pair_over_fuzznet"));
 	connect(pair, &QAction::triggered, this, [this] {
 		if (m_current) m_current->pair_over_fuzznet();
@@ -7306,7 +7306,7 @@ void bssh_main_window::build_menu_bar() {
 	});
 
 	/* The corner's maximise (sec 8.3), with the chord beside it. */
-	m_maximise_action = view->addAction(QStringLiteral("&Maximise Pane"));
+	m_maximise_action = view->addAction(QStringLiteral("Maximis&e Pane"));
 	m_maximise_action->setObjectName(QStringLiteral("menu_maximise_pane"));
 	m_maximise_action->setCheckable(true);
 	m_maximise_action->setShortcut(chord("maximise-pane"));
@@ -7317,7 +7317,7 @@ void bssh_main_window::build_menu_bar() {
 	 * 2026-12-12). An action, not a mode: what is rearranged after it
 	 * stays rearranged. The panes there are, tabs staying tabs.
 	 */
-	m_tile_action = view->addAction(QStringLiteral("&Tile All"));
+	m_tile_action = view->addAction(QStringLiteral("T&ile All"));
 	m_tile_action->setObjectName(QStringLiteral("menu_tile_all"));
 	connect(m_tile_action, &QAction::triggered, this, [this] { tile_all(); });
 
@@ -7384,7 +7384,7 @@ void bssh_main_window::build_menu_bar() {
 
 	view->addSeparator();
 
-	QAction *zoom_in = view->addAction(QStringLiteral("&Bigger Text"));
+	QAction *zoom_in = view->addAction(QStringLiteral("Bi&gger Text"));
 	zoom_in->setObjectName(QStringLiteral("menu_zoom_in"));
 	zoom_in->setShortcut(chord("zoom-in"));
 	connect(zoom_in, &QAction::triggered, this, [this] { zoom_current(1); });
@@ -7828,7 +7828,7 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	 * on it. See the_touch_terminal_menu_fits_a_phone, which is the
 	 * assertion that now says so.
 	 */
-	QMenu *text_size = menu->addMenu(QStringLiteral("Text &Size"));
+	QMenu *text_size = menu->addMenu(QStringLiteral("Text Si&ze"));
 	text_size->setObjectName(QStringLiteral("terminal_text_size"));
 
 	QAction *zoom_in = text_size->addAction(QStringLiteral("&Bigger"));
@@ -7872,7 +7872,7 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	 * still a route, where a removal is not. That trade is a judgement
 	 * about somebody else's menu and is recorded in project.md as one.
 	 */
-	QMenu *pane_menu = menu->addMenu(QStringLiteral("&Pane"));
+	QMenu *pane_menu = menu->addMenu(QStringLiteral("Pa&ne"));
 	pane_menu->setObjectName(QStringLiteral("terminal_pane_menu"));
 
 	QAction *split = pane_menu->addAction(QStringLiteral("Split &Beside Current"));
@@ -7934,7 +7934,7 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	move_right->setEnabled(here >= 0 && here < arrangement.size() - 1);
 
 	/* And over the others for a while, the corner's button (sec 8.3). */
-	QAction *tile = pane_menu->addAction(QStringLiteral("&Tile All"));
+	QAction *tile = pane_menu->addAction(QStringLiteral("T&ile All"));
 	tile->setObjectName(QStringLiteral("terminal_tile_all"));
 	tile->setEnabled(can_tile_all());
 
@@ -7961,7 +7961,7 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 		}
 	}
 
-	QAction *maximise = pane_menu->addAction(QStringLiteral("&Maximise Pane"));
+	QAction *maximise = pane_menu->addAction(QStringLiteral("Maximis&e Pane"));
 	maximise->setObjectName(QStringLiteral("terminal_maximise_pane"));
 	maximise->setCheckable(true);
 	maximise->setChecked(maximise_state(m_current) == bssh_pane_corner::MAXIMISE_ON);
@@ -7986,7 +7986,7 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	 * do, and the group is coherent -- all four are about the SESSION
 	 * rather than about the text or the panes.
 	 */
-	QMenu *session_menu = menu->addMenu(QStringLiteral("&Session"));
+	QMenu *session_menu = menu->addMenu(QStringLiteral("S&ession"));
 	session_menu->setObjectName(QStringLiteral("terminal_session_menu"));
 
 	/*
@@ -8119,8 +8119,8 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 	 * 2026-11-12). On touch it opens over the terminal.
 	 */
 	if (m_current) {
-		QAction *files = menu->addAction(m_current->file_panel_open() ? QStringLiteral("Hide &Files")
-		                                                              : QStringLiteral("Show &Files"));
+		QAction *files = menu->addAction(m_current->file_panel_open() ? QStringLiteral("Hide F&iles")
+		                                                              : QStringLiteral("Show F&iles"));
 		files->setObjectName(QStringLiteral("terminal_files"));
 	}
 
@@ -8137,7 +8137,7 @@ QMenu *bssh_main_window::build_terminal_menu(QWidget *parent, const QString &lin
 		show_bar->setObjectName(QStringLiteral("terminal_show_menu_bar"));
 	}
 
-	QAction *front_door = menu->addAction(m_host_list ? QStringLiteral("&Sessions and Hosts")
+	QAction *front_door = menu->addAction(m_host_list ? QStringLiteral("Sessions and &Hosts")
 	                                                  : QStringLiteral("&Hosts and Settings"));
 	front_door->setObjectName(QStringLiteral("terminal_front_door"));
 
