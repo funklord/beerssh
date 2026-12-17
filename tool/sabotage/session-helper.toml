@@ -27,3 +27,10 @@ file = "src/model/session.cpp"
 find = "\tif (!m_profile.session_helper.isEmpty()\n\t    && bssh_session_helper_outdated("
 replace = "\tif (bssh_session_helper_outdated("
 expect = "an_older_session_helper_of_ours_is_replaced"
+
+[[sabotage]]
+name = "a shell left by exit is called lost"
+file = "src/model/session.cpp"
+find = "\tif (m_shell_not_kept && m_connections > 0 && !m_remote_exited && !m_user_disconnected) m_shell_lost = true;\n"
+replace = "\tif (m_shell_not_kept && m_connections > 0) m_shell_lost = true;\n"
+expect = "a_shell_that_could_not_be_kept_is_said_so"

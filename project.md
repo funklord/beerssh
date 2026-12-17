@@ -2639,7 +2639,11 @@ with any SFTP client.
     where we put it.
   The path comes from the far end and goes back into commands, so it may hold
   nothing but a plain path's characters (`bssh_session_helper_quoted`); a
-  stored one that does is not run. Seen whole on an API 36 emulator against a
+  stored one that does is not run. A shell lost with its connection is said
+  so in the tab when the next one opens, once, with the menu item that keeps
+  the next: that is when somebody wants to know, and the new prompt looks like
+  the old. Not for a shell left by `exit`, nor where the host's on-connect
+  command attaches to something. Seen whole on an API 36 emulator against a
   throwaway sshd: asked, put there, and the same shell (its process, variable
   and directory) after the connection was cut. Tests:
   `session_registry_test` (the commands run by a real sh),

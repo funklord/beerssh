@@ -359,6 +359,9 @@ void bssh_session::connect_to_host() {
 
 	m_asked_to_connect = true;
 
+	/* Whether the last shell here ended by itself, before that is forgotten. */
+	if (m_shell_not_kept && m_connections > 0 && !m_remote_exited && !m_user_disconnected) m_shell_lost = true;
+	m_shell_not_kept = false;
 	m_user_disconnected = false;
 	m_remote_exited = false;
 	m_exit_status = 0;
@@ -1039,6 +1042,20 @@ void bssh_session::post_kitty_notification(const bssh_kitty_notification_t &noti
 
 void bssh_session::note_shell_not_kept() {
 	m_shell_not_kept = true;
+
+	/*
+	 * The shell this tab had went with its connection, and the prompt that
+	 * follows looks like it: said here, once, with what prevents the next,
+	 * since this is when somebody wants to know. Not where a command of the
+	 * host's own attaches to tmux, which brings the work back.
+	 */
+	if (m_shell_lost && !m_told_shell_lost
+	    && m_settings.value(QStringLiteral("on_connect_command")).toString().isEmpty()) {
+		m_told_shell_lost = true;
+		m_emulator->feed(QByteArrayLiteral("\r\n[the shell ended with the connection, and this is a new one; "
+		                                    "Keep Shells on This Server, in the menu, keeps the next]\r\n"));
+		return;
+	}
 	if (m_profile.resume_choice != bssh_profile_t::RESUME_ALWAYS || m_told_shell_not_kept) return;
 	m_told_shell_not_kept = true;
 	m_emulator->feed(QByteArrayLiteral("[shell not kept: this server has no usable "

@@ -772,12 +772,16 @@ void session_registry_test::a_shell_that_could_not_be_kept_is_said_so() {
 	QVERIFY2(session.details(now).contains(QStringLiteral("no usable beerssh-session")),
 	          qPrintable(session.details(now)));
 
-	/* Once a tab: a reconnect has nothing new to say. */
+	/* Not again: the reconnect says that the shell went, which is news, and
+	 * what keeps the next. Once too. */
+	const QString lost = QStringLiteral("shell ended with the connection");
+	QVERIFY(!screen_text(session.emulator()).contains(lost));
 	made.at(0)->simulate_connection_lost();
 	session.reconnect();
 	made.at(1)->simulate_key_auth_success();
 	made.at(1)->simulate_side_output("sh: beerssh-session: not found\n");
 	QCOMPARE(screen_text(session.emulator()).count(notice), 1);
+	QCOMPARE(screen_text(session.emulator()).count(lost), 1);
 
 	/* Installed meanwhile: the next connection is kept, and says that instead. */
 	made.at(1)->simulate_connection_lost();
@@ -812,6 +816,27 @@ void session_registry_test::a_shell_that_could_not_be_kept_is_said_so() {
 	QVERIFY2(!screen_text(following.emulator()).contains(notice),
 	          "a host that did not ask was told on screen");
 	QVERIFY(following.details(now).contains(QStringLiteral("no usable beerssh-session")));
+
+	/* A shell that was left, by `exit`, was not lost; one that was is said
+	 * though nobody asked, unless the host attaches to something itself. */
+	const auto come_back = [&made, &follows](bool by_exit, const QString &command) {
+		bssh_session each(follows);
+		QJsonObject settings = each.settings();
+		settings.insert(QStringLiteral("on_connect_command"), command);
+		each.set_settings(settings);
+		each.connect_to_host();
+		made.last()->simulate_key_auth_success();
+		made.last()->simulate_side_output("sh: beerssh-session: not found\n");
+		if (by_exit) emit made.last()->shell_exited(0);
+		else made.last()->simulate_connection_lost();
+		each.reconnect();
+		made.last()->simulate_key_auth_success();
+		made.last()->simulate_side_output("sh: beerssh-session: not found\n");
+		return screen_text(each.emulator()).count(QStringLiteral("shell ended with the connection"));
+	};
+	QCOMPARE(come_back(false, QString()), 1);
+	QCOMPARE(come_back(true, QString()), 0);
+	QCOMPARE(come_back(false, QStringLiteral("tmux attach")), 0);
 
 	bssh_ssh_session::set_factory(nullptr);
 }

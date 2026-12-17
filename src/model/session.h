@@ -704,6 +704,8 @@ private:
 	/* Asked for a kept shell, and the last connection could not give one. */
 	bool m_shell_not_kept = false;
 	bool m_told_shell_not_kept = false;
+	bool m_shell_lost = false;       /* a shell nobody ended went with its connection */
+	bool m_told_shell_lost = false;
 	bool m_told_clipboard_refused = false;
 	QByteArray m_resume_name;
 	bool m_resume_restored = false;
