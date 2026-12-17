@@ -1396,6 +1396,11 @@ events from `bssh_platform` (§3) without caring which platform produced them.
   retry was armed, and `attempt_reconnect()` dialled without asking again.
   It asks now; three cold opens on API 36, one connection each. The link's
   first test passed because a dialog answered quickly hid it.
+  **Again on 2026-12-17, on a slow start:** that question was answered from
+  the session's state, which the SSH transport's worker reports by the event
+  loop, and the loop was busy for longer than the retry's second. The
+  transport says RESOLVING itself now, as it is asked
+  (`a_dial_is_under_way_from_the_moment_it_is_asked_for`).
 - **[FIXED 2026-11-06, found on the Fold] One drop in the background ended the
   session for good.** `bssh_session_registry` was connected to `state_changed`
   before the manager, so a window heard of a drop first, counted nothing

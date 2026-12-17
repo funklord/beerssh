@@ -2873,6 +2873,14 @@ bssh_ssh_session_libssh::~bssh_ssh_session_libssh() {
 }
 
 void bssh_ssh_session_libssh::connect_to_host(const QString &host, quint16 port, const QString &user) {
+	/*
+	 * Said here, not left to the worker, whose word is queued: on a phone
+	 * busy starting, it had not come when a network event asked a second
+	 * later whether anything was under way, and a second connection was
+	 * dialled beside the first. Both asked for the host key, one question
+	 * over the other (2026-12-17).
+	 */
+	set_state(RESOLVING);
 	QMetaObject::invokeMethod(m_worker, [this, host, port, user] {
 		m_worker->do_connect(host, port, user);
 	}, Qt::QueuedConnection);

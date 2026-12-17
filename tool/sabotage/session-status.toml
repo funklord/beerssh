@@ -103,3 +103,10 @@ file = "src/model/session_registry.cpp"
 find = "\treturn connected_count() + connecting_count() + waiting_count() + asking_count() > 0;\n"
 replace = "\treturn live_count() > 0;\n"
 expect = "only_a_connected_session_counts_as_connected"
+
+[[sabotage]]
+name = "a dial is not under way until the worker says so"
+file = "src/ssh/ssh_session_libssh.cpp"
+find = "\t */\n\tset_state(RESOLVING);\n"
+replace = "\t */\n"
+expect = "a_dial_is_under_way_from_the_moment_it_is_asked_for"

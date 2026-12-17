@@ -137,6 +137,26 @@ void conn_manager_test::a_failing_reconnect_does_not_reset_its_own_backoff() {
 	bssh_ssh_session::set_factory(nullptr);
 }
 
+void conn_manager_test::a_dial_is_under_way_from_the_moment_it_is_asked_for() {
+	/*
+	 * The real transport: its worker's word that it is connecting comes by
+	 * this thread's event loop, and whatever asks before then has to be told
+	 * all the same. Nothing listens on port 1 here.
+	 */
+	const bssh_factory_reset_t factory_reset;
+	bssh_session session(bssh_profile_t::from_target(QStringLiteral("nobody@127.0.0.1:1")));
+	bssh_conn_manager manager(&session);
+	QSignalSpy scheduled(&manager, &bssh_conn_manager::reconnect_scheduled);
+
+	session.connect_to_host();
+	QVERIFY(session.is_live());
+	manager.note_network_changed();
+	QCOMPARE(scheduled.count(), 0);
+
+	/* And it ends as it did. */
+	QTRY_COMPARE_WITH_TIMEOUT(session.state(), bssh_ssh_session::FAILED, 10000);
+}
+
 void conn_manager_test::a_retry_due_on_a_live_session_does_not_dial_again() {
 	const bssh_factory_reset_t factory_reset;
 	int dialled = 0;
