@@ -17632,6 +17632,9 @@ void layout_test::switching_tabs_in_one_pane_leaves_the_others_alone() {
 
 		bssh_fake_ssh_session *b_fake = fakes.value(QStringLiteral("1"));
 		QVERIFY(b_fake);
+		/* Its first size, which came after the wait at a load of 90 and was
+		 * counted as the switch's doing (2026-12-17). */
+		QTRY_VERIFY(!bssh_size_hold::instance()->held());
 		const QPointer<bssh_terminal_view> b_view = window.panes()->view_for(b);
 		QVERIFY(b_view && b_view->isVisible());
 		const QRect b_rect(b_view->mapTo(&window, QPoint(0, 0)), b_view->size());
