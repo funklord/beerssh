@@ -19459,6 +19459,10 @@ void layout_test::files_over_a_terminal_have_its_keys() {
 	/* Nothing it has no use for reaches the shell out of sight. */
 	/* Something to paste, or the window's Paste is not there to take it. */
 	QGuiApplication::clipboard()->setText(QStringLiteral("echo pasted"));
+	/* Qt asks the active window's focus about a shortcut, whatever is typed at. */
+	window.activateWindow();
+	QTRY_VERIFY(window.isActiveWindow());
+	QTRY_COMPARE(QGuiApplication::focusObject(), static_cast<QObject *>(list));
 	QSignalSpy typed(local->input_router(), &bssh_input_router::typed);
 	const auto where = [] {
 		const QWidget *has = QApplication::focusWidget();
