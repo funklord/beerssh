@@ -1103,15 +1103,22 @@ void handoff_test::closing_a_tab_behind_rebuilds_once() {
 	        QStringLiteral("H(*a|d|e,V(b,c))"), [&made](const QString &name) { return made.value(name); }));
 	window.panes()->focus_session(made.value(QStringLiteral("b")));
 	QTest::qWait(300);
+	/* Their first sizes: on a loaded machine they came after the wait, and
+	 * were counted as the close's doing (2026-12-17, at a load of 90). */
+	for (const QString &letter : { QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c") })
+		QTRY_VERIFY(made.value(letter)->emulator()->screen().cols() != 80);
+	QTRY_VERIFY(!bssh_size_hold::instance()->held());
 
 	int built = 0;
 	connect(window.panes(), &bssh_pane_container::panes_rebuilt, this, [&built] { ++built; });
-	QHash<bssh_session *, int> resized;
+	QStringList resized;
 	for (bssh_session *session : made) {
 		const QSize was(session->emulator()->screen().cols(), session->emulator()->screen().rows());
-		connect(session->emulator(), &bssh_emulator::damaged, this, [session, was, &resized] {
-			if (QSize(session->emulator()->screen().cols(), session->emulator()->screen().rows()) != was)
-				++resized[session];
+		connect(session->emulator(), &bssh_emulator::damaged, this, [session, was, &resized, &made] {
+			const QSize now(session->emulator()->screen().cols(), session->emulator()->screen().rows());
+			if (now != was)
+				resized << QStringLiteral("%1 from %2x%3 to %4x%5").arg(made.key(session)).arg(was.width())
+				                   .arg(was.height()).arg(now.width()).arg(now.height());
 		});
 	}
 
@@ -1119,7 +1126,8 @@ void handoff_test::closing_a_tab_behind_rebuilds_once() {
 	registry->close(made.value(QStringLiteral("d")));
 	QTest::qWait(400);
 	QVERIFY2(built <= 1, qPrintable(QStringLiteral("the panes were built %1 times").arg(built)));
-	QVERIFY2(resized.isEmpty(), "a terminal on screen changed size for a tab behind another");
+	QVERIFY2(resized.isEmpty(), qPrintable(QStringLiteral("a terminal changed size for a tab behind another: ")
+	                                       + resized.join(QStringLiteral(", "))));
 	QCOMPARE(bssh_layout_manager::shape_text(window.layout_manager()->tree(),
 	                                         [&made](bssh_session *session) { return made.key(session); }),
 	         QStringLiteral("H(*a|e,V(b,c))"));
