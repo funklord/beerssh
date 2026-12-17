@@ -990,9 +990,13 @@ $(FUZZNET_LIB): FORCE
 FUZZNET_PROBE = $(FUZZNET_BUILD_DIR)/bssh-fuzznet-probe
 FUZZNET_PROBE_SRCS = tool/fuzznet_probe.c src/session/fuzznet_link.c src/session/stream.c \
                      src/session/generated/frame.c src/session/generated/situ.c
+# SANITIZE reaches fuzznet's own Makefile, so what links its library needs the
+# same; without it `make SANITIZE=1 test` stopped here.
+comma := ,
+FUZZNET_PROBE_SANITIZE = $(if $(SANITIZE),-fsanitize=address$(comma)undefined)
 $(FUZZNET_PROBE): $(FUZZNET_PROBE_SRCS) $(wildcard src/session/*.h src/session/generated/*.h) \
                   $(FUZZNET_LIB)
-	$(CC) -Os -Wall -Wextra -ffunction-sections -fdata-sections \
+	$(CC) -Os -Wall -Wextra -ffunction-sections -fdata-sections $(FUZZNET_PROBE_SANITIZE) \
 	      -I$(FUZZNET_DIR) -Isrc $(filter %.c,$^) $(FUZZNET_LIB) -Wl,--gc-sections -o $@
 
 # The client's end for BeerSSH and its tests (src/session/fuzznet_link.c),
