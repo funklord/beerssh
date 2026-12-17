@@ -23187,15 +23187,26 @@ answered right. Fixed in what a login can be told: an answer counts only
 for the install whose installer session and package it names (each status
 intent has data of its own, so no two can share a PendingIntent),
 anything else is logged and dropped, and every install has a deadline --
-five minutes from the commit for the installer, ten once it asks the
-holder -- so a login is told something rather than waiting for ever. **And one given up on is taken back** (hydra's session, the same
+five minutes from the commit for the installer (two, three times, since
+2026-12-17), ten once it asks the holder -- so a login is told something rather than waiting for ever. **And one given up on is taken back** (hydra's session, the same
 day: an install whose login had waited out its ten minutes went through
 at 16:36, hours later, putting an older hydra over a newer one -- its
 prompt still open, tapped then, and a debuggable app taking a lower
 version). At the deadline the installer's session is now abandoned and its
 question taken down; on the emulator the installer then answered
 `INSTALL_FAILED_ABORTED: Session was abandoned`. A tap first brought back the Settings page the installer's task
-still held; the question now opens in a task of its own. The path must be a
+still held; the question now opens in a task of its own.
+
+**An install with no answer is handed over again (2026-12-17).** The login's
+log on the Fold showed what had passed for a tap nobody gave: of seven
+installs that evening two were committed and never answered nor asked about,
+and the same APK went in within 12 seconds the next time, with no question
+at all (the longest answer was 51 s, for 83 MB). Why Samsung's installer goes
+quiet is unknown. Two minutes a try now, three tries. Abandoning the old
+session has the installer answer for it, 13 ms later on the emulator and
+before the next try had a session of its own, so the old one is disowned
+first; a build that withheld the answers showed both, and a third that gave
+up once, saying how often it had asked. On the Fold it is not yet seen. The path must be a
 file inside the folder once links are followed, plain characters, ending
 in `.apk`; the answer comes back the way Pair Over Fuzznet's does.
 `sshd_test::a_login_installs_an_apk_from_the_folder`.

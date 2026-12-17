@@ -51,6 +51,11 @@ import java.io.OutputStream;
  * emulator, where two at once were each answered right. So an answer that
  * names another session or package is logged and dropped, and every
  * install has a deadline, not only one waiting for a tap.
+ *
+ * An install Android neither answers nor asks about is taken back and handed
+ * over again. Two of seven on the Fold on 2026-12-17 had no answer in five
+ * minutes, and the same APK went in within 12 seconds the next time; the
+ * seven's longest answer took 51.
  */
 public class SshdInstall {
 
@@ -61,15 +66,19 @@ public class SshdInstall {
 	private static final int NOTIFICATION_BASE = 7300;
 	private static final long CONFIRM_MS = 10 * 60 * 1000;
 	private static final long CHECK_MS = 30 * 1000;
-	private static final long ANSWER_MS = 5 * 60 * 1000;
+	private static final long ANSWER_MS = 2 * 60 * 1000;
+	private static final int TRIES = 3;
+	private static final int NO_SESSION = -2;   /* -1 is an answer that names none */
 	private static final String EXTRA_SESSION = "se.vibes.beersshd.session";
 
 	/* What an install committed, until it is answered. */
 	private static final class waiting {
 		int session;
+		String path;
 		String name;
 		long deadline;
 		boolean asked;
+		int tries;
 	}
 
 	private static final Map<Long, waiting> g_waiting = new HashMap<>();
@@ -107,10 +116,14 @@ public class SshdInstall {
 		int id;
 		try {
 			id = installer.createSession(params);
-			waiting entry = new waiting();
-			entry.session = id;
-			entry.name = name;
 			synchronized (g_waiting) {
+				waiting entry = g_waiting.get(token);
+				if (entry == null) entry = new waiting();
+				entry.session = id;
+				entry.path = path;
+				entry.name = name;
+				entry.tries++;
+				entry.deadline = 0;
 				g_waiting.put(token, entry);
 			}
 			try (PackageInstaller.Session session = installer.openSession(id);
@@ -230,8 +243,8 @@ public class SshdInstall {
 	}
 
 	/*
-	 * Each install's deadline -- five minutes from the commit for the installer to answer,
-	 * ten from the moment it asks the phone's holder -- by the clock that
+	 * Each install's deadline -- two minutes from the commit for the installer
+	 * to answer, before it is tried again, and ten from the moment it asks the phone's holder -- by the clock that
 	 * counts sleep. A delay posted once runs on uptime, which stops while
 	 * the phone sleeps -- the Fold was up 6d3h and awake 3d17h of it
 	 * (2026-12-14) -- so a login asked at night waited past twelve minutes
@@ -246,6 +259,8 @@ public class SshdInstall {
 			public void run() {
 				boolean asked;
 				int session;
+				int tries;
+				final String path;
 				synchronized (g_waiting) {
 					waiting entry = g_waiting.get(token);
 					if (entry == null) return;
@@ -255,6 +270,15 @@ public class SshdInstall {
 					}
 					asked = entry.asked;
 					session = entry.session;
+					tries = entry.tries;
+					path = entry.path;
+					/*
+					 * No longer this install's: abandoning it has the
+					 * installer answer for it at once, "aborted", which
+					 * was before the next try had a session to its name
+					 * and would have ended the install.
+					 */
+					entry.session = NO_SESSION;
 				}
 				/*
 				 * Given up on, so taken back: the installer's session
@@ -273,8 +297,21 @@ public class SshdInstall {
 					NotificationManager manager = g_context.getSystemService(NotificationManager.class);
 					if (manager != null) manager.cancel(NOTIFICATION_BASE + (int) (token % 1000));
 				}
+				if (!asked && tries < TRIES && g_context != null) {
+					Log.w(TAG, "install " + token + ": no answer within two minutes, so it is handed over again, "
+						+ (tries + 1) + " of " + TRIES);
+					/* Reads the whole APK, so not on this thread; and
+					 * watches it from its own commit. */
+					new Thread(new Runnable() {
+						@Override
+						public void run() {
+							hand_over(g_context, path, token);
+						}
+					}, "beersshd-install").start();
+					return;
+				}
 				final String why = asked ? "not confirmed on the phone within ten minutes"
-				                         : "the installer gave no answer within five minutes";
+				                         : "the installer gave no answer, asked " + tries + " times over two minutes each";
 				Log.w(TAG, "install " + token + ": " + why);
 				finish(token, false, why);
 			}
