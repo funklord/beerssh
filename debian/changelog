@@ -1,3 +1,12 @@
+beerssh (1.02-020) unstable; urgency=medium
+
+  * Android: opening a menu, a drop-down list or a question no longer ends
+    the app while TalkBack or another screen reader runs; the same for
+    beersshd's app.
+  * beersshd's page on a phone fits its screen instead of scrolling sideways.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 12:10:00 +0100
+
 beerssh (1.02-019) unstable; urgency=medium
 
   * The tabs of a window's workspaces can be dragged into another order.
