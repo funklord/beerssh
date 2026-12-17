@@ -7,6 +7,9 @@
 #include <QTextStream>
 #include <QTimer>
 
+#ifdef Q_OS_ANDROID
+#include "platform/android_surface_guard.h"
+#endif
 #include "platform/headless.h"
 #include "model/app_settings.h"
 #include "model/size_hold.h"
@@ -189,6 +192,8 @@ int main(int argc, char *argv[]) {
 	bssh_drop_theme_when_offscreen();
 	QApplication app(qt_argc, qt_argv);
 #ifdef Q_OS_ANDROID
+	/* Before any second window: with a screen reader on, each could end the app. */
+	new bssh_android_surface_guard(&app);
 	app.installEventFilter(new bssh_back_key(&app));
 	if (!bssh_back_key::take_from_android()) qWarning("beerssh: Back is left to Qt, and can freeze the app");
 #endif

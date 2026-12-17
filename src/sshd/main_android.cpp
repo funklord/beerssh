@@ -16,6 +16,7 @@
 #include <QWindow>
 #include <QtCore/private/qandroidextras_p.h>
 
+#include "platform/android_surface_guard.h"
 #include "sshd/sshd_demo.h"
 #include "sshd/sshd_keeper.h"
 #include "sshd/sshd_platform.h"
@@ -118,6 +119,8 @@ int main(int argc, char *argv[]) {
 	}
 
 	QApplication app(argc, argv);
+	/* As BeerSSH has it: with a screen reader on, a message box could end the app. */
+	new bssh_android_surface_guard(&app);
 	name_the_application();
 
 	const QString view = store_view();

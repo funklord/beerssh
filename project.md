@@ -789,6 +789,27 @@ reader, and that is a different argument for chasing an upstream bug than
 "it crashed once". `adb logcat -v threadtime` to a file, before provoking
 it, and with TalkBack deliberately on as one arm.
 
+**Captured, and stopped, 2026-12-17.** On the emulator with TalkBack itself
+running, opening the host list's menu and its Settings: **25 crashes in 25
+tries** of 1.02-017, the holder `QtAndroidAccessibility::runInObjectContext()`
+each time. Every second window was exposed to it, dialogs too, so for who needs
+TalkBack the question whether to trust a host could end the app.
+
+The abort is in `eglSurface()`, reached at a window's first drawing while
+Android's thread waits in a query for this one to answer.
+`platform/android_surface_guard` makes the surface first, at each window's
+first expose: it runs the calls queued to this thread until the lock is free,
+takes it, has Android's thread come and wait, and then gives the lock up to
+its own `makeCurrent()`, which takes it again at once. **0 crashes in 25** of
+the same, and none in 14 lists and 10 dialogs. It costs about a tenth of a
+second a window, and nothing with no accessibility service running.
+
+Not chosen: qtkit's menus and lists drawn inside the window (its 8a123f3).
+They avoid the window altogether, and would have left our 38 dialogs, the host
+key question and the password prompt among them, as they were. **Not covered:**
+a surface Android asks for anew when the app comes back, which has aborted
+once on the Fold (above); the same lock, at a moment this does not see.
+
 
 
 **A SECOND unstartable app, measured 2026-09-07, and the process was

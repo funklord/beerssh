@@ -67,9 +67,11 @@ android {
         src/sshd/sshd_platform.cpp \
         src/sshd/sshd_remote.cpp \
         src/sshd/sshd_platform_android.cpp \
+        src/platform/android_surface_guard.cpp \
         src/sshd/sshd_window.cpp \
         src/sshd/fuzznet_pair.cpp
     HEADERS += \
+        src/platform/android_surface_guard.h \
         src/sshd/sshd_platform.h \
         src/sshd/sshd_control.h \
         src/sshd/sshd_demo.h \
