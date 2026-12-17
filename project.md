@@ -834,9 +834,14 @@ read all along, the host key question among them.
 
 Not chosen: qtkit's menus and lists drawn inside the window (its 8a123f3).
 They avoid the window altogether, and would have left our 38 dialogs, the host
-key question and the password prompt among them, as they were. **Not covered:**
-a surface Android asks for anew when the app comes back, which has aborted
-once on the Fold (above); the same lock, at a moment this does not see.
+key question and the password prompt among them, as they were.
+
+**The app coming back is covered since 2026-12-17** (qtkit, its 92eb874). Qt
+destroys every window's surface as the app is put behind, with no word to the
+window, and makes each anew; the guard remembered them as made and let those
+pass, which would be the abort seen once on the Fold (above). It forgets them
+at Hidden now: 25 returns under TalkBack, 24 of them by the guard, no abort.
+That it aborted without has not been made to happen.
 
 
 

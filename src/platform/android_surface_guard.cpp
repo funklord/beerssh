@@ -43,6 +43,17 @@ struct meeting_t {
 
 bssh_android_surface_guard::bssh_android_surface_guard(QObject *application) : QObject(application) {
 	application->installEventFilter(this);
+	/*
+	 * Qt destroys every window's surface as the app is put behind, without a
+	 * word to the window, and makes each anew as it comes back, by the lock
+	 * that ends the app under a reader. Remembered as made, they went by
+	 * this unguarded (qtkit's finding, its 92eb874); it would be the abort
+	 * seen once on the Fold.
+	 */
+	connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+		m_away = state <= Qt::ApplicationHidden;
+		if (m_away) m_shown.clear();
+	});
 	m_settled.setSingleShot(true);
 	m_settled.setInterval(BSSH_SETTLED_MS);
 	connect(&m_settled, &QTimer::timeout, this, &bssh_android_surface_guard::count_a_surface);
@@ -59,7 +70,7 @@ bool bssh_android_surface_guard::eventFilter(QObject *watched, QEvent *event) {
 	if (event->type() == QEvent::Hide || event->type() == QEvent::PlatformSurface) {
 		/* Its surface goes with it; shown again, it is made again. */
 		if (m_shown.remove(watched) && QAccessible::isActive()) m_settled.start();
-	} else if (event->type() == QEvent::Expose && !m_making && QAccessible::isActive()
+	} else if (event->type() == QEvent::Expose && !m_making && !m_away && QAccessible::isActive()
 	           && window->isTopLevel() && window->isVisible() && !m_shown.contains(watched)) {
 		make_surface(window);
 		lift_the_reader();

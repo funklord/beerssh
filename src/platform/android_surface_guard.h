@@ -57,6 +57,7 @@ private:
 
 	QSet<QObject *> m_shown;   /* windows whose surface was made, until hidden */
 	bool m_making = false;
+	bool m_away = false;       /* put behind, which is not the state it starts in */
 	QTimer m_settled;
 	QPointer<QWindow> m_dot;
 };
