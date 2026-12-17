@@ -1907,7 +1907,30 @@ void bssh_terminal_view::contextMenuEvent(QContextMenuEvent *event) {
 	event->accept();
 }
 
+QPoint bssh_terminal_view::menu_point() const {
+	QRect cursor;
+	if (m_screen)
+		cursor = cell_rect((m_scrollback ? m_scrollback->base() + m_scrollback->count() : 0) + m_screen->cursor_row(),
+		                   m_screen->cursor_col());
+	return mapToGlobal(rect().contains(cursor.bottomLeft()) && !cursor.isNull() ? cursor.bottomLeft() : rect().center());
+}
+
 void bssh_terminal_view::keyPressEvent(QKeyEvent *event) {
+	/*
+	 * The Menu key, where Qt does not make a context menu of it itself: on
+	 * Android it did nothing here, and the terminal's menu is a keyboard's
+	 * only way out of a terminal. From the event loop, since what is chosen
+	 * may rebuild the panes and this view with them.
+	 */
+	const bssh_platform *platform = bssh_platform::instance();
+	if (event->key() == Qt::Key_Menu && event->modifiers() == Qt::NoModifier && platform
+	    && !platform->menu_key_opens_menus()) {
+		event->accept();
+		if (event->isAutoRepeat()) return;
+		QMetaObject::invokeMethod(this, [this] { emit context_menu_requested(menu_point()); }, Qt::QueuedConnection);
+		return;
+	}
+
 	/*
 	 * Both paths matter, and this is only one of them. Android delivers
 	 * some keys as IME commit text rather than key events (sec 6.1); that

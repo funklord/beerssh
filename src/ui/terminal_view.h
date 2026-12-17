@@ -523,6 +523,10 @@ public:
 	/* A click on the line being typed, where the shell asked for it. */
 	bool click_moves_cursor(const QPoint &point);
 	QRect cell_rect(qint64 line, int col) const;
+
+	/* Where a menu asked for by a key opens, on screen: under the cursor,
+	 * or in the middle where that is not in sight. */
+	QPoint menu_point() const;
 	void set_scroll_offset(int lines);
 	void scroll_by(int lines);
 	void scroll_to_live();

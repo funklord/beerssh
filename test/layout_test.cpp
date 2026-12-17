@@ -19382,6 +19382,38 @@ void layout_test::a_keyboard_alone_opens_a_host_on_a_phone() {
 	QCOMPARE(opened.size(), 1);
 }
 
+void layout_test::a_chord_opens_the_terminals_menu() {
+	for (int touch = 0; touch < 2; ++touch) {
+		const forced_touch_t as(touch);
+		bssh_main_window window;
+		window.resize(780, 560);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		const registry_left_as_found_t tidy(window.registry());
+		bssh_session *only = window.registry()->create(named(QStringLiteral("only")));
+		window.adopt_session(only);
+		bssh_terminal_view *view = window.panes()->view_for(only);
+		QVERIFY(view);
+
+		QString shown;
+		bool inside = false;
+		QTimer look;
+		connect(&look, &QTimer::timeout, &window, [&] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			for (const QAction *entry : menu->actions()) shown += entry->text() + QLatin1Char('|');
+			inside = window.geometry().contains(view->menu_point());
+			look.stop();
+			menu->close();
+		});
+		look.start(20);
+		QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+		QTRY_VERIFY(!shown.isEmpty());
+		QVERIFY2(shown.contains(QStringLiteral("Pa&ne")), qPrintable(shown));
+		QVERIFY(inside);
+	}
+}
+
 void layout_test::a_keyboard_alone_opens_a_settings_page() {
 	const forced_touch_t phone(1);
 	bssh_main_window window;

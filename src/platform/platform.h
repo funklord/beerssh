@@ -85,6 +85,9 @@ public:
 	 */
 	virtual bool screen_reader_reads_text() const { return true; }
 
+	/* Whether Qt raises a context menu for the Menu key here by itself. */
+	virtual bool menu_key_opens_menus() const { return true; }
+
 	/*
 	 * Forces the answer, or -1 to go back to asking the platform.
 	 *

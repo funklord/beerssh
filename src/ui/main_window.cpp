@@ -3276,6 +3276,8 @@ void bssh_main_window::handle_shortcut(bssh_input_router::shortcut_t shortcut) {
 	if (shortcut == bssh_input_router::SHORTCUT_MAXIMISE_PANE) toggle_maximised(m_current);
 	if (shortcut == bssh_input_router::SHORTCUT_TERMINALS_LIST)
 		set_terminals_panel_shown(!terminals_panel_shown());
+	if (shortcut == bssh_input_router::SHORTCUT_TERMINAL_MENU && m_terminal_view)
+		show_terminal_menu(m_terminal_view->menu_point());
 
 	/* Workspaces (sec 8.1), round from the last to the first. */
 	if (m_layout && m_layout->workspace_count() > 1) {
@@ -3996,6 +3998,8 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		case bssh_input_router::SHORTCUT_MAXIMISE_PANE:
 		case bssh_input_router::SHORTCUT_NEXT_WORKSPACE:
 		case bssh_input_router::SHORTCUT_PREVIOUS_WORKSPACE:
+		/* And one that opens a menu, whose choice may be such a one. */
+		case bssh_input_router::SHORTCUT_TERMINAL_MENU:
 			QMetaObject::invokeMethod(this, [this, shortcut] { handle_shortcut(shortcut); },
 			                          Qt::QueuedConnection);
 			return;

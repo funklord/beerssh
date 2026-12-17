@@ -23,8 +23,12 @@ import java.lang.reflect.Proxy;
  * activity. The manifest keeps enableOnBackInvokedCallback off, so a swipe
  * comes as this key too.
  *
+ * And the Menu key, the one other that Qt waits for an answer to: it opens a
+ * menu on its press, and its release came while the menu's surface was being
+ * made. Android gave up on the app after five seconds (2026-12-17).
+ *
  * Java because Window.Callback is an interface only Java can implement
- * (sec 5.2), and it holds no logic: the key, one native call.
+ * (sec 5.2), and it holds no logic: a key, one native call.
  */
 public final class BsshBackKey {
 
@@ -33,6 +37,7 @@ public final class BsshBackKey {
 
 	/* Must not wait for Qt's thread. */
 	private static native void nativePressed();
+	private static native void nativeMenu(boolean down, boolean repeat);
 
 	public static void take(Context context) {
 		if (!(context instanceof Activity)) {
@@ -63,6 +68,10 @@ public final class BsshBackKey {
 	/* One Back is one call, on the release; a press held down is nothing
 	 * more, and a cancelled one is nothing. */
 	private static boolean taken(KeyEvent event) {
+		if (event.getKeyCode() == KeyEvent.KEYCODE_MENU) {
+			nativeMenu(event.getAction() == KeyEvent.ACTION_DOWN, event.getRepeatCount() > 0);
+			return true;
+		}
 		if (event.getKeyCode() != KeyEvent.KEYCODE_BACK) {
 			return false;
 		}

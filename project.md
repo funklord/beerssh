@@ -3008,6 +3008,13 @@ keyboard altogether, so that no row looked chosen on arrival; both use
 `bssh_list_keys` now, which leaves the first row unchosen instead
 (`a_keyboard_alone_opens_a_settings_page`).
 
+**And the way out of a terminal (2026-12-17).** Its own menu has the panes, the
+files and the way back to the hosts, and a keyboard had no way to it on
+Android, where Qt makes nothing of the Menu key. That key opens it there now,
+and Ctrl+Shift+M everywhere, since many keyboards have no such key:
+rebindable as `terminal-menu`, at the cursor
+(`a_chord_opens_the_terminals_menu`).
+
 ### 6.2 On-screen keyboard strategy (touch platforms)
 
 **Space where space is, and labels sized to the key -- [softkeys 757ad21,
@@ -5025,6 +5032,13 @@ freeze in 20 tries over the menu and 12 over the add-host form's Folder box
 (Back 0 to 0.5 s after the tap). Back still closes the menu alone, puts the
 form's keyboard away, leaves the page, and leaves the app from the host
 list with its process kept.
+
+**The Menu key froze it the same way [FIXED 2026-12-17].** It is the one other
+key Qt waits for an answer to. Opening a menu on its press, its release came
+while the menu's surface was being made, and Android ended the app: the first
+try on the foldable emulator. `BsshBackKey.java` takes it too, and it is put
+among Qt's events like every other key. 25 menus opened by it since, and no
+freeze.
 
 **The first quick tap on a drop-down opens it [FIXED 2026-12-10].** It did
 nothing, once for every box in the app, and the second tap worked. Qt opens

@@ -325,6 +325,15 @@ public:
 		SHORTCUT_PREVIOUS_WORKSPACE,
 
 		/*
+		 * The terminal's own menu (sec 6.1), Ctrl+Shift+M: without a
+		 * pointer it is the way to a pane, a file or back to the hosts,
+		 * and many keyboards have no Menu key. Ctrl+Shift+M is Konsole's
+		 * for its menu bar; the remote loses nothing, the old encoding
+		 * having only Return for it.
+		 */
+		SHORTCUT_TERMINAL_MENU,
+
+		/*
 		 * The previous and next prompt a shell marked (OSC 133, sec
 		 * 7.0e), Ctrl+Shift+Up and Down: the scroll chords' Shift with
 		 * Ctrl for the bigger step. kitty spends Ctrl+Shift+Z and X on

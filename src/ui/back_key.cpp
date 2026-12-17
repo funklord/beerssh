@@ -216,13 +216,20 @@ static void back_pressed(JNIEnv *, jclass) {
 	QMetaObject::invokeMethod(qApp, deliver_back, Qt::QueuedConnection);
 }
 
+/* Likewise: put among the events there are, as Qt puts every other key. */
+static void menu_key(JNIEnv *, jclass, jboolean down, jboolean repeat) {
+	QWindowSystemInterface::handleKeyEvent<QWindowSystemInterface::AsynchronousDelivery>(
+	        nullptr, down ? QEvent::KeyPress : QEvent::KeyRelease, Qt::Key_Menu, Qt::NoModifier, QString(), repeat);
+}
+
 bool bssh_back_key::take_from_android() {
 	const char *const class_name = "se/vibes/beerssh/BsshBackKey";
 	const JNINativeMethod methods[] = {
 		{ "nativePressed", "()V", reinterpret_cast<void *>(back_pressed) },
+		{ "nativeMenu", "(ZZ)V", reinterpret_cast<void *>(menu_key) },
 	};
 	QJniEnvironment env;
-	if (!env.registerNativeMethods(class_name, methods, 1)) return false;
+	if (!env.registerNativeMethods(class_name, methods, int(std::size(methods)))) return false;
 	QJniObject::callStaticMethod<void>(class_name, "take", "(Landroid/content/Context;)V",
 	                                   QNativeInterface::QAndroidApplication::context().object());
 	return !env.checkAndClearExceptions();

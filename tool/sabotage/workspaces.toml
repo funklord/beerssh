@@ -121,3 +121,10 @@ file = "src/ui/pane_container.cpp"
 find = "	if (m_focused == was) m_focused = now;\n\n	if (has_keyboard && focused_view()) focused_view()->setFocus();"
 replace = "	if (m_focused == was) m_focused = now;\n	Q_UNUSED(has_keyboard)\n"
 expect = "the_keyboard_goes_to_the_workspace_tapped"
+
+[[sabotage]]
+name = "no chord opens the terminal's menu"
+file = "src/ui/main_window.cpp"
+find = "\t\tshow_terminal_menu(m_terminal_view->menu_point());\n"
+replace = "\t\t{}\n"
+expect = "a_chord_opens_the_terminals_menu"

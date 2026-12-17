@@ -568,6 +568,7 @@ public:
 	}
 
 	bool screen_reader_reads_text() const override { return false; }
+	bool menu_key_opens_menus() const override { return false; }
 
 	void free_surface_wait() override {
 		QJniObject::callStaticMethod<void>("se/vibes/beerssh/BsshLifecycle", "release", "()V");
