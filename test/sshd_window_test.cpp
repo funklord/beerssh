@@ -58,6 +58,8 @@ public:
 
 	QString session_helper() const override { return helper; }
 	QString fuzznet_node() const override { return node; }
+	bool has_device_tools() const override { return tools; }
+	bool can_start_at_boot() const override { return boot; }
 
 	void start_server_process() override { ++process_starts; }
 	void stop_server_process() override { ++process_stops; }
@@ -85,6 +87,8 @@ public:
 	int process_starts = 0;
 	int process_stops = 0;
 	QString last_status;
+	bool tools = false;
+	bool boot = false;
 	QString helper;
 	QString node;
 
@@ -174,6 +178,36 @@ void sshd_window_test::it_serves_the_platform_root_on_the_platform_address() {
 	child<QPushButton>(window, "sshd-toggle")->click();
 	QVERIFY(!window.serving());
 	QVERIFY(!platform.serving);
+}
+
+/*
+ * As on Android, where every row is offered. A checkbox does not wrap, so one
+ * long label makes the whole page wider than the phone; the desktop's page,
+ * which the test above measures, leaves the longest ones out.
+ */
+void sshd_window_test::with_every_row_the_page_fits_a_phone() {
+	QTemporaryDir dir;
+	fake_platform platform(dir.path());
+	platform.tools = true;
+	platform.boot = true;
+	platform.restricted = true;
+	platform.access = false;
+	platform.helper = dir.filePath(QStringLiteral("libbeerssh_session.so"));
+
+	bssh_sshd_window window(&platform);
+	QVERIFY(child<QCheckBox>(window, "sshd-device-tools"));
+	QVERIFY(child<QCheckBox>(window, "sshd-sessions"));
+	QVERIFY(child<QCheckBox>(window, "sshd-start-at-boot"));
+
+	for (const QWidget *row : window.findChildren<QCheckBox *>()) {
+		QVERIFY2(row->minimumSizeHint().width() <= 340,
+		         qPrintable(row->objectName() + QStringLiteral(" is %1 wide")
+		                                                .arg(row->minimumSizeHint().width())));
+	}
+	auto *scroll = window.findChild<QScrollArea *>();
+	QVERIFY(scroll && scroll->widget());
+	QVERIFY2(scroll->widget()->minimumSizeHint().width() <= 360,
+	         qPrintable(QString::number(scroll->widget()->minimumSizeHint().width())));
 }
 
 void sshd_window_test::the_time_limit_stops_the_server_and_says_why() {

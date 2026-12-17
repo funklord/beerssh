@@ -15,6 +15,7 @@ class sshd_window_test : public QObject {
 private slots:
 	void without_access_it_asks_and_does_not_start();
 	void it_serves_the_platform_root_on_the_platform_address();
+	void with_every_row_the_page_fits_a_phone();
 	void the_time_limit_stops_the_server_and_says_why();
 	void losing_wifi_waits_and_a_new_address_restarts();
 	void switched_on_lasts_and_serves_again_when_it_can();

@@ -254,3 +254,12 @@ file = "src/sshd/sshd_keeper.cpp"
 find = "\tif (qEnvironmentVariableIsEmpty(\"XDG_RUNTIME_DIR\")) {\n"
 replace = "\tif (false) {\n"
 expect = "sessions_are_offered_only_with_a_helper_and_off_until_asked"
+
+# A checkbox cannot wrap, so its label is the page's narrowest width: a
+# list of tool names scrolled the whole page sideways on a phone.
+[[sabotage]]
+name = "a checkbox says more than fits across a phone"
+file = "src/sshd/sshd_window.cpp"
+find = """new QCheckBox(tr("Let a login use Android's tools"))"""
+replace = 'new QCheckBox(tr("Answer logcat, dumpsys, getprop and install, and tunnel to adb"))'
+expect = "with_every_row_the_page_fits_a_phone"

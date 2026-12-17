@@ -131,13 +131,15 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	 * what any app wrote to it.
 	 */
 	if (m_platform->has_device_tools()) {
-		auto *tools = new QCheckBox(tr("Answer logcat, dumpsys, getprop and install, and tunnel to adb"));
+		/* Short: a checkbox cannot wrap, and its width is the page's. */
+		auto *tools = new QCheckBox(tr("Let a login use Android's tools"));
 		tools->setObjectName(QStringLiteral("sshd-device-tools"));
 		tools->setChecked(QSettings().value(QStringLiteral("device_tools"), false).toBool());
 		connect(tools, &QCheckBox::toggled, this,
 		        [](bool on) { QSettings().setValue(QStringLiteral("device_tools"), on); });
 		layout->addWidget(tools);
-		layout->addWidget(wrapped_label(tr("For looking into this phone from a computer, as adb "
+		layout->addWidget(wrapped_label(tr("logcat, dumpsys, getprop, install and a tunnel to adb, "
+		                                   "for looking into this phone from a computer, as adb "
 		                                   "does. dumpsys needs a one-time grant from a computer, "
 		                                   "adb shell pm grant se.vibes.beersshd with "
 		                                   "android.permission.DUMP and then "
@@ -157,13 +159,13 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	 * login is a shell -- as this app, and so to everything it may reach.
 	 */
 	if (!m_platform->session_helper().isEmpty()) {
-		auto *sessions = new QCheckBox(tr("Keep BeerSSH sessions through a dropped connection"));
+		auto *sessions = new QCheckBox(tr("Keep sessions if the connection drops"));
 		sessions->setObjectName(QStringLiteral("sshd-sessions"));
 		sessions->setChecked(QSettings().value(QStringLiteral("sessions"), false).toBool());
 		connect(sessions, &QCheckBox::toggled, this,
 		        [](bool on) { QSettings().setValue(QStringLiteral("sessions"), on); });
 		layout->addWidget(sessions);
-		layout->addWidget(wrapped_label(tr("This lets a login run a shell as beersshd, with the "
+		layout->addWidget(wrapped_label(tr("For BeerSSH. This lets a login run a shell as beersshd, with the "
 		                                   "access to your files it has. Takes effect the next "
 		                                   "time serving starts.")));
 

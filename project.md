@@ -23049,7 +23049,9 @@ in the served folder, named as an SFTP client names it (`install
 Download/beerssh.apk`), is handed to Android's installer, and the login is
 answered with what the installer said -- `installed se.vibes.beerssh` and
 status 0, or its reason and 1. Under the same switch as the reading tools,
-renamed "Answer logcat, dumpsys, getprop and install". Not `pm install`
+renamed "Let a login use Android's tools" (the list is in the note under it:
+a checkbox cannot wrap, and naming them all made the page wider than a phone,
+1.02-020). Not `pm install`
 run as a program, which needs a permission only the system holds: the
 app opens a PackageInstaller session (`SshdInstall`), which needs
 `REQUEST_INSTALL_PACKAGES`, declared for every beersshd build as READ_LOGS

@@ -82,8 +82,8 @@
 		And adb's install, for a login's `install PATH` (sec 19.8,
 		SshdInstall): Android asks the person holding the phone the first
 		time for each app, and once beersshd installed an app, updates it
-		without asking from Android 12. Only where "Answer logcat, dumpsys,
-		getprop and install" is on. Whether Play would take it in a listed
+		without asking from Android 12. Only where "Let a login use Android's
+		tools" is on. Whether Play would take it in a listed
 		app is the holder's question, with READ_LOGS and DUMP.
 	-->
 	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
