@@ -19334,8 +19334,10 @@ void layout_test::a_keyboard_alone_opens_a_host_on_a_phone() {
 	QTRY_VERIFY(rows->hasFocus());
 	QVERIFY2(rows->currentRow() == -1, "a row looks chosen before any key");
 
-	const auto press = [](int key, Qt::KeyboardModifiers with = Qt::NoModifier) {
-		QTest::keyClick(QApplication::focusWidget(), Qt::Key(key), with);
+	/* To the list, which has the keys as was just seen: without a screen on
+	 * macOS nothing has them once a menu has closed. */
+	const auto press = [rows](int key, Qt::KeyboardModifiers with = Qt::NoModifier) {
+		QTest::keyClick(rows, Qt::Key(key), with);
 	};
 	const auto to = [rows, &press](const QString &name) {
 		for (int i = 0; i < rows->count(); ++i) {
