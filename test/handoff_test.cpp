@@ -756,8 +756,22 @@ void handoff_test::a_new_version_takes_every_session() {
 	for (const QString &beat : beats) {
 		QFile file(beat);
 		QVERIFY(file.open(QIODevice::ReadOnly));
-		QVERIFY2(file.readAll() != first.value(beat),
-		         qPrintable(QStringLiteral("%1 stopped: nobody is reading that shell").arg(beat)));
+		const QByteArray now = file.readAll();
+		if (now != first.value(beat)) continue;
+#ifdef __linux__
+		/* Gone, blocked on its terminal, or only slow: what it waits in says. */
+		QProcess look;
+		look.start(QStringLiteral("sh"), { QStringLiteral("-c"),
+		           QStringLiteral("ps -eo pid,ppid,stat,wchan:32,etimes,args | grep -F '%1' | grep -v grep; uptime").arg(beat) });
+		look.waitForFinished(10000);
+		const QByteArray seen = look.readAll();
+		QTest::qWait(5000);
+		QFile again(beat);
+		const bool later = again.open(QIODevice::ReadOnly) && again.readAll() != now;
+		qWarning("the shell stood at \"%s\", and five seconds on had %s:\n%s", now.constData(),
+		         later ? "gone on" : "not moved", seen.constData());
+#endif
+		QFAIL(qPrintable(QStringLiteral("%1 stopped: nobody is reading that shell").arg(beat)));
 	}
 
 	app.kill();
