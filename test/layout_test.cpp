@@ -19313,6 +19313,53 @@ void layout_test::the_menu_moves_a_terminal_to_another_workspace() {
 	QCOMPARE(window.panes()->focused_session(), w.b);
 }
 
+void layout_test::closing_a_panel_gives_the_keyboard_back() {
+	for (int touch = 0; touch < 2; ++touch) {
+		const forced_touch_t as(touch);
+		bssh_main_window window;
+		window.resize(780, 560);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		const registry_left_as_found_t tidy(window.registry());
+		bssh_session *only = window.registry()->create(named(QStringLiteral("only")));
+		window.adopt_session(only);
+		window.activateWindow();
+		QTRY_VERIFY(window.isActiveWindow());
+		const auto typing = [&window, only] {
+			QWidget *has = QApplication::focusWidget();
+			return has && has == window.panes()->view_for(only);
+		};
+		const auto where = [touch](const char *what) {
+			const QWidget *has = QApplication::focusWidget();
+			return QStringLiteral("%1, touch %2: the keyboard is at %3").arg(QString::fromLatin1(what)).arg(touch)
+			        .arg(has ? QString::fromLatin1(has->metaObject()->className()) : QStringLiteral("nothing"));
+		};
+		QTRY_VERIFY(typing());
+
+		/* The files, with the keyboard in their list. */
+		window.panes()->set_file_panel_open(only, true);
+		QTRY_VERIFY(window.panes()->file_panel_shown());
+		QTRY_VERIFY2(typing(), qPrintable(where("files opened")));
+		bssh_file_panel *files = window.panes()->findChild<bssh_file_panel *>();
+		QVERIFY(files);
+		QAbstractItemView *list = files->findChild<QAbstractItemView *>();
+		QVERIFY(list);
+		list->setFocus();
+		QVERIFY(list->hasFocus());
+		window.panes()->set_file_panel_open(only, false);
+		QTRY_VERIFY(!window.panes()->file_panel_shown());
+		QTest::qWait(50);
+		QVERIFY2(typing(), qPrintable(where("files closed")));
+
+		/* The terminals, likewise. */
+		window.set_terminals_panel_shown(true);
+		QVERIFY(window.terminals_panel_shown());
+		window.set_terminals_panel_shown(false);
+		QTest::qWait(50);
+		QVERIFY2(typing(), qPrintable(where("terminals closed")));
+	}
+}
+
 void layout_test::the_keyboard_goes_to_the_workspace_tapped() {
 	/* Two terminals in each, one in each, and one in each on a phone: where
 	 * one is all that changes, its pane alone is replaced. */

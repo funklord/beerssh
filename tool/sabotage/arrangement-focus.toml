@@ -13,3 +13,10 @@ file = "src/ui/pane_container.cpp"
 find = "\telse m_splitter->setMinimumWidth(0);\n\n\tif (has_keyboard && focused_view()) focused_view()->setFocus();\n"
 replace = "\telse m_splitter->setMinimumWidth(0);\n\n"
 expect = "a_column_becomes_tiles_under_the_keyboard_focus"
+
+[[sabotage]]
+name = "the file panel closes with the keyboard"
+file = "src/ui/pane_container.cpp"
+find = "\tif (frame && typed_in && typed_in != view && frame->isAncestorOf(typed_in)) view->setFocus();\n"
+replace = "\tQ_UNUSED(typed_in)\n"
+expect = "closing_a_panel_gives_the_keyboard_back"

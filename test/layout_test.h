@@ -403,6 +403,7 @@ private slots:
 	void a_terminal_is_carried_into_another_workspace();
 	void the_menu_moves_a_terminal_to_another_workspace();
 	void the_keyboard_goes_to_the_workspace_tapped();
+	void closing_a_panel_gives_the_keyboard_back();
 	void a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled();
 	void workspaces_come_back_after_a_restart();
 	void tile_all_gives_every_pane_the_same_size();

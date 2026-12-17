@@ -4,6 +4,8 @@ beerssh (1.02-022) unstable; urgency=medium
     for the keyboard; a mouse can drag it there.
   * After a click or a tap on a workspace's tab, what is typed goes to the
     terminal there. It could go nowhere, on a phone nearly always.
+  * Closing the file panel after a click in it gives the keyboard back to
+    the terminal.
 
  -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 17:00:00 +0100
 

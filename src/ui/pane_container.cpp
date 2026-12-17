@@ -1806,6 +1806,19 @@ bool bssh_pane_container::file_panel_shown() const {
 void bssh_pane_container::set_file_panel_open(bssh_session *session, bool open) {
 	if (!session || session->file_panel_open() == open) return;
 	session->set_file_panel_open(open);
+
+	/*
+	 * The keyboard, where the panel being closed has it: to its terminal,
+	 * and before the rebuild, which hands on a terminal's alone. Clicking a
+	 * file and closing the panel left what was typed going nowhere
+	 * (2026-12-17).
+	 */
+	const QWidget *typed_in = window()->focusWidget();
+	bssh_terminal_view *view = open ? nullptr : view_for(session);
+	QWidget *frame = view ? view->parentWidget() : nullptr;
+	while (frame && !m_frames.contains(frame)) frame = frame->parentWidget();
+	if (frame && typed_in && typed_in != view && frame->isAncestorOf(typed_in)) view->setFocus();
+
 	/*
 	 * Rebuilt from the event loop: this is reached from the panel's own
 	 * close button, and the rebuild deletes the panel.
