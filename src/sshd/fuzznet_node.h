@@ -26,7 +26,8 @@ extern "C" {
 /* The UDP port beersshd's fuzznet host serves on unless told another: its SSH port's number. */
 #define BSSH_FUZZNET_PORT 8022
 
-/* fuzznet's node with beersshd's extension; `argv[0]` is the program. */
+/* fuzznet's node with beersshd's extension. `argv` is the program's own, `--fuzznet` with it
+ * where that is how it was started, and kept: fuzznet runs the program again from it. */
 int bssh_fuzznet_main(int argc, char **argv);
 
 #ifdef __cplusplus

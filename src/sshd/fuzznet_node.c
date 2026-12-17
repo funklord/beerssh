@@ -434,7 +434,7 @@ static const fzn_daemon_option_t options[] = {
 	  "may write; root with --sessions needs it" },
 };
 
-static const fzn_daemon_ext_t extension = {
+static fzn_daemon_ext_t extension = {
 	.options = options,
 	.n_options = sizeof(options) / sizeof(options[0]),
 	.option = option,
@@ -453,8 +453,23 @@ static int given(int argc, char **argv, const char *prefix) {
 }
 
 int bssh_fuzznet_main(int argc, char **argv) {
-	/* First, before anything is opened: it may execute this program again. */
+	/*
+	 * Run again with every word it was given. fuzznet executes this program
+	 * a second time at the start, where a huge page was there before main(),
+	 * and later in place, when it has joined an estate or takes over from
+	 * another host on its store -- and without `--fuzznet` that was beersshd
+	 * with no folder to serve, which said how it is used and ended.
+	 *
+	 * The first before anything is opened.
+	 */
+	extension.restart_argv = argv;
 	fzn_daemon_refuse_huge_pages(argv);
+
+	/* And the rest without it: what follows is fuzznet's own. */
+	if (argc > 1 && !strcmp(argv[1], "--fuzznet")) {
+		--argc;
+		++argv;
+	}
 	for (size_t i = 0; i < LINKS_MAX; ++i) node.links[i].io = -1;
 
 	/*

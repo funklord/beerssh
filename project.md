@@ -2416,6 +2416,16 @@ The same commit fixed the fault reported with the request -- a `--fuzznet-dir`
 that did not exist was announced as created and nothing kept: fuzznetd makes it
 now, one level, 0700 -- so the check leaves the host's store for fuzznet to make.
 
+**fuzznet runs beersshd again, and it has to be told as what** (2026-12-17).
+In place, with the process kept: at the start, where the kernel gave a huge
+page before `main()` (chance, under Debian's `always`); after a host joins an
+estate; and when a second host on one store takes over from the first. It did
+so from the words it was handed, which had lost `--fuzznet`, so beersshd came
+back as an SFTP server with no folder, said how it is used and ended.
+`bssh_fuzznet_main` is given the whole command line now and keeps it as the
+extension's `restart_argv`. Found by the sanitizer build, which starts with a
+huge page every time; `check-fuzznet` has a second host take over.
+
 **Where fuzznet stands on this, from its session, 2026-11-06** (its sec 918, 923-925; a
 report, and the decisions in it are the holder's). A one-shot command needs nothing
 new: a `fzn_daemon_procedure_t` with rule `none`, opened by `remote/permit/shell`, with

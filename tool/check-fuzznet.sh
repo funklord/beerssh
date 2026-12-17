@@ -119,6 +119,30 @@ if said=$(timeout 30 "$probe" "$image" 127.0.0.1 "$port" 2>/dev/null); then
 fi
 stop
 
+# A second host on the store follows the first, and takes over in place when it
+# ends: fuzznet executes the program again, as it does after joining an estate.
+# Still the host then, and not beersshd saying how it is used.
+serve
+timeout 60 "$bin" --fuzznet --fuzznet-dir="$dir/server" --socket="$dir/s/next" \
+	--udp-port="$port" --no-log-file --sessions >"$dir/next.log" 2>&1 &
+next=$!
+for _ in $(seq 1 50); do [ -S "$dir/s/next" ] && break; sleep 0.2; done
+stop
+server=$next
+said=
+for _ in $(seq 1 10); do
+	kill -0 "$next" 2>/dev/null || break
+	said=$(timeout 10 "$probe" "$image" 127.0.0.1 "$port" 2>/dev/null | head -1)
+	[ "$said" = "beerssh-session 1" ] && break
+	sleep 1
+done
+stop
+if [ "$said" != "beerssh-session 1" ]; then
+	echo "check-fuzznet: FAILED -- a host that took over did not go on serving:" \
+	     "$(tail -c 300 "$dir/next.log")" >&2
+	exit 1
+fi
+
 # A map of devices to users is root's: a user's daemon given one refuses to
 # start, rather than serve sessions it cannot start as anybody else
 # (project.md sec 5.6, the root fuzznet daemon).
@@ -134,4 +158,4 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 echo "check-fuzznet: paired with beersshd --fuzznet-pair; the helper answered over fuzznet with" \
-     "--sessions, again to a new stream, nothing answered without, and a user's --users refused"
+     "--sessions, again to a new stream, nothing answered without, one that took over goes on, and a user's --users refused"

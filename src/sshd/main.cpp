@@ -168,10 +168,7 @@ void man_page(QTextStream &out) {
 int main(int argc, char *argv[]) {
 #ifdef BSSH_FUZZNET
 	/* Before Qt: fuzznet's node owns the process, its loop and its signals. */
-	if (argc > 1 && qstrcmp(argv[1], "--fuzznet") == 0) {
-		argv[1] = argv[0];
-		return bssh_fuzznet_main(argc - 1, argv + 1);
-	}
+	if (argc > 1 && qstrcmp(argv[1], "--fuzznet") == 0) return bssh_fuzznet_main(argc, argv);
 #endif
 	QCoreApplication app(argc, argv);
 	QCoreApplication::setApplicationName(QStringLiteral("beersshd"));
