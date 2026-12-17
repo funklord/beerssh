@@ -424,6 +424,9 @@ public:
 	static QString binding_for(const QString &action_name);
 
 signals:
+	/* The person typed, on whichever keyboard: what comes next answers them. */
+	void typed();
+
 	void shortcut_pressed(bssh_input_router::shortcut_t shortcut);
 
 	/*

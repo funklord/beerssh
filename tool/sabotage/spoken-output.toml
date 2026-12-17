@@ -1,0 +1,31 @@
+# What a screen reader is told of the terminal (project.md sec 14, M11).
+
+# Qt's Android bridge reads no more than a description: without what is
+# painted over the screen, a failed connection is a blank terminal.
+[[sabotage]]
+name = "the note painted over the terminal is not read"
+file = "src/ui/terminal_accessible.cpp"
+find = "if (!over.isEmpty()) text += over"
+replace = "if (false) text += over"
+expect = "the_terminal_gives_its_rows_numbered_from_the_top_of_the_history"
+
+[[sabotage]]
+name = "a program redrawing itself is said all day"
+file = "src/ui/spoken_output.cpp"
+find = "if (full_screen && !typed"
+replace = "if (false && !typed"
+expect = "a_program_redrawing_itself_is_heard_only_in_answer"
+
+[[sabotage]]
+name = "a progress bar is said at every step"
+file = "src/ui/spoken_output.cpp"
+find = "if (left > 0) {"
+replace = "if (false) {"
+expect = "a_progress_bar_is_not_said_at_every_step"
+
+[[sabotage]]
+name = "a screen tmux scrolled is taken for one redrawn"
+file = "src/ui/spoken_output.cpp"
+find = "return best_same * 2 >= filled ? best : 0;"
+replace = "return 0;"
+expect = "a_shell_inside_tmux_is_heard"

@@ -71,6 +71,7 @@
 #include "font_picker_test.h"
 #include "preset_editor_test.h"
 #include "screen_test.h"
+#include "spoken_output_test.h"
 #include "ssh_config_test.h"
 #ifndef _WIN32
 #include "sshd_test.h"
@@ -672,6 +673,7 @@ int main(int argc, char *argv[]) {
 	failures += run_test<font_picker_test>(argc, argv);
 	failures += run_test<preset_editor_test>(argc, argv);
 	failures += run_test<screen_test>(argc, argv);
+	failures += run_test<spoken_output_test>(argc, argv);
 	failures += run_test<ssh_config_test>(argc, argv);
 #ifndef _WIN32
 	failures += run_test<sshd_test>(argc, argv);

@@ -57,8 +57,8 @@ HEADERS += \
 # tests control (test/sshd_window_test.cpp).
 android {
     # core-private for QAndroidService, which a QtService's main must use
-    # (src/sshd/main_android.cpp says why).
-    QT = core core-private gui widgets network
+    # (src/sshd/main_android.cpp says why), and both for the surface guard.
+    QT = core core-private gui-private gui widgets network
 
     SOURCES += \
         src/sshd/main_android.cpp \

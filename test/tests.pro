@@ -104,6 +104,7 @@ SOURCES += \
     font_picker_test.cpp \
     preset_editor_test.cpp \
     screen_test.cpp \
+    spoken_output_test.cpp \
     ssh_config_test.cpp \
     sshd_test.cpp \
     sshd_window_test.cpp \
@@ -240,6 +241,7 @@ SOURCES += \
     ../src/ui/key_row_editor.cpp \
     ../src/ui/licences_view.cpp \
     ../src/ui/terminal_accessible.cpp \
+    ../src/ui/spoken_output.cpp \
     ../src/ui/theme.cpp \
     ../src/ui/terminal_view.cpp
 
@@ -279,6 +281,7 @@ HEADERS += \
     font_picker_test.h \
     preset_editor_test.h \
     screen_test.h \
+    spoken_output_test.h \
     ssh_config_test.h \
     sshd_test.h \
     sshd_window_test.h \
@@ -409,6 +412,7 @@ HEADERS += \
     ../src/ui/key_row_editor.h \
     ../src/ui/licences_view.h \
     ../src/ui/terminal_accessible.h \
+    ../src/ui/spoken_output.h \
     ../src/ui/theme.h \
     ../src/ui/terminal_view.h
 

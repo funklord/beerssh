@@ -24,6 +24,7 @@
 #include <QToolButton>
 #include <QUrl>
 
+#include "ui/spoken_output.h"
 #include "ui/terminal_accessible.h"
 
 #include <QAccessible>
@@ -181,6 +182,13 @@ bssh_terminal_view::bssh_terminal_view(QWidget *parent)
       m_baseline(0),
       m_cols(0),
       m_rows(0) {
+	m_spoken_output = new bssh_spoken_output(
+	        [this](qint64 from) {
+		        auto *self = dynamic_cast<bssh_terminal_accessible *>(QAccessible::queryAccessibleInterface(this));
+		        return self ? self->rows_from(from) : bssh_spoken_rows_t();
+	        },
+	        [this](const QString &text) { say(text); }, this);
+
 	/*
 	 * The default from the curated set (sec 9.2), by form factor: the
 	 * condensed face on a touch-primary device, where the extra columns
@@ -900,6 +908,9 @@ void bssh_terminal_view::set_scroll_offset(int lines) {
 	 */
 	sync_scrollbar();
 	update();
+
+	/* Another part is in sight, which is read by reading it. */
+	say(QString());
 }
 
 void bssh_terminal_view::scroll_by(int lines) {
@@ -1847,6 +1858,9 @@ void bssh_terminal_view::recompute_grid() {
 	m_cols = cols;
 	m_rows = rows;
 
+	/* Every row moved, which is not output: listen from here again. */
+	m_spoken_output->stop();
+
 	/* The page step is a screenful, and a screenful just changed. */
 	sync_scrollbar();
 
@@ -2066,6 +2080,9 @@ void bssh_terminal_view::set_status_note(const QString &text) {
 	if (text == m_status_note) return;
 	m_status_note = text;
 	update();
+
+	/* Painted, so a reader has it from here and from visible_text(). */
+	say(text);
 }
 
 void bssh_terminal_view::flash_notice(const QString &text) {
@@ -2080,6 +2097,7 @@ void bssh_terminal_view::flash_notice(const QString &text) {
 	}
 	m_notice_timer->start(4000);
 	update();
+	say(text);
 }
 
 /*
@@ -4050,6 +4068,7 @@ void bssh_terminal_view::focusInEvent(QFocusEvent *event) {
 	 * left Tab moving the keyboard without moving the border.
 	 */
 	emit focus_received();
+	if (QAccessible::isActive()) m_spoken_output->start();
 
 	/*
 	 * And ask for the keyboard, because nothing else will (sec 6.2).
@@ -4107,6 +4126,7 @@ void bssh_terminal_view::enterEvent(QEnterEvent *event) {
 void bssh_terminal_view::focusOutEvent(QFocusEvent *event) {
 	QWidget::focusOutEvent(event);
 	emit focus_lost();
+	m_spoken_output->stop();
 
 	sync_blink_timer();
 	update();
@@ -4827,6 +4847,8 @@ void bssh_terminal_view::note_content_changed(int first_row, int last_row) {
 	 */
 	if (!QAccessible::isActive()) return;
 
+	if (hasFocus()) m_spoken_output->changed();
+
 	QAccessibleTextUpdateEvent event(this, 0, QString(), QString());
 	QAccessible::updateAccessibility(&event);
 
@@ -4867,6 +4889,40 @@ void bssh_terminal_view::note_content_changed(int first_row, int last_row) {
 
 	QAccessibleTextCursorEvent moved(this, offset);
 	QAccessible::updateAccessibility(&moved);
+}
+
+bool bssh_terminal_view::on_alternate_screen() const {
+	return m_emulator && m_emulator->alternate_screen();
+}
+
+void bssh_terminal_view::attach_input_router(bssh_input_router *router) {
+	if (m_input_router) disconnect(m_input_router, &bssh_input_router::typed, m_spoken_output, nullptr);
+	m_input_router = router;
+	if (router) connect(router, &bssh_input_router::typed, m_spoken_output, &bssh_spoken_output::typed);
+}
+
+/* The output has settled: `text` is what it came to, empty where that is nothing. */
+void bssh_terminal_view::say(const QString &text) {
+	if (!QAccessible::isActive() || !hasFocus()) return;
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
+	if (!text.isEmpty()) {
+		QAccessibleAnnouncementEvent event(this, text);
+		QAccessible::updateAccessibility(&event);
+	}
+#else
+	Q_UNUSED(text);
+#endif
+
+	/*
+	 * Android keeps the description it was given until told the control
+	 * changed, and DescriptionChanged would read the whole screen aloud.
+	 * Qt's bridge marks it changed, silently, when it has moved.
+	 */
+	if (!bssh_platform::instance()->screen_reader_reads_text()) {
+		QAccessibleEvent changed(this, QAccessible::LocationChanged);
+		QAccessible::updateAccessibility(&changed);
+	}
 }
 
 void bssh_terminal_view::on_screen_damaged() {

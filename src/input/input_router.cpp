@@ -414,6 +414,7 @@ bool bssh_input_router::is_stolen(int key, Qt::KeyboardModifiers modifiers) {
 
 bool bssh_input_router::handle_key(QKeyEvent *event) {
 	if (!m_emulator) return false;
+	emit typed();
 
 	/*
 	 * Caps Lock as Ctrl (sec 6.1), before anything else looks at the key.
@@ -574,6 +575,7 @@ bool bssh_input_router::handle_key(QKeyEvent *event) {
 
 void bssh_input_router::send_key(int key, quint8 modifiers) {
 	if (!m_emulator) return;
+	emit typed();
 
 	/*
 	 * ALTGR masked off: it selects a character rather than modifying a
@@ -907,6 +909,7 @@ bool bssh_input_router::handle_key_release(QKeyEvent *event) {
 
 void bssh_input_router::send_text(const QString &text) {
 	if (!m_emulator || text.isEmpty()) return;
+	emit typed();
 
 	/*
 	 * Under every-key-as-escape the text has to arrive as key events too,
@@ -983,5 +986,6 @@ void bssh_input_router::send_text(const QString &text) {
 
 void bssh_input_router::paste(const QString &text) {
 	if (!m_emulator || text.isEmpty()) return;
+	emit typed();
 	m_emulator->send_paste(text);
 }

@@ -187,6 +187,7 @@ SOURCES += \
     src/ui/tab_status.cpp \
     src/ui/touch_metrics.cpp \
     src/ui/terminal_accessible.cpp \
+    src/ui/spoken_output.cpp \
     src/ui/theme.cpp \
     src/ui/terminal_view.cpp
 
@@ -299,6 +300,7 @@ HEADERS += \
     src/ui/tab_status.h \
     src/ui/touch_metrics.h \
     src/ui/terminal_accessible.h \
+    src/ui/spoken_output.h \
     src/ui/theme.h \
     src/ui/terminal_view.h
 

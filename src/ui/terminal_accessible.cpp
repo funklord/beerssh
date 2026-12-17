@@ -1,4 +1,5 @@
 #include "ui/terminal_accessible.h"
+#include "platform/platform.h"
 #include "term/grapheme.h"
 
 #include "term/screen.h"
@@ -96,9 +97,51 @@ QString bssh_terminal_accessible::text(QAccessible::Text kind) const {
 	}
 	case QAccessible::Value:
 		return flatten().text;
+	case QAccessible::Description:
+		/* All that TalkBack is given of it; see screen_reader_reads_text(). */
+		if (!bssh_platform::instance()->screen_reader_reads_text()) return visible_text();
+		return QAccessibleWidget::text(kind);
 	default:
 		return QAccessibleWidget::text(kind);
 	}
+}
+
+bssh_spoken_rows_t bssh_terminal_accessible::rows_from(qint64 from) const {
+	bssh_spoken_rows_t rows;
+	const bssh_terminal_view *terminal = view();
+	const bssh_screen *screen = terminal ? terminal->screen() : nullptr;
+	if (!screen) return rows;
+
+	const flat_t &flat = flatten();
+	const qint64 base = flat_base(terminal);
+	const qint64 top = base + flat.history_rows;
+	rows.first = from < 0 ? top : qBound(base, from, top);
+	rows.cursor_row = top + screen->cursor_row();
+	rows.alternate = terminal->on_alternate_screen();
+	for (qsizetype i = rows.first - base; i < flat.row_start.size(); ++i)
+		rows.rows.append(flat.text.mid(flat.row_start.at(i), flat.row_length.at(i)));
+	return rows;
+}
+
+QString bssh_terminal_accessible::visible_text() const {
+	const bssh_terminal_view *terminal = view();
+	const bssh_screen *screen = terminal ? terminal->screen() : nullptr;
+	if (!screen) return QString();
+
+	/* Written over the screen, and the first thing to know of it. */
+	QString text;
+	for (const QString &over : { terminal->status_note(), terminal->notice() })
+		if (!over.isEmpty()) text += over + QLatin1Char('\n');
+
+	const flat_t &flat = flatten();
+	qsizetype first = qMax(0, flat.history_rows - terminal->scroll_offset());
+	qsizetype last = qMin<qsizetype>(first + screen->rows(), flat.row_start.size()) - 1;
+	while (first <= last && flat.row_length.at(first) == 0) ++first;
+	while (last >= first && flat.row_length.at(last) == 0) --last;
+	if (first > last) return text.trimmed();
+
+	const int start = flat.row_start.at(first);
+	return text + flat.text.mid(start, flat.row_start.at(last) + flat.row_length.at(last) - start);
 }
 
 /*

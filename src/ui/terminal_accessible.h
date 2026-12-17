@@ -5,6 +5,8 @@
 #include <QList>
 #include <QString>
 
+#include "ui/spoken_output.h"
+
 class bssh_terminal_view;
 
 /*
@@ -63,6 +65,16 @@ public:
 
 	void scrollToSubstring(int start_index, int end_index) override;
 	QString attributes(int offset, int *start_offset, int *end_offset) const override;
+
+	/*
+	 * The screen's rows, for bssh_spoken_output, and those of the history
+	 * from `from` on where that is further up. -1 for the screen alone.
+	 */
+	bssh_spoken_rows_t rows_from(qint64 from) const;
+
+	/* What is in sight, scrolled back or not, with no blank rows around it,
+	 * and before it what is painted over it: that the connection failed. */
+	QString visible_text() const;
 
 private:
 	/*

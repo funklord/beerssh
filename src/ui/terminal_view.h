@@ -114,6 +114,7 @@ class QScrollBar;
 class QWheelEvent;
 class bssh_emulator;
 class bssh_input_router;
+class bssh_spoken_output;
 
 /*
  * bssh_terminal_view -- the character-cell grid widget (project.md sec 7).
@@ -501,6 +502,7 @@ public:
 	 * history.
 	 */
 	int scroll_offset() const { return m_scroll_offset; }
+	bool on_alternate_screen() const;
 
 	/*
 	 * The two conversions between a point on this widget and a cell, in
@@ -597,7 +599,7 @@ public:
 	 * that the on-screen key row and a physical keyboard cannot drift
 	 * apart.
 	 */
-	void attach_input_router(bssh_input_router *router) { m_input_router = router; }
+	void attach_input_router(bssh_input_router *router);
 
 	/*
 	 * The emulator, for mouse reporting: a click goes to the remote when
@@ -1362,6 +1364,10 @@ private:
 	 * the first one, which no real offset can be.
 	 */
 	int m_last_cursor_offset = -1;
+
+	/* What a screen reader is told of the output, where this has the keyboard. */
+	bssh_spoken_output *m_spoken_output;
+	void say(const QString &text);
 
 	bssh_input_router *m_input_router;
 	QFont m_font;

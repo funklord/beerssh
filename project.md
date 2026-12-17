@@ -804,6 +804,34 @@ its own `makeCurrent()`, which takes it again at once. **0 crashes in 25** of
 the same, and none in 14 lists and 10 dialogs. It costs about a tenth of a
 second a window, and nothing with no accessibility service running.
 
+**With the abort gone the program could be opened and still not read**, which
+only TalkBack itself showed (2026-12-17, its *Display speech output* setting
+puts what it says on the screen). Four more faults of Qt's, all met in the
+same guard:
+
+- *Every control in the window gone after the first menu.* Qt answers a reader
+  only while it counts a surface, and `clearSurface()` takes one off whether
+  or not there was any, and is called before each is made: the count never
+  passes 1, and closing a second window leaves 0. Making a surface always ends
+  at 1, so once windows have settled a one-pixel child window has its own made
+  anew. It costs the interface 0.6 to 1.2 s on the emulator with the ml350 at
+  a load of 60, after each menu or dialog, and only with a reader running.
+- *A dialog was one nameless window.* Qt's view for a reader lies over the
+  windows there were when it was made; each later one covers it. It is lifted
+  again (QTBUG-120685 is Qt's own note of it).
+- *A menu's entries "invisible".* Qt ties an entry to the first menu it was
+  asked about in. Ours show the hidden menu bar's, so they are forgotten as a
+  menu opens.
+- *The guard itself* ran every queued call while it waited for the lock. One
+  opened the password prompt, whose window came up in there, unguarded: an
+  `ssh://` link ended the app in 1.02-020. It answers Android's two waiting
+  callers now, the reader and the keyboard. 12 links of 12 opened since, and
+  25 menus with their submenus without an abort.
+
+Still so: touching an entry that has a submenu opens it, since Qt's own
+focusing of an entry does. A `QMessageBox` is Android's own dialog and was
+read all along, the host key question among them.
+
 Not chosen: qtkit's menus and lists drawn inside the window (its 8a123f3).
 They avoid the window altogether, and would have left our 38 dialogs, the host
 key question and the password prompt among them, as they were. **Not covered:**
@@ -21441,6 +21469,20 @@ is §11's to decide if it ever matters.
     `setCursorPosition` does nothing rather than lie. Change notification is
     guarded by `QAccessible::isActive()`, so the flatten cost stays off the
     `damaged()` path that §9.5 spent two commits making cheap.
+    **On Android none of that arrived, until 2026-12-17.** Qt's bridge there
+    passes on a control's name and description, never its value nor its text
+    interface, so TalkBack said "Terminal" and no more. The screen is the
+    terminal's description there (`screen_reader_reads_text()`), what is
+    painted over it ("Connection failed ...") first.
+    **And output is announced, everywhere Qt can (6.8)**: a reader can ask for
+    the text but not know when to. `bssh_spoken_output` says what came once it
+    pauses for 250 ms, or after 4 s without a pause; more than 12 rows are
+    counted and the last four said; a row only written over, a progress
+    bar's, at most every 5 s; a full-screen program only in answer to typing,
+    except a shell inside tmux, known by its cursor going down or its rows
+    moving up. Only in the pane with the keyboard. After ConnectBot and
+    xterm.js, which hold output back and cap it. Heard through TalkBack on
+    the emulator; through Orca, NVDA or VoiceOver not.
     **Scrollback and selection are exposed too**, and they had to arrive
     together: a selection starting in the history had no offset to start *at*
     while only the visible screen was published, and a range reported against the

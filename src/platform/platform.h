@@ -79,6 +79,13 @@ public:
 	bool is_touch_primary() const;
 
 	/*
+	 * Whether a screen reader here can read a widget's text interface. Qt's
+	 * Android bridge passes on a control's name and description and nothing
+	 * else, so there the terminal's screen has to be its description.
+	 */
+	virtual bool screen_reader_reads_text() const { return true; }
+
+	/*
 	 * Forces the answer, or -1 to go back to asking the platform.
 	 *
 	 * A testing seam, in the same spirit as bssh_ssh_session::set_factory,
