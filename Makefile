@@ -1245,7 +1245,8 @@ check-fuzznet-root: $(SSHD_BIN) $(SESSION_BIN) $(FUZZNET_PROBE)
 test: check-build-tree $(BSSH_BIN) $(TEST_BIN) $(TEST_SESSION_BIN) $(TEST_FUZZNET)
 	@sandbox=$$(mktemp -d) && \
 	 HOME=$$sandbox XDG_CONFIG_HOME=$$sandbox/config XDG_DATA_HOME=$$sandbox/data \
-	 QT_QPA_PLATFORM=offscreen $(BSSH_BIN) --self-test; \
+	 QT_QPA_PLATFORM=offscreen \
+	 $(if $(SANITIZE),LSAN_OPTIONS=suppressions=$(CURDIR)/tool/lsan-qt.supp) $(BSSH_BIN) --self-test; \
 	 status=$$?; rm -rf $$sandbox; exit $$status
 	@echo "test: headless smoke test passed"
 	@# Room to run in, checked before starting rather than discovered as
