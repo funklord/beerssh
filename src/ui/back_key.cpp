@@ -2,9 +2,12 @@
 
 #include <QApplication>
 #include <QKeyEvent>
+#include <QLoggingCategory>
 #include <QTimer>
 #include <QWidget>
 #include <QWindow>
+
+Q_LOGGING_CATEGORY(bssh_back_log, "bssh.back", QtInfoMsg)
 
 #ifdef Q_OS_ANDROID
 #include <QGuiApplication>
@@ -12,12 +15,54 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 
+#include <QtGui/private/qguiapplication_p.h>
 #include <qpa/qwindowsysteminterface.h>
+#include <qpa/qwindowsysteminterface_p.h>
+
+struct bssh_back_key::dropped_keys : QWindowSystemEventHandler {
+	explicit dropped_keys(bssh_back_key &to) : back(to) {
+		QWindowSystemInterfacePrivate::installWindowSystemEventHandler(this);
+		if (QWindowSystemInterfacePrivate::eventHandler != this)
+			qWarning("back key: something else has Qt's events first, so a Back swiped beside a dialog may leave the app");
+	}
+
+	bool sendEvent(QWindowSystemInterfacePrivate::WindowSystemEvent *event) override {
+		if (event->type == QWindowSystemInterfacePrivate::Key) {
+			auto *key = static_cast<QWindowSystemInterfacePrivate::KeyEvent *>(event);
+			const bool press = key->keyType == QEvent::KeyPress;
+			QWindow *to = key->nullWindow() ? QGuiApplication::focusWindow() : key->window.data();
+			if (key->key == Qt::Key_Back && (press || key->keyType == QEvent::KeyRelease) && drops(to)) {
+				qCDebug(bssh_back_log) << "Back" << (press ? "pressed" : "let go of") << "where Qt would drop it: the keys are with"
+				                       << to << "behind" << QApplication::activeModalWidget();
+				key->eventAccepted = back.taken(press, key->repeat);
+				return true;
+			}
+		}
+		return QWindowSystemEventHandler::sendEvent(event);
+	}
+
+	/* As QGuiApplicationPrivate::processKeyEvent() does; an open menu hears
+	 * of every key, whoever has them. */
+	static bool drops(QWindow *window) {
+		if (!window) return true;
+		return !QGuiApplicationPrivate::activePopupWindow()
+		       && QGuiApplicationPrivate::instance()->isWindowBlocked(window);
+	}
+
+	bssh_back_key &back;
+};
+#else
+struct bssh_back_key::dropped_keys {};
 #endif
 
 bssh_back_key::bssh_back_key(QObject *parent) : QObject(parent) {
 	connect(qApp, &QGuiApplication::focusWindowChanged, this, &bssh_back_key::keep_focus);
+#ifdef Q_OS_ANDROID
+	m_dropped = std::make_unique<dropped_keys>(*this);
+#endif
 }
+
+bssh_back_key::~bssh_back_key() = default;
 
 void bssh_back_key::keep_focus(QWindow *window) {
 	QWidget *dialog = QApplication::activeModalWidget();
@@ -83,31 +128,36 @@ bool bssh_back_key::eventFilter(QObject *watched, QEvent *event) {
 	 * widget in turn, and is one press. */
 	if (key->key() != Qt::Key_Back || !watched->isWindowType()) return false;
 
-	if (event->type() == QEvent::KeyPress) {
-		/* The touch is over with it, or the next menu would be its doing. */
-		const bool swiped = !m_swiped.hasExpired();
-		if (!key->isAutoRepeat()) {
-			m_touching = false;
-			m_swiped = QDeadlineTimer();
-		}
+	const bool ours = taken(event->type() == QEvent::KeyPress, key->isAutoRepeat());
+	if (ours) event->accept();
+	return ours;
+}
 
-		QWidget *open = QApplication::activePopupWidget();
-		if (!open) open = QApplication::activeModalWidget();
-		/* Held down, it repeats; what it closed, it goes on having closed. */
-		if (!open) {
-			if (!key->isAutoRepeat()) m_spent = swiped;   /* a new press */
-			if (m_spent) event->accept();
-			return m_spent;
-		}
-		m_spent = true;
-		open->close();
-		event->accept();
-		return true;
+bool bssh_back_key::taken(bool press, bool repeat) {
+	/* Until the next press, which is what ends this one. */
+	if (!press) return m_spent;
+
+	/* The touch is over with it, or the next menu would be its doing. */
+	const bool swiped = !m_swiped.hasExpired();
+	if (!repeat) {
+		m_touching = false;
+		m_swiped = QDeadlineTimer();
 	}
 
-	/* Until the next press, which is what ends this one. */
-	if (m_spent) event->accept();
-	return m_spent;
+	QWidget *open = QApplication::activePopupWidget();
+	if (!open) open = QApplication::activeModalWidget();
+	/* Held down, it repeats; what it closed, it goes on having closed. */
+	if (!open) {
+		if (!repeat) {
+			m_spent = swiped;   /* a new press */
+			qCDebug(bssh_back_log) << "Back with nothing open:" << (swiped ? "its swipe closed a menu, so it is used up" : "left to the app");
+		}
+		return m_spent;
+	}
+	m_spent = true;
+	qCDebug(bssh_back_log) << "Back closes" << open;
+	open->close();
+	return true;
 }
 
 #ifdef Q_OS_ANDROID
@@ -125,6 +175,7 @@ static void deliver_back() {
 
 	QInputMethod *keyboard = QGuiApplication::inputMethod();
 	if (keyboard && keyboard->isVisible()) {
+		qCDebug(bssh_back_log) << "Back puts the system's keyboard away";
 		keyboard->hide();
 		return;
 	}

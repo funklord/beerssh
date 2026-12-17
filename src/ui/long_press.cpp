@@ -1,7 +1,6 @@
 #include "ui/long_press.h"
 
 #include <QMouseEvent>
-#include <QTimer>
 #include <QWidget>
 
 namespace {
@@ -21,30 +20,13 @@ const int BSSH_HOLD_SLOP_PX = 12;
 
 bssh_long_press::bssh_long_press(QWidget *target, QObject *parent)
     : QObject(parent),
-      m_target(target),
-      m_timer(new QTimer(this)),
-      m_enabled(false),
-      m_matured(false) {
-	m_timer->setSingleShot(true);
-	m_timer->setInterval(BSSH_HOLD_MS);
-
-	/*
-	 * The timer marks the hold as matured; it does not raise the menu.
-	 *
-	 * Raising it here was the first version, and it did not work on a
-	 * device: the popup opens while the finger is still down, and the
-	 * release that follows is delivered to the popup and dismisses it
-	 * again. The signal fired, the menu appeared and vanished inside the
-	 * same gesture, and every screenshot showed nothing.
-	 */
-	connect(m_timer, &QTimer::timeout, this, [this] { m_matured = true; });
-
+      m_target(target) {
 	if (m_target) m_target->installEventFilter(this);
 }
 
 void bssh_long_press::set_enabled(bool enabled) {
 	m_enabled = enabled;
-	if (!enabled) m_timer->stop();
+	if (!enabled) m_down = false;
 }
 
 bool bssh_long_press::eventFilter(QObject *watched, QEvent *event) {
@@ -55,8 +37,9 @@ bool bssh_long_press::eventFilter(QObject *watched, QEvent *event) {
 		const QMouseEvent *mouse = static_cast<QMouseEvent *>(event);
 		if (mouse->button() == Qt::LeftButton) {
 			m_pressed_at = mouse->pos();
-			m_matured = false;
-			m_timer->start();
+			m_since = mouse->timestamp();
+			m_heard.start();
+			m_down = true;
 		}
 		break;
 	}
@@ -67,21 +50,22 @@ bool bssh_long_press::eventFilter(QObject *watched, QEvent *event) {
 		 * terminal, a flick-scroll in a list.
 		 */
 		const QMouseEvent *mouse = static_cast<QMouseEvent *>(event);
-		if ((m_timer->isActive() || m_matured)
-		     && (mouse->pos() - m_pressed_at).manhattanLength() > BSSH_HOLD_SLOP_PX) {
-			m_timer->stop();
-			m_matured = false;
-		}
+		if ((mouse->pos() - m_pressed_at).manhattanLength() > BSSH_HOLD_SLOP_PX) m_down = false;
 		break;
 	}
 
 	case QEvent::MouseButtonRelease: {
-		m_timer->stop();
-		if (!m_matured) break;
+		const quint64 lifted = static_cast<QMouseEvent *>(event)->timestamp();
+		const qint64 held = m_since && lifted ? qint64(lifted - m_since) : m_heard.isValid() ? m_heard.elapsed() : 0;
+		const bool hold = m_down && held >= BSSH_HOLD_MS;
+		m_down = false;
+		if (!hold) break;
 
 		/*
-		 * The hold matured and the finger has lifted: now the menu can
-		 * open, with no pending press to dismiss it.
+		 * The finger has lifted after a hold, so the menu opens now, with no
+		 * pending press to dismiss it. Opened while the finger was still
+		 * down, which was the first version, it was dismissed by the release
+		 * that followed: every screenshot showed nothing.
 		 *
 		 * And the release is CONSUMED, which is the other half. Without
 		 * it the widget behind this filter also treats the gesture as a
@@ -89,14 +73,12 @@ bool bssh_long_press::eventFilter(QObject *watched, QEvent *event) {
 		 * that host, and how holding in the terminal left a selection
 		 * behind the menu.
 		 */
-		m_matured = false;
 		emit triggered(m_target->mapToGlobal(m_pressed_at));
 		return true;
 	}
 
 	case QEvent::Leave:
-		m_timer->stop();
-		m_matured = false;
+		m_down = false;
 		break;
 
 	default:

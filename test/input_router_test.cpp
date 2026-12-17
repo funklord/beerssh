@@ -1264,6 +1264,33 @@ void input_router_test::a_hold_released_early_is_a_click() {
 	QCOMPARE(fired.count(), 0);
 }
 
+void input_router_test::a_tap_heard_late_is_no_hold() {
+	QWidget target;
+	target.resize(200, 200);
+
+	bssh_long_press hold(&target);
+	hold.set_enabled(true);
+	QSignalSpy fired(&hold, &bssh_long_press::triggered);
+
+	/* 90 ms by the screen's count, and 700 by the app's, which was busy. */
+	const auto touch = [&target](QEvent::Type type, quint64 when) {
+		const QPointF at(40, 40);
+		QMouseEvent event(type, at, target.mapToGlobal(at), Qt::LeftButton,
+		                  type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+		event.setTimestamp(when);
+		QApplication::sendEvent(&target, &event);
+	};
+	touch(QEvent::MouseButtonPress, 10000);
+	QTest::qWait(700);
+	touch(QEvent::MouseButtonRelease, 10090);
+	QCOMPARE(fired.count(), 0);
+
+	/* And the other way round: held, though both are heard at once. */
+	touch(QEvent::MouseButtonPress, 20000);
+	touch(QEvent::MouseButtonRelease, 20600);
+	QCOMPARE(fired.count(), 1);
+}
+
 void input_router_test::a_hold_does_nothing_until_it_is_enabled() {
 	QWidget target;
 	target.resize(200, 200);

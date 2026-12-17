@@ -33,3 +33,10 @@ file = "src/ui/terminal_view.cpp"
 find = "\t\temit context_menu_requested(at);"
 replace = "\t\tif (m_emulator && m_emulator->mouse_reporting()) return;\n\t\temit context_menu_requested(at);"
 expect = "a_long_press_reaches_the_menu_even_when_the_remote_has_the_mouse"
+
+[[sabotage]]
+name = "a tap heard late is taken for a hold"
+file = "src/ui/long_press.cpp"
+find = "m_since && lifted ? qint64(lifted - m_since) : m_heard"
+replace = "m_heard"
+expect = "a_tap_heard_late_is_no_hold"

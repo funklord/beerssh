@@ -49,6 +49,7 @@ private slots:
 	void a_hold_fires_once_it_has_been_held();
 	void a_hold_that_moves_is_a_drag();
 	void a_hold_released_early_is_a_click();
+	void a_tap_heard_late_is_no_hold();
 	void a_hold_does_nothing_until_it_is_enabled();
 	void a_matured_hold_swallows_its_own_release();
 	void plain_characters_pass_through();

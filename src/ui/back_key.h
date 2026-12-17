@@ -4,6 +4,8 @@
 #include <QDeadlineTimer>
 #include <QObject>
 
+#include <memory>
+
 class QWindow;
 
 /*
@@ -31,6 +33,13 @@ class QWindow;
  * touch that closed a menu and was taken away has used up the Back that
  * follows it (found by bbq-predictor, its src/ui/back_key.cpp).
  *
+ * And beside a dialog that finger gives the keys to the page behind, with the
+ * Back so close after it that the focus is seldom given back in time. Qt
+ * drops a key to a window behind a dialog before any filter hears of it, and
+ * the app was left with the password prompt up, 7 swipes of 12. So on Android
+ * each event is looked at ahead of Qt, and a Back it would drop is taken
+ * there (qtkit's finding and remedy, its src/qtkit_back_key.cpp).
+ *
  * Installed on the application.
  */
 class bssh_back_key : public QObject {
@@ -38,6 +47,7 @@ class bssh_back_key : public QObject {
 
 public:
 	explicit bssh_back_key(QObject *parent = nullptr);
+	~bssh_back_key() override;
 
 #ifdef Q_OS_ANDROID
 	/*
@@ -53,6 +63,9 @@ protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
+	/* A Back pressed or let go of: whether it was used here. */
+	bool taken(bool press, bool repeat);
+
 	void keep_focus(QWindow *window);
 	void watch_touch(const QObject *window, const QEvent *event);
 
@@ -60,6 +73,9 @@ private:
 
 	bool m_touching = false;
 	QDeadlineTimer m_swiped;        /* until when a Back is the one that closed a menu */
+
+	struct dropped_keys;            /* Android's alone, and empty elsewhere */
+	std::unique_ptr<dropped_keys> m_dropped;
 };
 
 #endif /* BSSH_BACK_KEY_H */

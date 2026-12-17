@@ -1,10 +1,10 @@
 #ifndef BSSH_LONG_PRESS_H
 #define BSSH_LONG_PRESS_H
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPoint>
 
-class QTimer;
 class QWidget;
 
 /*
@@ -26,6 +26,10 @@ class QWidget;
  * Half a second is Android's own long-press threshold. Matching it is
  * what makes the gesture feel like the rest of the system rather than
  * like this app's idea of a hold.
+ *
+ * Counted by the times the touches carry, not by a timer here: to an app that
+ * was busy between the two, a tap had been held for long, and opened the menu
+ * (qtkit's finding, 2026-12-17).
  */
 class bssh_long_press : public QObject {
 	Q_OBJECT
@@ -60,10 +64,11 @@ protected:
 
 private:
 	QWidget *m_target;
-	QTimer *m_timer;
 	QPoint m_pressed_at;
-	bool m_enabled;
-	bool m_matured;
+	quint64 m_since = 0;
+	QElapsedTimer m_heard;   /* for events that carry no time */
+	bool m_enabled = false;
+	bool m_down = false;     /* since m_since, and not moved */
 };
 
 #endif /* BSSH_LONG_PRESS_H */

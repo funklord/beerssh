@@ -5041,8 +5041,7 @@ void terminal_view_test::touch_gets_no_grip_in_the_corner() {
 	 * corner already had, which acts on the lift. */
 	QVERIFY(!view.corner_aside());
 	QTest::mousePress(grip, Qt::LeftButton, Qt::NoModifier, middle);
-	QTest::qWait(1200);
-	QTest::mouseRelease(grip, Qt::LeftButton, Qt::NoModifier, middle);
+	QTest::mouseRelease(grip, Qt::LeftButton, Qt::NoModifier, middle, 1200);
 	QTRY_VERIFY_WITH_TIMEOUT(view.corner_aside(), 3000);
 }
 
@@ -5524,8 +5523,7 @@ void terminal_view_test::a_long_press_selects_and_handles_adjust_it() {
 	view.set_long_press_menu(true);
 
 	QTest::mousePress(&view, Qt::LeftButton, Qt::NoModifier, middle.center());
-	QTest::qWait(700);
-	QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, middle.center());
+	QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, middle.center(), 700);
 
 	QVERIFY2(view.has_selection(), "a long press selected nothing");
 	QCOMPARE(view.selection_text(), QStringLiteral("/usr/local/bin/thing"));

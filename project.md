@@ -4969,6 +4969,19 @@ seven on the emulator. **Repeat a gesture before believing it**: each of
 these passed a first run. 30 of 30 over the host list's menu and 16 of 16
 over the terminal's, at two speeds. First found by bbq-predictor.
 
+**A Back swiped beside a dialog left the app [FIXED 2026-12-17].** qtkit's
+finding and remedy. The swipe's finger gives the keys to the page behind, the
+Back is there before the focus is given back, and Qt drops a key to a window
+behind a dialog before any filter hears of it. Over the password prompt, on
+the foldable emulator: the app left in 7 swipes of 12, and in 0 of 14 after;
+where the log was read, each Back over the prompt was one Qt would have
+dropped. `bssh_back_key` looks at each event ahead of Qt there, on Android
+alone, so the suite holds only the filter's half.
+
+**A hold is counted by the touches' own times (2026-12-17)**, qtkit's too: by
+a timer here, a 90 ms tap the app heard late had been "held" and opened the
+menu (`a_tap_heard_late_is_no_hold`).
+
 **Back while a menu opens froze the app for good [FIXED 2026-12-11].**
 Qt answers Back on Android's thread by waiting for its own, and its own may
 be waiting for Android's at that moment, for the surface of a menu or
