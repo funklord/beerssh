@@ -32,7 +32,7 @@ export DEB_CXXFLAGS_MAINT_APPEND = -Os
 # The programs, their pages and the session helper, so that the install
 # step builds nothing.
 override_dh_auto_build:
-	$(BUILD_ENV) $(MAKE) all doc session
+	$(BUILD_ENV) $(MAKE) all doc session session-helpers
 
 # The suite is NOT run while packaging, and this line is what stops it.
 #
@@ -66,6 +66,16 @@ override_dh_auto_clean:
 
 override_dh_auto_install:
 	$(BUILD_ENV) $(MAKE) install DESTDIR=$(CURDIR)/debian/tmp
+
+# The session helpers BeerSSH sends to servers are other machines' programs
+# (project.md sec 5.6), stripped as they are built: this machine's strip
+# does not know them, and stopped the build at the first.
+override_dh_strip:
+	dh_strip -Xlib/beerssh/session/
+override_dh_dwz:
+	dh_dwz -Xlib/beerssh/session/
+override_dh_shlibdeps:
+	dh_shlibdeps -Xlib/beerssh/session/
 
 # beersshd's root fuzznet daemon (project.md sec 5.6) is shipped and left
 # off: debhelper enables and starts every unit it finds unless told, and a

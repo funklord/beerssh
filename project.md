@@ -2628,10 +2628,14 @@ with any SFTP client.
     file panel's own upload; the host runs it once and only then gives it its
     name. One that does not run there -- `noexec`, another system -- is taken
     away again and said in the host's own words.
-  - *Which machines*: the APK carries x86_64 and aarch64, the NDK's static
-    build, a third of a megabyte each, which any Linux runs (the whole live
-    suite passed against an ordinary sshd with it). The desktop sends the one
-    installed beside it, so its own kind of machine only.
+  - *Which machines*: Linux on x86_64, aarch64 and 32-bit ARM (a Raspberry
+    Pi), from both. The APK carries the NDK's static builds, under a third of
+    a megabyte each, which any Linux runs; the desktop package carries the two
+    ARM ones in `/usr/lib/beerssh/session`, by a cross compiler or else the
+    NDK (`make session-helpers`, which says what it could not build), and sends
+    its own machine's from beside itself. The whole live suite passed against
+    an ordinary sshd with each: the phone's x86_64 as it is, the ARM ones under
+    qemu-user. An ARMv6 board is sent the 32-bit one, cannot run it and says so.
   - *Replaced when older*: `version` prints the build on a second line, which
     clients before this skip, and a copy this put there is replaced five
     seconds into a connection when it is older than the client. One a package
@@ -2648,8 +2652,7 @@ with any SFTP client.
   and directory) after the connection was cut. Tests:
   `session_registry_test` (the commands run by a real sh),
   `live_ssh_test::a_plain_host_is_given_the_session_helper`; sabotages in
-  `tool/sabotage/session-helper.toml`. Not done: a Mac or BSD server, and the
-  desktop sending another machine's.
+  `tool/sabotage/session-helper.toml`. Not done: a Mac or BSD server.
 - *fuzznet or QUIC for UDP*: **settled by the holder 2026-11-18, fuzznet.**
   QUIC (the UDP transport under HTTP/3) would carry bytes but bring none of
   the identity, trust or revocation, which fuzznet already does for the

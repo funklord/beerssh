@@ -1739,6 +1739,27 @@ $(ANDROID_SESSION_BIN): VERSION $(SESSION_SRCS) $(VTERM_ANDROID_LIB) $(wildcard 
 	        -fdata-sections -Wl,--gc-sections -Wl,-z,max-page-size=16384 -static -Isrc \
 	        -I$(VTERM_DIR)/include -DBSSH_VERSION_STRING='"$(VERSION)"' -o $@ $(filter %.c,$^) $(VTERM_ANDROID_LIB)
 
+# The helper for servers of another kind than this machine, which BeerSSH
+# on the desktop puts there (project.md sec 5.6): a Raspberry Pi or an ARM
+# server from a PC. Each by a cross compiler where there is one -- Debian's
+# gcc-aarch64-linux-gnu and gcc-arm-linux-gnueabihf -- else by the Android
+# NDK's, whose static programs run on any Linux; with neither, left out and
+# said, and BeerSSH then says it has none for such a server.
+HELPER_DIR = $(BUILD_DIR)/helpers
+HELPER_CC_x86_64  ?= $(firstword $(shell command -v x86_64-linux-gnu-gcc) $(wildcard $(NDK_BIN)/x86_64-linux-android$(ANDROID_API)-clang))
+HELPER_CC_aarch64 ?= $(firstword $(shell command -v aarch64-linux-gnu-gcc) $(wildcard $(NDK_BIN)/aarch64-linux-android$(ANDROID_API)-clang))
+HELPER_CC_armv7l  ?= $(firstword $(shell command -v arm-linux-gnueabihf-gcc) $(wildcard $(NDK_BIN)/armv7a-linux-androideabi$(ANDROID_API)-clang))
+HELPER_MACHINES = $(foreach each,$(filter-out $(shell uname -m),x86_64 aarch64 armv7l),$(if $(HELPER_CC_$(each)),$(each)))
+.PHONY: session-helpers
+session-helpers:
+	@$(if $(strip $(HELPER_MACHINES)),$(MAKE) --no-print-directory $(HELPER_MACHINES:%=$(HELPER_DIR)/%/beerssh-session),:)
+	@echo "session-helpers: for $(or $(strip $(HELPER_MACHINES)),no machine but this one's kind; a cross compiler or the NDK builds more)"
+$(HELPER_DIR)/%/beerssh-session: VERSION $(SESSION_SRCS) $(VTERM_SRCS) $(VTERM_STAMP) src/term/sized_text.h \
+                                 $(wildcard src/session/*.h src/session/generated/*.h)
+	@mkdir -p $(@D)
+	$(HELPER_CC_$*) -std=gnu11 -Os -w -ffunction-sections -fdata-sections -Wl,--gc-sections -static -s \
+	        -Isrc -I$(VTERM_DIR)/include -I$(VTERM_DIR)/src -DBSSH_VERSION_STRING='"$(VERSION)"' -o $@ $(filter %.c,$^)
+
 # And the fuzznet host beside it (src/sshd/fuzznet_main.c), for kept
 # sessions over fuzznet: fuzznet's consumer archive built by fuzznet's make
 # with the NDK's compiler, in its embedded-device preset -- the desktop's
@@ -1933,7 +1954,7 @@ android-terminfo: terminfo
 	echo "android-terminfo: bundled $$(find $(ANDROID_TERMINFO_DIR) -type f | wc -l) entry(ies)"
 
 # beerssh-session for the servers a phone puts it on (sec 5.6): the static
-# helper beersshd's APK has, for the two kinds of machine a server mostly
+# helper beersshd's APK has, for the three kinds of machine a server mostly
 # is, named as uname -m names them. Bionic's static programs run on any
 # Linux. Each by a make of its own, since the NDK's compiler and libvterm's
 # objects go by ANDROID_ABI.
@@ -1944,13 +1965,16 @@ $(ANDROID_HELPER_DIR)/x86_64: build-session-android/x86_64/libbeerssh_session.so
 	$(NDK_BIN)/llvm-strip -o $@ $<
 $(ANDROID_HELPER_DIR)/aarch64: build-session-android/arm64-v8a/libbeerssh_session.so
 	$(NDK_BIN)/llvm-strip -o $@ $<
+$(ANDROID_HELPER_DIR)/armv7l: build-session-android/armeabi-v7a/libbeerssh_session.so
+	$(NDK_BIN)/llvm-strip -o $@ $<
 .PHONY: android-session-helpers
 android-session-helpers:
 	@mkdir -p $(ANDROID_HELPER_DIR)
 	@$(MAKE) --no-print-directory ANDROID_ABI=x86_64 build-session-android/x86_64/libbeerssh_session.so
 	@$(MAKE) --no-print-directory ANDROID_ABI=arm64-v8a build-session-android/arm64-v8a/libbeerssh_session.so
-	@$(MAKE) --no-print-directory $(ANDROID_HELPER_DIR)/x86_64 $(ANDROID_HELPER_DIR)/aarch64
-	@echo "android-session-helpers: $$(du -sh $(ANDROID_HELPER_DIR) | cut -f1), x86_64 and aarch64"
+	@$(MAKE) --no-print-directory ANDROID_ABI=armeabi-v7a build-session-android/armeabi-v7a/libbeerssh_session.so
+	@$(MAKE) --no-print-directory $(ANDROID_HELPER_DIR)/x86_64 $(ANDROID_HELPER_DIR)/aarch64 $(ANDROID_HELPER_DIR)/armv7l
+	@echo "android-session-helpers: $$(du -sh $(ANDROID_HELPER_DIR) | cut -f1), x86_64, aarch64 and armv7l"
 
 
 # Copied rather than symlinked: androiddeployqt packages what it finds in
@@ -2231,7 +2255,7 @@ check-apk: android
 # bssh_platform_desktop::font_directory checks after the build tree), and
 # without the .desktop entry, the AppStream metadata and an icon the app
 # is invisible to every software centre and most launchers.
-install: $(ARTIFACTS) $(SESSION_BIN)
+install: $(ARTIFACTS) $(SESSION_BIN) session-helpers
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
 	install -m 0755 $(BSSH_BIN) $(DESTDIR)$(PREFIX)/bin/$(TARGET)
 
@@ -2254,6 +2278,11 @@ install: $(ARTIFACTS) $(SESSION_BIN)
 	# a server has no use for the terminal and its Qt.
 	install -m 0755 $(SESSION_BIN) $(DESTDIR)$(PREFIX)/bin/beerssh-session
 	install -m 0644 src/session/beerssh-session.1 $(DESTDIR)$(PREFIX)/share/man/man1/beerssh-session.1
+	# And the ones BeerSSH sends to servers of other kinds. Not executable:
+	# nothing here runs them, and strip would not know them.
+	mkdir -p $(DESTDIR)$(PREFIX)/lib/beerssh/session
+	$(foreach each,$(HELPER_MACHINES),mkdir -p $(DESTDIR)$(PREFIX)/lib/beerssh/session/$(each) && \
+		install -m 0644 $(HELPER_DIR)/$(each)/beerssh-session $(DESTDIR)$(PREFIX)/lib/beerssh/session/$(each)/beerssh-session &&) :
 
 	# Where bash-completion looks for a per-command file, and it loads it
 	# on demand rather than at every shell start -- which is why the name
@@ -2446,6 +2475,11 @@ uninstall:
 	for n in $(ICON_SIZES); do \
 		rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps/$(APP_ID).png; \
 	done
+	for m in x86_64 aarch64 armv7l; do \
+		rm -f $(DESTDIR)$(PREFIX)/lib/beerssh/session/$$m/beerssh-session; \
+		rmdir $(DESTDIR)$(PREFIX)/lib/beerssh/session/$$m 2>/dev/null || true; \
+	done
+	rmdir $(DESTDIR)$(PREFIX)/lib/beerssh/session $(DESTDIR)$(PREFIX)/lib/beerssh 2>/dev/null || true
 	rm -rf $(DESTDIR)$(PREFIX)/share/beerssh
 
 # clean removes intermediates only; $(TARGET) survives, matching the split

@@ -1,0 +1,4 @@
+# Programs BeerSSH copies to servers of other kinds and never runs here;
+# static, since what libraries a server has is not known.
+beerssh: binary-from-other-architecture [usr/lib/beerssh/session/*]
+beerssh: statically-linked-binary [usr/lib/beerssh/session/*]

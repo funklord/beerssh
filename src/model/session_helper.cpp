@@ -23,6 +23,8 @@ QString &test_directory() {
 QString machine_name(const QString &machine) {
 	if (machine == QLatin1String("amd64") || machine == QLatin1String("x86_64")) return QStringLiteral("x86_64");
 	if (machine == QLatin1String("arm64") || machine == QLatin1String("aarch64")) return QStringLiteral("aarch64");
+	/* A 32-bit system on a newer ARM; an ARMv6 tries it and says it cannot. */
+	if (machine == QLatin1String("armv8l") || machine == QLatin1String("armv6l")) return QStringLiteral("armv7l");
 	return machine;
 }
 
@@ -65,10 +67,11 @@ QString bssh_session_helper_for(const QString &system, const QString &machine) {
 		return QFile::copy(packed, out) ? out : QString();
 #else
 		const QString beside = QCoreApplication::applicationDirPath();
-		places << beside + QStringLiteral("/../share/beerssh/session/") + name;
+		places << beside + QStringLiteral("/../lib/beerssh/session/") + name;
 		/* This machine's own, as installed and as built. */
 		if (machine_name(QSysInfo::buildCpuArchitecture()) == name)
 			places << beside << beside + QStringLiteral("/build");
+		places << beside + QStringLiteral("/build/helpers/") + name;
 #endif
 	}
 	for (const QString &place : std::as_const(places)) {
