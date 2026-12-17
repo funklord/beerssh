@@ -1,3 +1,19 @@
+beerssh (1.02-023) unstable; urgency=medium
+
+  * Android: Back swiped from the edge beside an open prompt closes the
+    prompt. It mostly left the app, with the prompt still up.
+  * Android: a link opened while the app is slow to start no longer connects
+    twice and asks for the host key twice.
+  * Android: with a keyboard of its own, Enter opens the host chosen with
+    the arrows, Menu or Shift+F10 its menu, and Enter in the host editor
+    adds the host.
+  * The on-screen keyboard's page button is lettered as large as its keys.
+  * A tap is not taken for a long press when the app was busy.
+  * No two entries of a menu have the same letter, so each opens with its
+    own: Pane with N, Session with E, Text Size with Z, Show Files with I.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 20:30:00 +0100
+
 beerssh (1.02-022) unstable; urgency=medium
 
   * A terminal's Pane menu moves it to another workspace, for a phone and
