@@ -405,6 +405,8 @@ private slots:
 	void the_keyboard_goes_to_the_workspace_tapped();
 	void closing_a_panel_gives_the_keyboard_back();
 	void no_menu_gives_a_letter_to_two_entries();
+	void a_keyboard_alone_opens_a_host_on_a_phone();
+	void enter_in_a_field_adds_the_host();
 	void a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled();
 	void workspaces_come_back_after_a_restart();
 	void tile_all_gives_every_pane_the_same_size();

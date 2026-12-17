@@ -2994,6 +2994,12 @@ quirks on Android.
   which is what shows the subscription is load-bearing rather than
   decorative.
 
+**The host list takes one too (2026-12-17).** Its rows opened on a tap alone,
+so a phone with a keyboard could type in a terminal and not open one: Enter
+did nothing. The arrows find a row, Enter or Space opens it, and Menu or
+Shift+F10 is the hold; the list has the keys as it comes up
+(`a_keyboard_alone_opens_a_host_on_a_phone`).
+
 ### 6.2 On-screen keyboard strategy (touch platforms)
 
 **Space where space is, and labels sized to the key -- [softkeys 757ad21,

@@ -2,6 +2,7 @@
 #include "ui/host_editor.h"
 #include "model/key_ring.h"
 
+#include <QAbstractSpinBox>
 #include <QCheckBox>
 #include <QComboBox>
 
@@ -404,6 +405,14 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	m_save->setMinimumHeight(BSSH_BUTTON_HEIGHT_DP);
 	cancel->setMinimumHeight(BSSH_BUTTON_HEIGHT_DP);
 	m_save->setDefault(true);
+	/* Which a dialog does for its default button, and a page does not: drawn
+	 * as the one Enter presses, it was not. The fields that are lists keep
+	 * Enter for choosing. */
+	for (QLineEdit *field : findChildren<QLineEdit *>()) {
+		if (qobject_cast<QComboBox *>(field->parentWidget()) || qobject_cast<QAbstractSpinBox *>(field->parentWidget()))
+			continue;
+		connect(field, &QLineEdit::returnPressed, m_save, [this] { m_save->click(); });
+	}
 
 	/*
 	 * Full-width and stacked rather than a right-aligned row: a phone is

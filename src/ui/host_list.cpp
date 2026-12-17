@@ -12,6 +12,7 @@
 #include <QResizeEvent>
 #include <QScroller>
 #include <QEvent>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -194,7 +195,45 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
 		on_row_menu(m_list->viewport()->mapFromGlobal(at));
 	});
 
+	m_list->installEventFilter(this);
+
 	reload();
+}
+
+bool bssh_host_list::eventFilter(QObject *watched, QEvent *event) {
+	if (watched != m_list || event->type() != QEvent::KeyPress) return QWidget::eventFilter(watched, event);
+
+	const auto *key = static_cast<QKeyEvent *>(event);
+	const QListWidgetItem *item = m_list->currentItem();
+	if (!item || item->isHidden()) return false;
+	switch (key->key()) {
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+	case Qt::Key_Space:
+	case Qt::Key_Select:
+		/* Held down it repeats, and would open one after another. */
+		if (!key->isAutoRepeat()) on_row_activated();
+		return true;
+	case Qt::Key_F10:
+		if (!(key->modifiers() & Qt::ShiftModifier)) return false;
+		Q_FALLTHROUGH();
+	case Qt::Key_Menu:
+		on_row_menu(m_list->visualItemRect(item).center());
+		return true;
+	default:
+		return false;
+	}
+}
+
+void bssh_host_list::showEvent(QShowEvent *event) {
+	QWidget::showEvent(event);
+	const QWidget *has = window()->focusWidget();
+	if (has && isAncestorOf(has)) return;
+	const bool chosen = m_list->currentRow() >= 0;
+	m_list->setFocus();
+	/* Qt makes the first row the current one with it, and a row nothing
+	 * chose is not to look chosen. The first arrow goes to it all the same. */
+	if (!chosen) m_list->setCurrentRow(-1);
 }
 
 void bssh_host_list::resizeEvent(QResizeEvent *event) {
@@ -387,6 +426,7 @@ void bssh_host_list::style_add_button() {
 	m_add->setStyleSheet(QStringLiteral(
 	        "QToolButton { border-radius: 28px; background: %1; color: %2;"
 	        " font-size: 28px; }"
+	        "QToolButton:focus { border: 3px solid %2; }"
 	        "QToolButton:pressed { background: %3; }")
 	                              .arg(accent.name(),
 	                                    palette().color(QPalette::HighlightedText).name(),

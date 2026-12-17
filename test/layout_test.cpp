@@ -18710,8 +18710,7 @@ void layout_test::a_held_corner_steps_aside_on_touch() {
 
 	/* Held, then lifted: aside, and the hold chose no mode. */
 	QTest::mousePress(drum, Qt::LeftButton, Qt::NoModifier, drum->rect().topLeft() + QPoint(2, 2));
-	QTest::qWait(700);
-	QTest::mouseRelease(drum, Qt::LeftButton, Qt::NoModifier, drum->rect().topLeft() + QPoint(2, 2));
+	QTest::mouseRelease(drum, Qt::LeftButton, Qt::NoModifier, drum->rect().topLeft() + QPoint(2, 2), 700);
 	QTRY_VERIFY(view->corner_aside());
 	QVERIFY(!view->corner()->isVisible());
 	QCOMPARE(view->corner()->selector()->mode(), mode);
@@ -19311,6 +19310,77 @@ void layout_test::the_menu_moves_a_terminal_to_another_workspace() {
 	QCOMPARE(layout->workspace_of(w.b), layout->workspace_of(w.c));
 	QCOMPARE(layout->current_workspace(), layout->workspace_of(w.b));
 	QCOMPARE(window.panes()->focused_session(), w.b);
+}
+
+void layout_test::a_keyboard_alone_opens_a_host_on_a_phone() {
+	/* Sec 6.1: a Bluetooth keyboard is fully usable. Enter did nothing here. */
+	const forced_touch_t phone(1);
+	QTemporaryDir dir;
+	bssh_profile_store store(dir.filePath(QStringLiteral("hosts.ini")));
+	for (const char *name : { "first", "second" }) {
+		bssh_profile_t one = bssh_profile_t::from_target(QStringLiteral("me@%1.example.com").arg(QLatin1String(name)));
+		one.name = QString::fromLatin1(name);
+		QVERIFY(store.save(one) > 0);
+	}
+	bssh_host_list list(&store);
+	list.resize(400, 700);
+	QStringList opened;
+	connect(&list, &bssh_host_list::open_requested, &list, [&opened](const bssh_profile_t &host) { opened << host.name; });
+	list.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&list));
+	list.activateWindow();
+	QListWidget *rows = list.findChild<QListWidget *>();
+	QVERIFY(rows);
+	QTRY_VERIFY(rows->hasFocus());
+
+	const auto press = [](int key, Qt::KeyboardModifiers with = Qt::NoModifier) {
+		QTest::keyClick(QApplication::focusWidget(), Qt::Key(key), with);
+	};
+	const auto to = [rows, &press](const QString &name) {
+		for (int i = 0; i < rows->count(); ++i) {
+			press(i == 0 ? Qt::Key_Home : Qt::Key_Down);
+			if (rows->currentItem() && rows->currentItem()->text().startsWith(name)) return true;
+		}
+		return false;
+	};
+	QVERIFY(to(QStringLiteral("second")));
+	press(Qt::Key_Return);
+	QCOMPARE(opened, QStringList{ QStringLiteral("second") });
+
+	/* And what a hold gives, by the key for it. */
+	QVERIFY(to(QStringLiteral("first")));
+	QSignalSpy edit(&list, &bssh_host_list::edit_requested);
+	for (const bool menu_key : { true, false }) {
+		bool shown = false;
+		QTimer::singleShot(200, &list, [&shown] {
+			QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+			if (!menu) return;
+			shown = true;
+			QTest::keyClick(menu, Qt::Key_Down);
+			QTest::keyClick(menu, Qt::Key_Return);
+		});
+		if (menu_key) press(Qt::Key_Menu);
+		else press(Qt::Key_F10, Qt::ShiftModifier);
+		QTRY_VERIFY(shown);
+	}
+	QCOMPARE(edit.count(), 2);
+	QCOMPARE(opened.size(), 1);
+}
+
+void layout_test::enter_in_a_field_adds_the_host() {
+	const forced_touch_t phone(1);
+	bssh_host_editor editor;
+	editor.resize(400, 700);
+	editor.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&editor));
+	QSignalSpy saved(&editor, &bssh_host_editor::save_requested);
+
+	QLineEdit *first = qobject_cast<QLineEdit *>(QApplication::focusWidget());
+	if (!first) first = editor.findChild<QLineEdit *>();
+	QVERIFY(first);
+	QTest::keyClicks(first, QStringLiteral("me@example.com"));
+	QTest::keyClick(first, Qt::Key_Return);
+	QCOMPARE(saved.count(), 1);
 }
 
 void layout_test::no_menu_gives_a_letter_to_two_entries() {
