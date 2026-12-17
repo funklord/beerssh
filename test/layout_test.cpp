@@ -19414,6 +19414,69 @@ void layout_test::a_chord_opens_the_terminals_menu() {
 	}
 }
 
+void layout_test::files_over_a_terminal_have_its_keys() {
+#ifdef Q_OS_WIN
+	QSKIP("no local shell's files here");
+#endif
+	QTemporaryDir here;
+	QVERIFY(QDir(here.path()).mkpath(QStringLiteral("inner/deep")));
+	const QString top = QFileInfo(here.path()).canonicalFilePath();
+	const forced_touch_t as(1);
+	bssh_main_window window;
+	window.resize(780, 560);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	bssh_session *local = window.registry()->create(bssh_profile_t::local_shell());
+	window.adopt_session(local);
+	window.activateWindow();
+	QTRY_VERIFY(window.isActiveWindow());
+	local->connect_to_host();
+	local->set_file_panel_path(top);
+	window.panes()->set_file_panel_open(local, true);
+	QTRY_VERIFY(window.panes()->file_panel_shown());
+	QPointer<bssh_file_panel> files = window.panes()->findChild<bssh_file_panel *>();
+	QVERIFY(files);
+	QTreeWidget *list = files->findChild<QTreeWidget *>();
+	QVERIFY(list);
+	QTRY_VERIFY(list->hasFocus());
+	QTRY_COMPARE(files->path(), top);
+
+	/* In, in again by the arrows, and up. */
+	QTRY_COMPARE(list->topLevelItemCount(), 1);
+	QTest::keyClick(list, Qt::Key_Down);
+	QTest::keyClick(list, Qt::Key_Return);
+	QTRY_COMPARE(files->path(), top + QStringLiteral("/inner"));
+	QTest::keyClick(list, Qt::Key_Backspace);
+	QTRY_COMPARE(files->path(), top);
+
+	/* Nothing it has no use for reaches the shell out of sight. */
+	QSignalSpy typed(local->input_router(), &bssh_input_router::typed);
+	QTest::keyClick(list, Qt::Key_Tab, Qt::ControlModifier);
+	QTest::keyClick(list, Qt::Key_F5);
+	QTest::keyClick(list, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
+	QCOMPARE(typed.count(), 0);
+
+	/* But a chord that goes elsewhere does. */
+	QSignalSpy chord(local->input_router(), &bssh_input_router::shortcut_pressed);
+	QTest::keyClick(list, Qt::Key_PageDown, Qt::ControlModifier | Qt::AltModifier);
+	QCOMPARE(chord.count(), 1);
+
+	/* A rebuild leaves the keyboard with the files. */
+	window.panes()->rebuild();
+	QTRY_VERIFY(!files || files->isVisible());
+	QTRY_VERIFY(window.panes()->file_panel_shown());
+	files = window.panes()->findChild<bssh_file_panel *>();
+	QVERIFY(files);
+	list = files->findChild<QTreeWidget *>();
+	QTRY_VERIFY(list->hasFocus());
+
+	QTest::keyClick(list, Qt::Key_Escape);
+	QTRY_VERIFY(!window.panes()->file_panel_shown());
+	QTRY_VERIFY(window.panes()->view_for(local)->hasFocus());
+	local->disconnect_from_host();
+}
+
 void layout_test::a_keyboard_alone_opens_a_settings_page() {
 	const forced_touch_t phone(1);
 	bssh_main_window window;
@@ -19524,11 +19587,13 @@ void layout_test::closing_a_panel_gives_the_keyboard_back() {
 		/* The files, with the keyboard in their list. */
 		window.panes()->set_file_panel_open(only, true);
 		QTRY_VERIFY(window.panes()->file_panel_shown());
-		QTRY_VERIFY2(typing(), qPrintable(where("files opened")));
 		bssh_file_panel *files = window.panes()->findChild<bssh_file_panel *>();
 		QVERIFY(files);
 		QAbstractItemView *list = files->findChild<QAbstractItemView *>();
 		QVERIFY(list);
+		/* Over the terminal they have it at once, beside it when asked. */
+		if (touch) QTRY_VERIFY2(list->hasFocus(), qPrintable(where("files opened")));
+		else QTRY_VERIFY2(typing(), qPrintable(where("files opened")));
 		list->setFocus();
 		QVERIFY(list->hasFocus());
 		window.panes()->set_file_panel_open(only, false);

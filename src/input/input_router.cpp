@@ -415,6 +415,28 @@ bool bssh_input_router::is_stolen(int key, Qt::KeyboardModifiers modifiers) {
 	return false;
 }
 
+bool bssh_input_router::press_over_terminal(const QKeyEvent *event) {
+	for (const chord_t &chord : stolen_chords()) {
+		if (!chord_matches(chord, event->key(), event->modifiers())) continue;
+		switch (chord.action) {
+		case SHORTCUT_FOCUS_PANE_LEFT:
+		case SHORTCUT_FOCUS_PANE_RIGHT:
+		case SHORTCUT_NEW_TAB:
+		case SHORTCUT_NEW_WINDOW:
+		case SHORTCUT_MAXIMISE_PANE:
+		case SHORTCUT_TERMINALS_LIST:
+		case SHORTCUT_NEXT_WORKSPACE:
+		case SHORTCUT_PREVIOUS_WORKSPACE:
+		case SHORTCUT_TERMINAL_MENU:
+			emit shortcut_pressed(chord.action);
+			return true;
+		default:
+			return false;
+		}
+	}
+	return false;
+}
+
 bool bssh_input_router::handle_key(QKeyEvent *event) {
 	if (!m_emulator) return false;
 	emit typed();

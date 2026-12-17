@@ -12,6 +12,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -29,6 +30,7 @@
 
 #include <algorithm>
 
+#include "input/input_router.h"
 #include "model/session.h"
 #include "media/media_bytes.h"
 #include "media/media_player.h"
@@ -148,6 +150,7 @@ bssh_file_panel::bssh_file_panel(bssh_session *session, QWidget *parent)
 	/* Entries dragged out to a file manager (sec 6.4): the drag is the
 	 * panel's own, started from the list's viewport. */
 	m_list->viewport()->installEventFilter(this);
+	m_list->installEventFilter(this);
 	m_list->setContextMenuPolicy(Qt::CustomContextMenu);
 	m_list->header()->setStretchLastSection(false);
 	m_list->header()->setSectionResizeMode(NAME, QHeaderView::Stretch);
@@ -502,7 +505,70 @@ void bssh_file_panel::set_panel_width(int width) {
 	setFixedWidth(qMax(least, qMin(width, qMax(least, most))));
 }
 
+void bssh_file_panel::take_keyboard() {
+	/* Being closed, it gives the keyboard back instead. */
+	if (!m_overlay || !isVisible() || (m_session && !m_session->file_panel_open())) return;
+	if (parentWidget() && parentWidget()->hasFocus()) m_list->setFocus(Qt::OtherFocusReason);
+}
+
+bool bssh_file_panel::list_key(QKeyEvent *event) {
+	/* Before the list, to which Ctrl+Alt+PgDown is a PgDown. */
+	if (m_overlay && m_session && m_session->input_router()
+	    && m_session->input_router()->press_over_terminal(event)) return true;
+	const bssh_platform *platform = bssh_platform::instance();
+	QTreeWidgetItem *item = m_list->currentItem();
+	switch (event->key()) {
+	case Qt::Key_Return:
+	case Qt::Key_Enter:
+	case Qt::Key_Select:
+		/* itemActivated is for a desktop, where a tap is not it as well.
+		 * Held down it would open one directory after another. */
+		if (!platform || !platform->is_touch_primary()) return false;
+		if (item && !event->isAutoRepeat()) {
+			if (!item->isSelected()) m_list->setCurrentItem(item);
+			activate(item);
+		}
+		return true;
+	case Qt::Key_Backspace:
+		if (event->modifiers() != Qt::NoModifier) return false;
+		if (!event->isAutoRepeat()) m_up->click();
+		return true;
+	case Qt::Key_F10:
+		if (event->modifiers() != Qt::ShiftModifier) return false;
+		break;
+	case Qt::Key_Menu:
+		break;
+	default:
+		return false;
+	}
+	/* Where Qt makes a context menu of these it is left to. */
+	if (!platform || platform->menu_key_opens_menus()) return false;
+	const QRect row = item ? m_list->visualItemRect(item) : QRect();
+	const QPoint at = m_list->viewport()->mapToGlobal(row.isEmpty() ? QPoint() : row.center());
+	if (!event->isAutoRepeat())
+		QMetaObject::invokeMethod(this, [this, at] { show_menu(at); }, Qt::QueuedConnection);
+	return true;
+}
+
+void bssh_file_panel::keyPressEvent(QKeyEvent *event) {
+	/*
+	 * Over the terminal nothing the panel has no use for goes on to it: the
+	 * view is its parent, and typed into a shell nobody sees, Up and Enter
+	 * run the last command again.
+	 */
+	if (!m_overlay) {
+		QWidget::keyPressEvent(event);
+		return;
+	}
+	event->accept();
+	if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier) emit close_requested();
+	else if (m_session && m_session->input_router()) m_session->input_router()->press_over_terminal(event);
+}
+
 bool bssh_file_panel::eventFilter(QObject *watched, QEvent *event) {
+	if (m_overlay && watched == parentWidget() && event->type() == QEvent::FocusIn)
+		QMetaObject::invokeMethod(this, [this] { take_keyboard(); }, Qt::QueuedConnection);
+	if (watched == m_list && event->type() == QEvent::KeyPress) return list_key(static_cast<QKeyEvent *>(event));
 	if (m_overlay && watched == parentWidget() && event->type() == QEvent::Resize)
 		setGeometry(parentWidget()->rect());
 	if (watched == m_list->viewport()) {

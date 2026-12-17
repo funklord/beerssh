@@ -128,3 +128,17 @@ file = "src/ui/main_window.cpp"
 find = "\t\tshow_terminal_menu(m_terminal_view->menu_point());\n"
 replace = "\t\t{}\n"
 expect = "a_chord_opens_the_terminals_menu"
+
+[[sabotage]]
+name = "the shell keeps the keyboard under the files that cover it"
+file = "src/ui/file_panel.cpp"
+find = "\tif (parentWidget() && parentWidget()->hasFocus()) m_list->setFocus(Qt::OtherFocusReason);\n"
+replace = ""
+expect = "files_over_a_terminal_have_its_keys"
+
+[[sabotage]]
+name = "a key the files have no use for goes on to the hidden shell"
+file = "src/ui/file_panel.cpp"
+find = "\tif (!m_overlay) {\n\t\tQWidget::keyPressEvent(event);"
+replace = "\tif (true) {\n\t\tQWidget::keyPressEvent(event);"
+expect = "files_over_a_terminal_have_its_keys"

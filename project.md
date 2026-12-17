@@ -3015,6 +3015,14 @@ and Ctrl+Shift+M everywhere, since many keyboards have no such key:
 rebindable as `terminal-menu`, at the cursor
 (`a_chord_opens_the_terminals_menu`).
 
+**Files over a terminal have its keyboard (2026-12-17).** On a phone the file
+panel covers the terminal, and the keyboard stayed beneath: Up and Enter ran
+the last command again with nobody seeing it. The list has it now, whenever the
+terminal would; Enter opens, Backspace goes up, Menu is the file menu, Esc
+closes, and the chords to other panes, tabs and workspaces still go. Nothing
+else passes to the shell, a paste least of all
+(`files_over_a_terminal_have_its_keys`). Walked by keys on the emulator.
+
 ### 6.2 On-screen keyboard strategy (touch platforms)
 
 **Space where space is, and labels sized to the key -- [softkeys 757ad21,

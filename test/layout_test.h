@@ -409,6 +409,7 @@ private slots:
 	void enter_in_a_field_adds_the_host();
 	void a_keyboard_alone_opens_a_settings_page();
 	void a_chord_opens_the_terminals_menu();
+	void files_over_a_terminal_have_its_keys();
 	void a_workspace_opens_under_a_drag_and_closes_if_it_is_cancelled();
 	void workspaces_come_back_after_a_restart();
 	void tile_all_gives_every_pane_the_same_size();

@@ -797,6 +797,17 @@ void bssh_pane_container::refresh() {
 	if (!swap_one_pane(m_layout->visible_panes())) rebuild();
 }
 
+/*
+ * The terminal `has` is: itself, or the one its file panel lies over on a
+ * phone, where the keyboard is the panel's (sec 6.4).
+ */
+static bssh_terminal_view *typed_in_terminal(QWidget *has) {
+	if (auto *view = qobject_cast<bssh_terminal_view *>(has)) return view;
+	for (QWidget *at = has; at; at = at->parentWidget())
+		if (qobject_cast<bssh_file_panel *>(at)) return qobject_cast<bssh_terminal_view *>(at->parentWidget());
+	return nullptr;
+}
+
 void bssh_pane_container::defer_refresh(bool deferring) {
 	m_refresh_deferred = qMax(0, m_refresh_deferred + (deferring ? 1 : -1));
 	if (m_refresh_deferred || !m_refresh_owed) return;
@@ -855,7 +866,7 @@ bool bssh_pane_container::swap_one_pane(const QList<bssh_session *> &panes) {
 	 * sends it to whatever is next in the window, and what was typed after a
 	 * tap on a workspace's tab reached nothing (2026-12-17).
 	 */
-	const auto *typed_in = qobject_cast<bssh_terminal_view *>(window()->focusWidget());
+	const auto *typed_in = typed_in_terminal(window()->focusWidget());
 	const bool has_keyboard = typed_in && m_views.contains(typed_in);
 
 	m_rebuilding = true;
@@ -918,7 +929,7 @@ void bssh_pane_container::rebuild() {
 	 * keyboard of its own left them typing at nothing. Asked of the window,
 	 * which knows while it is not the active one.
 	 */
-	const auto *typed_in = qobject_cast<bssh_terminal_view *>(window()->focusWidget());
+	const auto *typed_in = typed_in_terminal(window()->focusWidget());
 	const bool has_keyboard = typed_in && m_views.contains(typed_in);
 
 	/*

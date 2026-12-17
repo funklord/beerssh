@@ -398,6 +398,14 @@ public:
 	 */
 	static bool is_stolen(int key, Qt::KeyboardModifiers modifiers);
 
+	/*
+	 * A key pressed in something that lies over the terminal, the file
+	 * panel on a phone: a chord that moves between panes, tabs and
+	 * workspaces is carried out as from the terminal, and true. Nothing
+	 * else is, a paste least of all: the terminal is out of sight.
+	 */
+	bool press_over_terminal(const QKeyEvent *event);
+
 	/* The built-in bindings, for showing a default and offering a reset. */
 	static const QList<chord_t> &default_chords();
 

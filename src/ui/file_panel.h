@@ -146,6 +146,7 @@ signals:
 
 protected:
 	bool eventFilter(QObject *watched, QEvent *event) override;
+	void keyPressEvent(QKeyEvent *event) override;
 	void dragEnterEvent(QDragEnterEvent *event) override;
 	void dropEvent(QDropEvent *event) override;
 
@@ -229,6 +230,10 @@ private:
 	QWidget *m_grip;
 	int m_drag_from = -1;
 	bool m_overlay = false;
+	/* The keyboard from the terminal beneath to the list, where the panel
+	 * covers it (sec 6.4); false for a key the list keeps to itself. */
+	void take_keyboard();
+	bool list_key(QKeyEvent *event);
 	int m_drag_width = 0;
 	QLineEdit *m_location;
 	QToolButton *m_up;
