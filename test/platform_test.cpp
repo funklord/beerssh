@@ -4,7 +4,12 @@
 #include <QLabel>
 #include <QPixmap>
 #include <QSettings>
+#include <QMenu>
+#include <QStyleFactory>
+#include <QImage>
 #include <QtTest>
+
+#include <memory>
 #include <QSignalSpy>
 
 #include "crash_trace.h"
@@ -414,6 +419,38 @@ void platform_test::the_system_scheme_is_never_unknown() {
 
 	/* Stable between calls -- a theme that flickers is worse than a wrong one. */
 	QCOMPARE(platform->system_appearance(), platform->system_appearance());
+}
+
+void platform_test::a_disabled_menu_entry_is_the_dim_one() {
+	/* On a dark desktop Fusion etched it in white beside its own grey, so what
+	 * could not be chosen was the brightest entry there (seen 2026-12-17). */
+	const std::unique_ptr<QStyle> fusion(QStyleFactory::create(QStringLiteral("Fusion")));
+	QVERIFY(fusion);
+	for (const bssh_appearance_t appearance : { BSSH_APPEARANCE_DARK, BSSH_APPEARANCE_LIGHT }) {
+		QMenu menu;
+		menu.setStyle(fusion.get());
+		menu.setPalette(bssh_theme::palette_for(appearance));
+		QAction *on = menu.addAction(QStringLiteral("Tile All"));
+		QAction *off = menu.addAction(QStringLiteral("Tile All"));
+		off->setEnabled(false);
+		menu.ensurePolished();
+		menu.resize(menu.sizeHint());
+		const QImage drawn = menu.grab().toImage();
+
+		/* How far from its ground the text of an entry goes. */
+		const auto contrast = [&](QAction *entry) {
+			const QRect at = menu.actionGeometry(entry).adjusted(4, 2, -4, -2);
+			const int ground = qGray(drawn.pixel(at.topLeft()));
+			int most = 0;
+			for (int y = at.top(); y <= at.bottom(); ++y)
+				for (int x = at.left(); x <= at.right(); ++x)
+					most = qMax(most, qAbs(qGray(drawn.pixel(x, y)) - ground));
+			return most;
+		};
+		QVERIFY2(contrast(on) > 100, qPrintable(QString::number(contrast(on))));
+		QVERIFY2(contrast(off) > 30 && contrast(off) < contrast(on) * 3 / 4,
+		         qPrintable(QStringLiteral("%1 against %2").arg(contrast(off)).arg(contrast(on))));
+	}
 }
 
 void platform_test::the_palettes_are_actually_light_and_dark() {

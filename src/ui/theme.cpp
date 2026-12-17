@@ -47,6 +47,19 @@ QPalette build_dark() {
 	p.setColor(QPalette::PlaceholderText, QColor(0x8a, 0x8f, 0x95));
 
 	/*
+	 * The shades an edge is drawn in, which Qt otherwise leaves at a light
+	 * palette's: Light stayed white. Fusion etches disabled text with it, a
+	 * copy one pixel down and right, so a menu's disabled entries were
+	 * doubled and the brightest thing in it. For those it is the ground.
+	 */
+	p.setColor(QPalette::Light, window.lighter(160));
+	p.setColor(QPalette::Midlight, window.lighter(130));
+	p.setColor(QPalette::Mid, window.darker(130));
+	p.setColor(QPalette::Dark, window.darker(160));
+	p.setColor(QPalette::Shadow, window.darker(300));
+	p.setColor(QPalette::Disabled, QPalette::Light, base);
+
+	/*
 	 * Disabled text needs its own colour in both palettes. Qt derives one
 	 * by blending toward the window colour, which on a dark palette lands
 	 * close enough to the enabled colour to make a greyed-out control

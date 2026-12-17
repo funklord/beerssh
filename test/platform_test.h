@@ -91,6 +91,7 @@ private slots:
 	 */
 	void a_long_failure_does_not_widen_the_window();
 	void the_system_scheme_is_never_unknown();
+	void a_disabled_menu_entry_is_the_dim_one();
 	void the_palettes_are_actually_light_and_dark();
 	void an_explicit_mode_ignores_the_system();
 	void the_theme_setting_survives_a_restart();
