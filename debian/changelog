@@ -1,3 +1,20 @@
+beerssh (1.02-021) unstable; urgency=medium
+
+  * A terminal can be dragged into another workspace: held over the
+    workspace's tab it opens that workspace, where it can be dropped beside
+    any terminal, or it is dropped on the tab itself.
+  * A dragged terminal says that Escape puts it back, and the right mouse
+    button does too; the workspace it came from is shown again.
+  * A screen reader is told what the terminal prints, as it comes, and that
+    a connection failed or is being made again.
+  * Android: TalkBack reads the terminal's screen, where it only said
+    "Terminal", and reads and presses what is in menus and dialogs. Closing
+    a menu no longer takes every control away from it.
+  * Android: with TalkBack on, an ssh:// link that asks for a password no
+    longer ends the app.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 17 Dec 2026 14:00:00 +0100
+
 beerssh (1.02-020) unstable; urgency=medium
 
   * Android: opening a menu, a drop-down list or a question no longer ends
