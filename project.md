@@ -15617,6 +15617,12 @@ followed a retired one follows none.
   loading the key: a key that silently fails to load looks exactly like a server
   refusing it. Only the **path** is stored, never key material — which is what
   lets it sit on the profile at all under §10.3.
+  **Hardware security keys** (`sk-ssh-ed25519`, `sk-ecdsa`): a file of one
+  holds no key, so it is named as one at the import page and passed over at a
+  connect, where a locked one was asked for a passphrase that could never be
+  right (2026-12-17). Through `ssh-agent`, which asks the device itself,
+  libssh offers such a key as any other by its source; **no login with one has
+  been tried**, for want of a key here.
   **Editable on both front doors** (§8.5, §14): "Private key file" beside the
   destination in the PuTTY-shaped dialog, with a Browse button starting in
   `~/.ssh` and no name filter, since a private key has no extension and

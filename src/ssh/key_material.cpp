@@ -61,6 +61,19 @@ bssh_key_read_t bssh_read_private_key(const QByteArray &text, const QString &pas
 	if (!start.startsWith("-----BEGIN"))
 		return refuse(QStringLiteral("This is not a private key."));
 
+	/*
+	 * A hardware security key's file holds no key, only what to ask the
+	 * device with. Told from its public half, which is readable without the
+	 * passphrase, and before one is asked for: any failure of a locked file
+	 * reads as a wrong passphrase below, so the right one was asked for over
+	 * and over, at every connect to a host whose config names such a file.
+	 */
+	const QByteArray body = QByteArray::fromBase64(start.mid(start.indexOf('\n') + 1)).left(256);
+	if (body.startsWith("openssh-key-v1")
+	    && (body.contains("sk-ssh-ed25519@openssh.com") || body.contains("sk-ecdsa-sha2-nistp256@openssh.com")))
+		return refuse(QStringLiteral("This key is in a hardware security key, and the file only says "
+		                             "which. BeerSSH cannot ask the device for it."));
+
 	/* With a line's end after the last line, which a paste often lacks and
 	 * the PEM reader wants. */
 	const QByteArray whole = start + '\n';

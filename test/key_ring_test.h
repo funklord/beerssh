@@ -22,6 +22,7 @@ private slots:
 	void an_imported_key_is_the_same_key();
 	void an_encrypted_key_asks_for_its_passphrase();
 	void what_is_not_a_private_key_is_named();
+	void a_security_keys_file_is_named_and_not_asked_a_passphrase();
 
 	void a_certificate_goes_to_its_own_key();
 	void a_certificate_of_no_use_is_explained();

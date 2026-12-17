@@ -188,6 +188,35 @@ void key_ring_test::an_encrypted_key_asks_for_its_passphrase() {
 	}
 }
 
+void key_ring_test::a_security_keys_file_is_named_and_not_asked_a_passphrase() {
+	/*
+	 * What ssh-keygen -t ed25519-sk writes under a passphrase: the kind is in
+	 * the public half, in the clear, and the rest is for the device. Made up
+	 * here as far as the kind, with nothing that could open behind it.
+	 */
+	for (const QByteArray &kind : { QByteArray("sk-ssh-ed25519@openssh.com"), QByteArray("sk-ecdsa-sha2-nistp256@openssh.com") }) {
+		const auto field = [](const QByteArray &value) {
+			const quint32 size = quint32(value.size());
+			return QByteArray(1, char(size >> 24)) + char(size >> 16) + char(size >> 8) + char(size) + value;
+		};
+		const QByteArray half = field(kind) + field(QByteArray(32, 'p')) + field("ssh:");
+		const QByteArray body = QByteArray("openssh-key-v1", 15) + field("aes256-ctr") + field("bcrypt")
+		                        + field(field(QByteArray(16, 's')) + QByteArray("\0\0\0\x10", 4))
+		                        + QByteArray("\0\0\0\1", 4) + field(half) + field(QByteArray(160, 'x'));
+		QByteArray text = "-----BEGIN OPENSSH PRIVATE KEY-----\n";
+		const QByteArray coded = body.toBase64();
+		for (int at = 0; at < coded.size(); at += 70) text += coded.mid(at, 70) + '\n';
+		text += "-----END OPENSSH PRIVATE KEY-----\n";
+
+		for (const QString &passphrase : { QString(), QStringLiteral("the right one") }) {
+			QByteArray key;
+			QString why;
+			QCOMPARE(bssh_read_private_key(text, passphrase, &key, &why), BSSH_KEY_UNREADABLE);
+			QVERIFY2(why.contains(QStringLiteral("hardware security key")), qPrintable(why));
+		}
+	}
+}
+
 void key_ring_test::what_is_not_a_private_key_is_named() {
 	const struct { QByteArray text; const char *says; } wrong[] = {
 		{ "PuTTY-User-Key-File-3: ssh-ed25519\nEncryption: none\n", "PuTTY" },

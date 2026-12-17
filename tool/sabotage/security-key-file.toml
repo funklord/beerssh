@@ -1,0 +1,7 @@
+# A hardware security key's file is named as one (ssh/key_material.cpp).
+[[sabotage]]
+name = "a security key's file is asked a passphrase"
+file = "src/ssh/key_material.cpp"
+find = "\tif (body.startsWith(\"openssh-key-v1\")\n"
+replace = "\tif (body.startsWith(\"nothing\")\n"
+expect = "a_security_keys_file_is_named_and_not_asked_a_passphrase"
