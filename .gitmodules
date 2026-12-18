@@ -20,3 +20,6 @@
 [submodule "flog"]
 	path = flog
 	url = https://github.com/funklord/flog.git
+[submodule "qtkit"]
+	path = qtkit
+	url = https://github.com/funklord/qtkit

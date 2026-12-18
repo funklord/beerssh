@@ -149,3 +149,10 @@ file = "src/ui/file_panel.cpp"
 find = "\tif (m_overlay && event->type() == QEvent::ShortcutOverride\n"
 replace = "\tif (false && event->type() == QEvent::ShortcutOverride\n"
 expect = "files_over_a_terminal_have_its_keys"
+
+[[sabotage]]
+name = "a screen reader is given Qt's menu"
+file = "src/ui/reader_menu.cpp"
+find = "\tif (!bssh_menus_in_window()) {\n"
+replace = "\tif (true) {\n"
+expect = "a_screen_reader_chooses_from_the_terminals_menu"

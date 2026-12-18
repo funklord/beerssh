@@ -1,4 +1,5 @@
 #include "ui/back_key.h"
+#include "ui/reader_menu.h"
 
 #include <QApplication>
 #include <QKeyEvent>
@@ -163,6 +164,7 @@ bool bssh_back_key::taken(bool press, bool repeat) {
 	}
 
 	QWidget *open = QApplication::activePopupWidget();
+	if (!open) open = bssh_open_menu_listing();
 	if (!open) open = QApplication::activeModalWidget();
 	/* Held down, it repeats; what it closed, it goes on having closed. */
 	if (!open) {

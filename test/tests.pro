@@ -59,6 +59,7 @@ INCLUDEPATH += $$PWD/../src $$PWD $$PWD/../vterm/include
 # include/ so "softkeys/keyboard.h" resolves. Not listed here a second
 # time, so a file softkeys adds needs no edit in this tree.
 include($$PWD/../softkeys/softkeys.pri)
+include($$PWD/../qtkit/qtkit.pri)
 
 # Where tool/fetch-fonts.sh puts the curated set (project.md sec 9.2).
 # The font tests skip themselves when it is not there, so a checkout that
@@ -243,6 +244,7 @@ SOURCES += \
     ../src/ui/terminal_accessible.cpp \
     ../src/ui/spoken_output.cpp \
     ../src/ui/list_keys.cpp \
+    ../src/ui/reader_menu.cpp \
     ../src/ui/theme.cpp \
     ../src/ui/terminal_view.cpp
 
@@ -415,6 +417,7 @@ HEADERS += \
     ../src/ui/terminal_accessible.h \
     ../src/ui/spoken_output.h \
     ../src/ui/list_keys.h \
+    ../src/ui/reader_menu.h \
     ../src/ui/theme.h \
     ../src/ui/terminal_view.h
 

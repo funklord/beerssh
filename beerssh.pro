@@ -189,6 +189,7 @@ SOURCES += \
     src/ui/terminal_accessible.cpp \
     src/ui/spoken_output.cpp \
     src/ui/list_keys.cpp \
+    src/ui/reader_menu.cpp \
     src/ui/theme.cpp \
     src/ui/terminal_view.cpp
 
@@ -303,6 +304,7 @@ HEADERS += \
     src/ui/terminal_accessible.h \
     src/ui/spoken_output.h \
     src/ui/list_keys.h \
+    src/ui/reader_menu.h \
     src/ui/theme.h \
     src/ui/terminal_view.h
 
@@ -321,6 +323,10 @@ INCLUDEPATH += $$PWD/vterm/include
 # include/ so "softkeys/keyboard.h" resolves. Not listed here a second
 # time, so a file softkeys adds needs no edit in this tree.
 include($$PWD/softkeys/softkeys.pri)
+
+# qtkit, the Qt Widgets pieces the private GUIs share, vendored the same way
+# (project.md sec 6.4): compiled in, and what is not called is dropped.
+include($$PWD/qtkit/qtkit.pri)
 
 # One archive per target: the host build is x86_64 and cannot go into an
 # arm64 library, which the first Android link demonstrated at length.

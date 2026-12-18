@@ -5048,6 +5048,23 @@ try on the foldable emulator. `BsshBackKey.java` takes it too, and it is put
 among Qt's events like every other key. 25 menus opened by it since, and no
 freeze.
 
+**Menus under TalkBack are listed in the window [FIXED 2026-12-18].** An
+entry of Qt's menu could not be found by touch: TalkBack was given the whole
+window, and the double tap that chooses closed the menu with nothing chosen,
+so a blind user had no menu at all. Qt's own lookup names the entry under the
+finger rightly, so the fault is further on, in Qt. While a screen reader runs
+on Android a menu is now a list at the bottom of the window, qtkit's sheet
+(`qtkit_sheet.h`, vendored as `qtkit/`), whose rows TalkBack reads and
+chooses, a submenu opened in place with a way back; everybody else keeps Qt's
+menus. `bssh_exec_menu` is where every menu opens
+(`a_screen_reader_chooses_from_the_terminals_menu`). Tried under TalkBack on
+the foldable emulator: Menus, Settings, Hosts and Settings, by exploring and
+double taps. **How to try it**: `adb shell input tap` goes past TalkBack's
+exploring and `uiautomator dump` suspends it, so either makes a menu seem
+usable or not regardless; touches through the emulator's console
+(`adb emu event mouse X Y 0 1`, then `0 0`) are a finger, and the control is
+Android's own Settings app.
+
 **The first quick tap on a drop-down opens it [FIXED 2026-12-10].** It did
 nothing, once for every box in the app, and the second tap worked. Qt opens
 the list on the press and then ignores releases for a moment, but starts

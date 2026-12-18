@@ -3,6 +3,7 @@
 #include "ui/host_list.h"
 
 #include "ui/list_keys.h"
+#include "ui/reader_menu.h"
 #include "ui/pane_corner.h"
 #include "ui/ssh_config_import.h"
 
@@ -471,7 +472,7 @@ void bssh_host_list::on_row_menu(const QPoint &where) {
 	QAction *edit = menu.addAction(QStringLiteral("Edit"));
 	QAction *remove = menu.addAction(QStringLiteral("Delete"));
 
-	const QAction *chosen = menu.exec(m_list->viewport()->mapToGlobal(where));
+	const QAction *chosen = bssh_exec_menu(&menu, m_list, m_list->viewport()->mapToGlobal(where));
 	if (chosen == edit) {
 		emit edit_requested(profile);
 		return;

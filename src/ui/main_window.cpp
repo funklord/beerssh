@@ -87,6 +87,7 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "model/settings_resolver.h"
 #include "ui/layout_manager.h"
 #include "ui/list_keys.h"
+#include "ui/reader_menu.h"
 #include "ui/find_bar.h"
 #include "ui/pane_bar.h"
 #include "ui/pane_container.h"
@@ -6140,7 +6141,7 @@ void bssh_main_window::show_corner_tabs(bssh_session *front, const QPoint &globa
 		}, Qt::QueuedConnection);
 	});
 	bssh_fit_menu_to_input(&menu);
-	menu.exec(global);
+	bssh_exec_menu(&menu, this, global);
 }
 
 /*
@@ -6189,6 +6190,8 @@ void bssh_main_window::show_corner_menu(const QPoint &global, bool terminal) {
 
 	QMenu menu(this);
 	menu.setObjectName(QStringLiteral("corner_menus"));
+	/* What a listing for a screen reader calls it, on its way back too. */
+	menu.setTitle(tr("Menus"));
 	if (m_terminals_have_entries) {
 		for (const bar_menu_t &each : m_bar_menus) {
 			QMenu *part = nullptr;
@@ -6201,7 +6204,7 @@ void bssh_main_window::show_corner_menu(const QPoint &global, bool terminal) {
 			if (part) bssh_fit_menu_to_input(part);
 		}
 		bssh_fit_menu_to_input(&menu);
-		menu.exec(global);
+		bssh_exec_menu(&menu, this, global);
 		return;
 	}
 	for (QAction *each : m_menu_bar->actions()) menu.addAction(each);
@@ -6217,7 +6220,7 @@ void bssh_main_window::show_corner_menu(const QPoint &global, bool terminal) {
 	 * answered with this width.
 	 */
 	if (!m_bar_placed) menu.setMinimumWidth(240);
-	menu.exec(global);
+	bssh_exec_menu(&menu, this, global);
 }
 
 /*
@@ -7666,7 +7669,7 @@ void bssh_main_window::offer_file_drop(const QStringList &paths, const QString &
 		disconnect(*answered);
 		if (!held) return;
 		QMenu *menu = build_drop_menu(this, held, found, int(paths.size()));
-		const QAction *chosen = menu->exec(global);
+		const QAction *chosen = bssh_exec_menu(menu, this, global);
 		act_on_drop_menu(menu, chosen, held, paths, as_text, found);
 		menu->deleteLater();
 	});
@@ -8236,7 +8239,7 @@ void bssh_main_window::show_terminal_menu(const QPoint &at) {
 	const QString link = m_terminal_view->link_at(m_terminal_view->mapFromGlobal(at));
 
 	QMenu *menu = build_terminal_menu(this, link);
-	const QAction *chosen = menu->exec(at);
+	const QAction *chosen = bssh_exec_menu(menu, this, at);
 	menu->deleteLater();
 
 	act_on_terminal_menu(menu, chosen, link);
@@ -8666,7 +8669,7 @@ void bssh_main_window::show_tab_menu(bssh_session *session, const QPoint &global
 	if (!menu) return;
 
 	QPointer<bssh_session> held = session;
-	const QAction *chosen = menu->exec(global);
+	const QAction *chosen = bssh_exec_menu(menu, this, global);
 	const QAction *duplicate = menu->findChild<QAction *>(QStringLiteral("tab_duplicate"));
 	const QAction *split = menu->findChild<QAction *>(QStringLiteral("tab_split"));
 	const QAction *close = menu->findChild<QAction *>(QStringLiteral("tab_close"));

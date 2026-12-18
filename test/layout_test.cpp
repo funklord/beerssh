@@ -68,6 +68,7 @@
 #include "softkeys/keyboard.h"
 #include "softkeys/keyboard_layout.h"
 #include "softkeys/resize_grip.h"
+#include "ui/reader_menu.h"
 #include "ui/input_selector.h"
 #include "ui/pane_corner.h"
 #include "input/input_router.h"
@@ -19494,6 +19495,53 @@ void layout_test::files_over_a_terminal_have_its_keys() {
 	QTRY_VERIFY(!window.panes()->file_panel_shown());
 	QTRY_VERIFY(window.panes()->view_for(local)->hasFocus());
 	local->disconnect_from_host();
+}
+
+void layout_test::a_screen_reader_chooses_from_the_terminals_menu() {
+	/* As on Android while TalkBack runs, where Qt's own cannot be chosen from. */
+	struct listed_t {
+		listed_t() { bssh_force_menus_in_window(1); }
+		~listed_t() { bssh_force_menus_in_window(-1); }
+	} listed;
+	const forced_touch_t as(1);
+	bssh_main_window window;
+	window.resize(780, 560);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	bssh_session *only = window.registry()->create(named(QStringLiteral("only")));
+	window.adopt_session(only);
+	bssh_terminal_view *view = window.panes()->view_for(only);
+	QVERIFY(view);
+
+	/* The rows the listing had, and Show Files chosen as a reader chooses:
+	 * selected, with no button down and no key. */
+	QStringList rows;
+	bool popup = false;
+	QTimer look;
+	connect(&look, &QTimer::timeout, &window, [&] {
+		/* Qt's own, which nothing here would close. */
+		if (QWidget *open = QApplication::activePopupWidget()) {
+			popup = true;
+			open->close();
+			return;
+		}
+		QListWidget *list = window.findChild<QListWidget *>(QStringLiteral("qtkit_sheet_list"));
+		if (!list || !list->isVisible() || !list->count()) return;
+		look.stop();
+		for (int row = 0; row < list->count(); ++row) {
+			rows << list->item(row)->text();
+			if (list->item(row)->text().startsWith(QStringLiteral("Show Files")))
+				list->selectionModel()->select(list->model()->index(row, 0), QItemSelectionModel::ClearAndSelect);
+		}
+	});
+	look.start(20);
+	QTest::keyClick(view, Qt::Key_M, Qt::ControlModifier | Qt::ShiftModifier);
+	QTRY_VERIFY2(!rows.isEmpty() || popup, "nothing was listed");
+	QVERIFY2(!popup, "Qt's menu was opened for a screen reader");
+	QVERIFY2(rows.join(QLatin1Char('|')).contains(QStringLiteral("Show Files")), qPrintable(rows.join(QLatin1Char('|'))));
+	QTRY_VERIFY2(window.panes()->file_panel_shown(), qPrintable(rows.join(QLatin1Char('|'))));
+	QTRY_VERIFY(!bssh_open_menu_listing());
 }
 
 void layout_test::a_keyboard_alone_opens_a_settings_page() {

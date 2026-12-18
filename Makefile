@@ -309,6 +309,28 @@ endif
 endif
 endif
 
+# qtkit, the Qt Widgets pieces the private GUIs share, the same way and for
+# the same reason: qmake reads qtkit.pri.
+QTKIT_DIR = qtkit
+
+ifneq ($(filter-out $(BSSH_VTERM_FREE_GOALS),$(or $(MAKECMDGOALS),all)),)
+ifeq ($(wildcard $(QTKIT_DIR)/qtkit.pri),)
+BSSH_QTKIT_FETCH := $(shell \
+	if [ ! -e .git ]; then \
+		echo "make: $(QTKIT_DIR)/ is empty and this is not a git checkout," >&2; \
+		echo "make:   so there is nothing to fetch it from." >&2; \
+	elif ! command -v git >/dev/null 2>&1; then \
+		echo "make: $(QTKIT_DIR)/ is empty and git is not installed." >&2; \
+	else \
+		echo "make: fetching the $(QTKIT_DIR) submodule" >&2; \
+		git submodule update --init $(QTKIT_DIR) >&2; \
+	fi)
+ifeq ($(wildcard $(QTKIT_DIR)/qtkit.pri),)
+$(error the $(QTKIT_DIR) submodule is missing and could not be fetched)
+endif
+endif
+endif
+
 VTERM_SRCS = $(wildcard $(VTERM_DIR)/src/*.c)
 VTERM_OBJS = $(patsubst $(VTERM_DIR)/src/%.c,$(VTERM_BUILD_DIR)/%.o,$(VTERM_SRCS))
 VTERM_BUILD_DIR ?= build-vterm
