@@ -21915,7 +21915,13 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   writes it when a session closes -- with the screen as it stood, which had
   not scrolled off yet and is the part most wanted, unless a program had
   the alternate screen up -- and on quit and on leaving the foreground,
-  since Android may end a backgrounded app unasked. A new session of the
+  since Android may end a backgrounded app unasked. **And on SIGTERM,
+  SIGINT and SIGHUP on the desktop (2026-12-20)**, through qtkit's stop
+  signals: a logout or `kill` had ended the process with nothing written.
+  It is written, and the signal then ends the process as before, since a
+  quit through the windows would ask about live sessions with nobody there
+  to answer; a second signal ends a hung one. Tried by hand: SIGTERM to the
+  app offscreen logged it and ended it by signal 15. A new session of the
   host gets it back before any output, under a line reading "-- kept from
   <date> --". Turning the option off, or deleting the host, deletes the
   file. A file that does not decode whole restores nothing. Guarded by

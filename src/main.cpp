@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QLoggingCategory>
 #include <QFile>
 #include <QIcon>
 #include <QStandardPaths>
@@ -34,6 +35,11 @@
 #include "ui/ordered_window.h"
 #include "ui/store_view.h"
 #include "ui/theme.h"
+#include "qtkit/qtkit_stop_signals.h"
+
+#include <csignal>
+
+Q_LOGGING_CATEGORY(bssh_stop_log, "bssh.stop", QtInfoMsg)
 
 /*
  * BeerSSH -- SSH terminal for Android and desktop (project.md sec 0.1).
@@ -749,6 +755,20 @@ int main(int argc, char *argv[]) {
 	                  [registry](Qt::ApplicationState state) {
 		if (state != Qt::ApplicationActive) registry->save_kept_scrollback();
 	});
+#ifndef Q_OS_ANDROID
+	/*
+	 * A logout, a shutdown or kill ended the process where it stood, and the
+	 * scrollback kept at quit was never written. It is written now, and then
+	 * the signal ends the process as it did before: quitting through the
+	 * windows would ask about live sessions, or go to the tray, with nobody
+	 * there to answer. The kept shells are processes of their own and stay.
+	 */
+	qtkit_on_stop_signals([registry](int signal) {
+		qCInfo(bssh_stop_log, "told to stop by signal %d: kept scrollback written, then ending", signal);
+		registry->save_kept_scrollback();
+		std::raise(signal);
+	});
+#endif
 
 	starting.release();
 	return app.exec();
