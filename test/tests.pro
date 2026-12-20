@@ -229,7 +229,6 @@ SOURCES += \
     ../src/media/media_mixer.cpp \
     ../src/media/media_audio.cpp \
     ../src/media/player_choice.cpp \
-    ../src/ui/find_bar.cpp \
     ../src/ui/input_selector.cpp \
     ../src/ui/pane_corner.cpp \
     ../src/ui/interface_scale.cpp \
@@ -407,7 +406,6 @@ HEADERS += \
     ../src/media/media_mixer.h \
     ../src/media/media_audio.h \
     ../src/media/player_choice.h \
-    ../src/ui/find_bar.h \
     ../src/ui/input_selector.h \
     ../src/ui/pane_corner.h \
     ../src/ui/input_mode.h \

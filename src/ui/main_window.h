@@ -49,7 +49,7 @@ class bssh_ordered_window;
 class bssh_pane_container;
 class bssh_tab_drop;
 class bssh_pane_bar;
-class bssh_find_bar;
+class qtkit_find_bar;
 class sk_key_row;
 class sk_keyboard;
 class sk_keyboard_switch;
@@ -1441,7 +1441,7 @@ private:
 
 	void queue_room();
 	bool m_room_queued = false;
-	bssh_find_bar *m_find_bar;
+	qtkit_find_bar *m_find_bar;
 
 	/*
 	 * The terminal the open find bar searches: the one focused when it

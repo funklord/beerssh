@@ -131,7 +131,7 @@
 #include "ui/divider_links.h"
 #include "media/player_choice.h"
 #include "media/media_player.h"
-#include "ui/find_bar.h"
+#include "qtkit/qtkit_find_bar.h"
 #include "ui/terminal_view.h"
 
 /*
@@ -2093,7 +2093,7 @@ void layout_test::the_find_chord_opens_a_bar_that_searches_the_pane() {
 	s->emulator()->feed(QByteArrayLiteral("find the treasure here\r\n"));
 	s->emulator()->feed(QByteArrayLiteral("and more filler"));
 
-	bssh_find_bar *bar = window.findChild<bssh_find_bar *>();
+	qtkit_find_bar *bar = window.findChild<qtkit_find_bar *>();
 	QVERIFY(bar);
 	QVERIFY2(bar->isHidden(), "the find bar is shown before it is asked for");
 
@@ -2115,9 +2115,9 @@ void layout_test::the_find_chord_opens_a_bar_that_searches_the_pane() {
 	QCOMPARE(view->current_find_index(), 1);
 
 	/* And the count came back to the bar. */
-	QLabel *status = bar->findChild<QLabel *>(QStringLiteral("find_status"));
+	QLabel *status = bar->findChild<QLabel *>(QStringLiteral("find_count"));
 	QVERIFY(status);
-	QCOMPARE(status->text(), QStringLiteral("1/1"));
+	QCOMPARE(status->text(), QStringLiteral("1 of 1"));
 
 	/* Escape closes the bar and forgets the matches. */
 	QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
@@ -7697,7 +7697,7 @@ void layout_test::a_touch_windows_pane_controls_reach_the_floor() {
 		QCoreApplication::processEvents();
 		drawer->set_open(true);
 		QCoreApplication::processEvents();
-		bssh_find_bar *find = window.findChild<bssh_find_bar *>();
+		qtkit_find_bar *find = window.findChild<qtkit_find_bar *>();
 		QVERIFY(find && find->isVisible() && drawer->isVisible());
 
 		QList<QWidget *> surfaces;
@@ -16219,7 +16219,7 @@ void layout_test::hover_leaves_a_text_field_and_the_find_bar_its_pane() {
 
 		QKeyEvent chord(QEvent::KeyPress, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
 		left->input_router()->handle_key(&chord);
-		bssh_find_bar *bar = window.findChild<bssh_find_bar *>();
+		qtkit_find_bar *bar = window.findChild<qtkit_find_bar *>();
 		QVERIFY(bar && !bar->isHidden());
 		QLineEdit *field = bar->findChild<QLineEdit *>(QStringLiteral("find_field"));
 		QVERIFY(field);
@@ -18479,7 +18479,7 @@ void layout_test::every_key_a_shell_uses_reaches_the_remote() {
 	fakes.last()->clear_written();
 	QTest::keyClick(window.windowHandle(), Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
 	QCoreApplication::processEvents();
-	bssh_find_bar *find = window.findChild<bssh_find_bar *>();
+	qtkit_find_bar *find = window.findChild<qtkit_find_bar *>();
 	QVERIFY2(find && find->isVisible(), "a stolen chord pressed through the window did nothing");
 	QVERIFY2(fakes.last()->written().isEmpty(), "a stolen chord reached the remote as well");
 }

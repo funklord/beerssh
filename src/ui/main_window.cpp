@@ -3,6 +3,7 @@
 #include <QSettings>
 #include <QApplication>
 #include <climits>
+#include "qtkit/qtkit_find_bar.h"
 #include "ui/interface_scale.h"
 #include "ui/touch_metrics.h"
 #include "softkeys/metrics.h"
@@ -90,7 +91,6 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "qtkit/qtkit_wrapping_label.h"
 #include "ui/list_keys.h"
 #include "ui/reader_menu.h"
-#include "ui/find_bar.h"
 #include "ui/pane_bar.h"
 #include "ui/pane_container.h"
 #include "ui/pane_corner.h"
@@ -803,14 +803,13 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	 * focused pane's; the window only routes the bar's query and steps to
 	 * whichever view has focus, and puts the count back.
 	 */
-	m_find_bar = new bssh_find_bar(m_terminal_page);
+	m_find_bar = new qtkit_find_bar(m_terminal_page);
 	layout->addWidget(m_find_bar, 0);
-	m_find_bar->hide();
-	connect(m_find_bar, &bssh_find_bar::search_changed,
-	         this, [this](const QString &query) { run_find(query); });
-	connect(m_find_bar, &bssh_find_bar::step_requested,
-	         this, [this](int direction) { step_find(direction); });
-	connect(m_find_bar, &bssh_find_bar::dismissed, this, [this] { close_find(); });
+	connect(m_find_bar, &qtkit_find_bar::search, this, [this](const QString &query, bool forward, bool anew) {
+		if (anew) run_find(query);
+		else step_find(forward ? 1 : -1);
+	});
+	connect(m_find_bar, &qtkit_find_bar::dismissed, this, [this] { close_find(); });
 
 	m_panes->set_prompt_runner([this](bssh_password_prompt &prompt) { return run_login_prompt(prompt); });
 	connect(m_panes, &bssh_pane_container::focus_changed,
@@ -3384,11 +3383,8 @@ void bssh_main_window::open_find() {
 
 	/* Opened again from another pane, the bar moves to that pane. */
 	m_find_session = m_panes ? m_panes->focused_session() : nullptr;
-	m_find_bar->show();
-	m_find_bar->take_focus();
-
-	/* Re-run the standing query against the pane now in focus. */
-	run_find(m_find_bar->query());
+	/* Shown, and the standing query run again against the pane now in focus. */
+	m_find_bar->begin();
 }
 
 bssh_terminal_view *bssh_main_window::find_view() const {
@@ -3427,8 +3423,7 @@ void bssh_main_window::update_find_status() {
 	if (!m_find_bar) return;
 
 	bssh_terminal_view *view = find_view();
-	m_find_bar->set_status(view ? view->current_find_index() : 0,
-	                        view ? view->find_match_count() : 0);
+	m_find_bar->set_result(view ? view->current_find_index() : 0, view ? view->find_match_count() : 0);
 }
 
 void bssh_main_window::ask_for_password(bssh_session *session) {

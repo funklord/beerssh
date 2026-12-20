@@ -2944,8 +2944,10 @@ quirks on Android.
   match above the viewport into view a third of the way down for context.
   Matches are highlighted amber -- the current one bright, the rest muted,
   applied AFTER the brightness slider so a night setting cannot dim the one
-  thing a search exists to make findable. The bar (`bssh_find_bar`) is a
-  plain control that emits the query and the step and reads back a count; the
+  thing a search exists to make findable. The bar is qtkit's
+  `qtkit_find_bar` since 2026-12-20 (ours, `bssh_find_bar`, went to qtkit
+  and came back with Shift+Enter for the previous match and the style's
+  arrows); a plain control that emits the query and the step and reads back a count; the
   window routes it to whichever pane has focus, the same split the input
   selector uses. A wrapped line is searched as one LOGICAL line: a row is
   joined with the continuation rows below it (the fact `line_is_continuation`
@@ -21851,7 +21853,9 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   link is still a build -- `bssh_platform::set_sleep_inhibited` asks logind
   for a `sleep:idle` block inhibitor on the system bus and
   `org.freedesktop.PowerManagement.Inhibit` on the session bus, both
-  asynchronously, and lets both go when the last one closes. The platform is
+  asynchronously, and lets both go when the last one closes. Since
+  2026-12-20 that is qtkit's `qtkit_awake` (the computer, not the screen),
+  which asks the desktop portal too and was ours before it went there. The platform is
   asked only when the answer changes, since the window asks on every
   registry change. Whether TDE's own power manager honours either was not
   checked. Guarded by `tool/sabotage/keep-awake.toml`, five edits.

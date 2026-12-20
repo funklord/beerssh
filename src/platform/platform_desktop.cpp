@@ -5,9 +5,6 @@
 #include <QDBusConnectionInterface>
 #include <QLoggingCategory>
 #include <QDBusMessage>
-#include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
-#include <QDBusUnixFileDescriptor>
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDBusVariant>
@@ -20,6 +17,7 @@
 #include <QSystemTrayIcon>
 
 #include "model/command_line.h"
+#include "qtkit/qtkit_awake.h"
 #include "term/colour_scheme.h"
 
 #include <QFile>
@@ -89,6 +87,7 @@ static bssh_appearance_t portal_appearance() {
 
 /* Notifications shown through the desktop's service, and what came back. */
 Q_LOGGING_CATEGORY(bssh_notify_log, "bssh.notify", QtInfoMsg)
+Q_LOGGING_CATEGORY(bssh_awake_log, "bssh.awake", QtInfoMsg)
 
 class bssh_platform_desktop : public bssh_platform {
 	Q_OBJECT
@@ -157,71 +156,13 @@ public:
 	 * the answer changed back is let go at once.
 	 */
 	void platform_set_sleep_inhibited(bool inhibit) override {
-		m_want_awake = inhibit;
-
-		if (!inhibit) {
-			m_logind_lock = QDBusUnixFileDescriptor();
-			if (m_pm_cookie != 0) {
-				QDBusMessage release = QDBusMessage::createMethodCall(
-				        QStringLiteral("org.freedesktop.PowerManagement"),
-				        QStringLiteral("/org/freedesktop/PowerManagement/Inhibit"),
-				        QStringLiteral("org.freedesktop.PowerManagement.Inhibit"),
-				        QStringLiteral("UnInhibit"));
-				release << m_pm_cookie;
-				QDBusConnection::sessionBus().asyncCall(release);
-				m_pm_cookie = 0;
-			}
-			return;
-		}
-
-		const QString why = QStringLiteral("A connected host asks to keep the computer awake");
-
-		if (QDBusConnection::systemBus().isConnected()) {
-			QDBusMessage call = QDBusMessage::createMethodCall(
-			        QStringLiteral("org.freedesktop.login1"),
-			        QStringLiteral("/org/freedesktop/login1"),
-			        QStringLiteral("org.freedesktop.login1.Manager"),
-			        QStringLiteral("Inhibit"));
-			call << QStringLiteral("sleep:idle") << QStringLiteral("BeerSSH") << why
-			     << QStringLiteral("block");
-			auto *watcher = new QDBusPendingCallWatcher(
-			        QDBusConnection::systemBus().asyncCall(call), this);
-			connect(watcher, &QDBusPendingCallWatcher::finished, this,
-			        [this](QDBusPendingCallWatcher *done) {
-				const QDBusPendingReply<QDBusUnixFileDescriptor> reply = *done;
-				if (m_want_awake && reply.isValid()) m_logind_lock = reply.value();
-				done->deleteLater();
-			});
-		}
-
-		if (QDBusConnection::sessionBus().isConnected()) {
-			QDBusMessage call = QDBusMessage::createMethodCall(
-			        QStringLiteral("org.freedesktop.PowerManagement"),
-			        QStringLiteral("/org/freedesktop/PowerManagement/Inhibit"),
-			        QStringLiteral("org.freedesktop.PowerManagement.Inhibit"),
-			        QStringLiteral("Inhibit"));
-			call << QStringLiteral("BeerSSH") << why;
-			auto *watcher = new QDBusPendingCallWatcher(
-			        QDBusConnection::sessionBus().asyncCall(call), this);
-			connect(watcher, &QDBusPendingCallWatcher::finished, this,
-			        [this](QDBusPendingCallWatcher *done) {
-				const QDBusPendingReply<uint> reply = *done;
-				if (reply.isValid()) {
-					if (m_want_awake) {
-						m_pm_cookie = reply.value();
-					} else {
-						QDBusMessage release = QDBusMessage::createMethodCall(
-						        QStringLiteral("org.freedesktop.PowerManagement"),
-						        QStringLiteral("/org/freedesktop/PowerManagement/Inhibit"),
-						        QStringLiteral("org.freedesktop.PowerManagement.Inhibit"),
-						        QStringLiteral("UnInhibit"));
-						release << reply.value();
-						QDBusConnection::sessionBus().asyncCall(release);
-					}
-				}
-				done->deleteLater();
-			});
-		}
+		/*
+		 * qtkit's (logind, the PowerManagement service, the desktop portal),
+		 * in place of our own since 2026-12-20: the computer only, the
+		 * screen may go dark. Nothing waits for an answer.
+		 */
+		qCInfo(bssh_awake_log, "keeping the computer awake: %s", inhibit ? "yes" : "no");
+		m_awake.set(inhibit, QStringLiteral("A connected host asks to keep the computer awake"));
 	}
 
 	QSize platform_screen_size() const override {
@@ -617,9 +558,7 @@ private:
 	QSystemTrayIcon *m_tray;
 
 	/* The sleep inhibition, as each of the two places that grant one returns it. */
-	bool m_want_awake = false;
-	QDBusUnixFileDescriptor m_logind_lock;
-	uint m_pm_cookie = 0;
+	qtkit_awake m_awake{ qtkit_awake::what::computer };
 };
 
 bssh_platform *bssh_platform::instance() {

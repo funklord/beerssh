@@ -61,7 +61,7 @@
 #include "ui/input_selector.h"
 #include "model/session_registry.h"
 #include "ui/pane_container.h"
-#include "ui/find_bar.h"
+#include "qtkit/qtkit_find_bar.h"
 #include "model/preset.h"
 #include <QWheelEvent>
 
@@ -6342,7 +6342,7 @@ void terminal_view_test::the_find_bars_count_is_told_when_the_matches_go() {
 	window.act_on_terminal_menu(menu, find);
 	delete menu;
 
-	bssh_find_bar *bar = window.findChild<bssh_find_bar *>();
+	qtkit_find_bar *bar = window.findChild<qtkit_find_bar *>();
 	QVERIFY(bar);
 	QLineEdit *field = bar->findChild<QLineEdit *>();
 	QVERIFY(field);
@@ -6612,7 +6612,7 @@ void terminal_view_test::the_edit_verbs_on_that_menu_act_too() {
 	QVERIFY2(emulator->take_output().contains(QByteArrayLiteral("pasted")),
 	          "Paste sent the remote nothing");
 
-	bssh_find_bar *bar = window.findChild<bssh_find_bar *>();
+	qtkit_find_bar *bar = window.findChild<qtkit_find_bar *>();
 	QVERIFY(bar);
 	QVERIFY2(!bar->isVisible(), "the find bar is up before anybody asked");
 
