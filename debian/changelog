@@ -1,3 +1,19 @@
+beerssh (1.02-026) unstable; urgency=medium
+
+  * New, as kitty has them: kitten transfer copies files and folders both
+    ways over the connection, each time asked about first; drag and drop
+    with a program that asks for it, Shift dropping the terminal's way;
+    several cursors where an editor edits in several places; and programs
+    are told when the colours turn dark or light (DEC 2031).
+  * A program may set the terminal's colours (OSC 4, 10 to 12, 17, 19,
+    kitty's OSC 21). Only how the terminal looks, nothing saved, and a
+    reset takes them back. Reading the clipboard stays refused.
+  * Find in the scrollback goes back a match with Shift+Enter.
+  * A logout, a shutdown or kill no longer loses the scrollback a host
+    keeps.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 20 Dec 2026 22:37:11 +0100
+
 beerssh (1.02-025) unstable; urgency=high
 
   * Security: output with seventeen or more parameters in one control
