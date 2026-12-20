@@ -971,6 +971,7 @@ void pty_session_test::a_named_session_is_joined_by_its_whole_name_or_started() 
 		++tried;
 		const auto open = [screen](const char *name) {
 			auto session = std::make_unique<bssh_pty_session>();
+			session->set_term(QStringLiteral("xterm-256color"));   /* CI has none */
 			session->set_command(bssh_mux_named_command(QString::fromLatin1(name), screen, !screen, true));
 			session->connect_to_host(QString(), 0, QString());
 			session->open_shell(80, 24);
