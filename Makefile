@@ -78,9 +78,10 @@
 #                        starts (needs adb; sec 12.2)
 #   make android-aab  -- the Android App Bundle Play takes, named and with
 #                        its versionCode reported; needs ANDROID_KEYSTORE
-#   make android-update -- the web-based updater's: BeerSSH that updates
-#                        itself, beersshd, and what the server offers, in
-#                        ANDROID_UPDATE_OUT (sec 19.8)
+#   make android-update -- the web-based updater's: BeerSSH and beersshd that
+#                        update themselves, and what the server offers, in
+#                        ANDROID_UPDATE_OUT (sec 19.8); signed by the holder
+#   make check-update -- what a phone believes of such an offer
 #   make android-check -- the Android preflight: kit, NDK, SDK, JDK
 #   make android-play-check -- read the bundle as Play would: signer,
 #                        targetSdk, versionCode, 16 KB alignment
@@ -1593,7 +1594,8 @@ check-fonts:
 # whoever has no SDK simply does not run this target.
 ANDROID_JAVA_SRC = $(wildcard android/src/se/vibes/beerssh/*.java \
                               android/src/org/qtproject/qt/android/*.java \
-                              android-sshd/src/se/vibes/beersshd/*.java)
+                              android-sshd/src/se/vibes/beersshd/*.java \
+                              android-update/src/se/vibes/update/*.java)
 
 # R, the class aapt makes from res/, is not made here: a stub per package,
 # naming the drawables the sources use, stands in, so code that sets a
@@ -2088,9 +2090,10 @@ android-aab: $(ANDROID_BUILD_DIR)/Makefile $(ANDROID_ASSETS)
 # which app, which version or which ABI they are holding. This copies it
 # out as beerssh-<version>-<abi>.apk.
 #
-# Signing. Set ANDROID_KEYSTORE (and ANDROID_KEY_ALIAS, plus ANDROID_KEYSTORE_PASS
-# and ANDROID_KEY_PASS in the environment) for a release build signed with
-# your own key. WITHOUT it the artifact is the debug-signed one, which
+# Signing. Set ANDROID_KEYSTORE and ANDROID_KEY_ALIAS for a release build
+# signed with your own key; its password is read from the .pass file beside
+# it, or else from QT_ANDROID_KEYSTORE_STORE_PASS and _KEY_PASS. WITHOUT
+# ANDROID_KEYSTORE the artifact is the debug-signed one, which
 # installs on any device and is exactly what you want for evaluation --
 # and is said out loud, because a debug-signed APK that gets mistaken for
 # a release build is a bad afternoon: Play rejects it, and every install
@@ -2131,6 +2134,11 @@ ifneq ($(ANDROID_KEYSTORE),)
 	@set -e; \
 	deploy=$$(sed -n '/^apk: apk_install_target/,+1p' $(ANDROID_BUILD_DIR)/Makefile | tail -1); \
 	if [ -z "$$deploy" ]; then echo "android: cannot find Qt's deploy command" >&2; exit 1; fi; \
+	pass="$(basename $(ANDROID_KEYSTORE)).pass"; \
+	if [ -r "$$pass" ]; then \
+		QT_ANDROID_KEYSTORE_STORE_PASS=$$(cat "$$pass"); QT_ANDROID_KEYSTORE_KEY_PASS=$$QT_ANDROID_KEYSTORE_STORE_PASS; \
+		export QT_ANDROID_KEYSTORE_STORE_PASS QT_ANDROID_KEYSTORE_KEY_PASS; \
+	fi; \
 	$$deploy --release --sign $(ANDROID_KEYSTORE) $(ANDROID_KEY_ALIAS)
 else
 	$(MAKE) -C $(ANDROID_BUILD_DIR) $(QMAKE_SUBMAKE) apk
@@ -2213,53 +2221,108 @@ android-sshd-aab android-sshd-screenshots android-sshd-store-screenshots:
 .PHONY: android-sshd android-sshd-install android-sshd-run android-sshd-log android-sshd-uninstall \
         android-sshd-aab android-sshd-screenshots android-sshd-store-screenshots
 
-# The web-based updater (project.md sec 19.8): BeerSSH built to update
-# itself from ANDROID_UPDATE_URL (BsshUpdater.java), beersshd as it is, and
+# The web-based updater (project.md sec 19.8): BeerSSH and beersshd, each
+# built to update itself from its ANDROID_UPDATE_URL (android-update/), and
 # what the holder's server offers written to ANDROID_UPDATE_OUT by
-# tool/update_out.py -- each APK, latest.txt and the page that installs it
-# from the phone's browser the first time. Signed as `make android` signs,
-# with the key the installed copies carry, or Android refuses the update.
-# Raise VERSION's build for each one put up; copy latest.txt up last.
+# tool/update_out.py: the APK, latest.txt, and the page that installs it from
+# the phone's browser the first time. Copy latest.txt up last. Raise
+# VERSION's build for each one put up.
+#
+# Each program has two keys of its own, outside any tree, in ANDROID_KEYS:
+# <program>-release.jks signs the APK, as every later one must be signed too,
+# its password beside it in .pass; <program>-publish.pem signs latest.txt. That
+# one's passphrase is the holder's and written nowhere, so signing is the last
+# step and one for a terminal: android-update-sign is that step alone.
+ANDROID_KEYS ?= $(HOME)/.android-keys
 ANDROID_UPDATE_OUT ?= build-android-update
-ANDROID_UPDATE_DEFAULT = http://vibes.se/beerssh/update/
-android-update: android-sshd
-	$(MAKE) --no-print-directory android ANDROID_UPDATE_URL=$(or $(ANDROID_UPDATE_URL),$(ANDROID_UPDATE_DEFAULT))
+ANDROID_UPDATE_SERVER ?= http://vibes.se
+ANDROID_RELEASE_KEY = $(ANDROID_KEYS)/$(ANDROID_PROGRAM)-release.jks
+ANDROID_PUBLISH_KEY = $(ANDROID_KEYS)/$(ANDROID_PROGRAM)-publish.pem
+ANDROID_PUBLISH_PUBLIC ?= packaging/android-update/$(ANDROID_PROGRAM)-publish.pub
+SSHD_ANDROID_UPDATE = $(SSHD_ANDROID) ANDROID_BUILD_DIR=build-sshd-android-$(ANDROID_ABI)-update
+
+android-update:
+	$(MAKE) --no-print-directory android-update-build
+	$(MAKE) --no-print-directory android-update-build $(SSHD_ANDROID_UPDATE)
+	$(MAKE) --no-print-directory android-update-sign
+
+# One program's package, offered by the step after it.
+android-update-build:
+	$(MAKE) --no-print-directory android ANDROID_KEYSTORE=$(ANDROID_RELEASE_KEY) ANDROID_KEY_ALIAS=$(ANDROID_PROGRAM) \
+		ANDROID_UPDATE_URL=$(or $(ANDROID_UPDATE_URL),$(ANDROID_UPDATE_SERVER)/$(ANDROID_PROGRAM)/update/)
+
+android-update-sign:
+	$(MAKE) --no-print-directory android-update-offer
+	$(MAKE) --no-print-directory android-update-offer $(SSHD_ANDROID_UPDATE)
+
+android-update-offer:
 	python3 tool/update_out.py \
-		build-android-$(ANDROID_ABI)-update/$(TARGET)-$(VERSION)-$(ANDROID_ABI).apk \
-		$$(ls -d $(ANDROID_SDK_ROOT)/build-tools/* | tail -1)/aapt2 $(ANDROID_UPDATE_OUT)/beerssh
-	python3 tool/update_out.py build-sshd-android-$(ANDROID_ABI)/$(SSHD_TARGET)-$(VERSION)-$(ANDROID_ABI).apk \
-		$$(ls -d $(ANDROID_SDK_ROOT)/build-tools/* | tail -1)/aapt2 $(ANDROID_UPDATE_OUT)/beersshd
+		$(patsubst %-update,%,$(ANDROID_BUILD_DIR))-update/$(ANDROID_PROGRAM)-$(VERSION)-$(ANDROID_ABI).apk \
+		$$(ls -d $(ANDROID_SDK_ROOT)/build-tools/* | tail -1)/aapt2 $(ANDROID_UPDATE_OUT)/$(ANDROID_PROGRAM) \
+		$(ANDROID_PUBLISH_KEY) $(ANDROID_PUBLISH_PUBLIC)
 
-.PHONY: android-update
+# The holder's, once for each program: asks for a passphrase, written
+# nowhere, and never replaces a key that is there. Losing it costs one
+# install by hand.
+android-publish-key:
+	$(MAKE) --no-print-directory android-publish-key-one
+	$(MAKE) --no-print-directory android-publish-key-one $(SSHD_ANDROID)
 
-# The package source of an updating build: android/ with what the updater
-# needs filled in at its two markers -- the install permission, the URL as
-# meta-data and the provider that hands the download to the installer --
-# and, for an http URL, leave to fetch from that one host in the clear.
-# Made afresh each build, in the build's own directory; refused if a marker
-# is gone, since the build would then quietly be one that never updates.
+android-publish-key-one:
+	@test ! -e "$(ANDROID_PUBLISH_KEY)" || { \
+		echo "android: $(ANDROID_PUBLISH_KEY) is there already, and is not replaced" >&2; exit 1; }
+	@echo "The key that signs what $(ANDROID_PROGRAM)'s phones are offered; its passphrase, twice:"
+	@umask 077; mkdir -p $(ANDROID_KEYS) && \
+	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out $(ANDROID_PUBLISH_KEY)
+	@echo "Once more, to take its public half out:"
+	@mkdir -p $(dir $(ANDROID_PUBLISH_PUBLIC))
+	@openssl pkey -in $(ANDROID_PUBLISH_KEY) -pubout -out $(ANDROID_PUBLISH_PUBLIC)
+	@chmod 644 $(ANDROID_PUBLISH_PUBLIC); echo "android: $(ANDROID_PUBLISH_PUBLIC) goes into the tree: commit it"
+
+# The key a program's packages are signed with from its first updating build
+# on, and Play's copy with it. Losing it ends that program's updates for good,
+# and a copy installed with another key has to be uninstalled first.
+#   make android-release-key                        BeerSSH's
+#   make android-release-key PROGRAM=beersshd       beersshd's
+android-release-key:
+	@$(MAKE) --no-print-directory android-release-key-one $(if $(filter $(SSHD_TARGET),$(PROGRAM)),$(SSHD_ANDROID))
+
+android-release-key-one:
+	@test ! -e "$(ANDROID_RELEASE_KEY)" || { \
+		echo "android: $(ANDROID_RELEASE_KEY) is there already, and is not replaced" >&2; exit 1; }
+	@umask 077; mkdir -p $(ANDROID_KEYS) && openssl rand -base64 24 > $(ANDROID_RELEASE_KEY:.jks=.pass) && \
+	keytool -genkeypair -keystore $(ANDROID_RELEASE_KEY) -storetype PKCS12 -alias $(ANDROID_PROGRAM) \
+		-keyalg RSA -keysize 4096 -validity 20000 -dname "CN=$(APP_ID)" \
+		-storepass:file $(ANDROID_RELEASE_KEY:.jks=.pass)
+	@echo "android: $(ANDROID_RELEASE_KEY), with its password beside it"
+
+# What a phone believes of an offer: tool/update_out.py's, read by the app's
+# own UpdateOffer.java on this machine, and wrong ones refused.
+check-update:
+	python3 tool/test_update.py
+
+.PHONY: android-update android-update-build android-update-sign android-update-offer android-publish-key \
+        android-publish-key-one android-release-key android-release-key-one check-update
+
+# The package source of an updating build: a copy of the program's own with
+# the updater added (tool/update_source.py), in the build's own directory.
+# Refused without both keys: a build without them would be one that never
+# updates, or that no later one can update.
 ANDROID_UPDATE_SOURCE = $(ANDROID_BUILD_DIR)/package-source
-ANDROID_UPDATE_HOST = $(firstword $(subst :, ,$(firstword $(subst /, ,$(patsubst https://%,%,$(patsubst http://%,%,$(ANDROID_UPDATE_URL)))))))
+ANDROID_PACKAGE_SOURCE = $(if $(filter $(SSHD_TARGET),$(ANDROID_PROGRAM)),android-sshd,android)
 .PHONY: android-update-source
 android-update-source:
-	@case "$(ANDROID_UPDATE_URL)" in https://?*/|http://?*/) ;; \
-	*) echo "android: ANDROID_UPDATE_URL must be an http(s) directory ending in a slash: $(ANDROID_UPDATE_URL)" >&2; exit 1 ;; esac
-	@case "$(ANDROID_BUILD_DIR)" in build-android-*-update) ;; \
-	*) echo "android: an updating build belongs in build-android-<abi>-update, not $(ANDROID_BUILD_DIR)" >&2; exit 1 ;; esac
-	rm -rf $(ANDROID_UPDATE_SOURCE)
+	@case "$(ANDROID_BUILD_DIR)" in build-*-update) ;; \
+	*) echo "android: an updating build belongs in a build directory ending in -update, not $(ANDROID_BUILD_DIR)" >&2; exit 1 ;; esac
+	@test -r "$(ANDROID_PUBLISH_PUBLIC)" || { \
+		echo "android: a self-updating build carries $(ANDROID_PUBLISH_PUBLIC), and there is none." >&2; \
+		echo "android:   The holder makes the key, once: make android-publish-key" >&2; exit 1; }
+	@test -n "$(ANDROID_KEYSTORE)" -a -r "$(ANDROID_KEYSTORE)" || { \
+		echo "android: a self-updating build needs the key every later update is signed with too," >&2; \
+		echo "android:   and there is no $(or $(ANDROID_KEYSTORE),ANDROID_KEYSTORE). make android-release-key makes it." >&2; exit 1; }
 	mkdir -p $(ANDROID_BUILD_DIR)
-	cp -r android $(ANDROID_UPDATE_SOURCE)
-	sed -i \
-		-e 's|^\s*<!-- bssh-update: permission.*|\t<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>|' \
-		-e 's|^\s*<!-- bssh-update: application.*|\t\t<meta-data android:name="se.vibes.beerssh.update_url" android:value="$(ANDROID_UPDATE_URL)"/>\n\t\t<provider android:name=".BsshUpdater$$Provider" android:authorities="se.vibes.beerssh.update" android:exported="false" android:grantUriPermissions="true"/>|' \
-		$(if $(filter http://%,$(ANDROID_UPDATE_URL)),-e 's|android:allowBackup="false"|android:allowBackup="false" android:networkSecurityConfig="@xml/bssh_update_network"|') \
-		$(ANDROID_UPDATE_SOURCE)/AndroidManifest.xml
-	$(if $(filter http://%,$(ANDROID_UPDATE_URL)),mkdir -p $(ANDROID_UPDATE_SOURCE)/res/xml && \
-		printf '<?xml version="1.0" encoding="utf-8"?>\n<network-security-config>\n\t<domain-config cleartextTrafficPermitted="true">\n\t\t<domain includeSubdomains="false">%s</domain>\n\t</domain-config>\n</network-security-config>\n' \
-		       '$(ANDROID_UPDATE_HOST)' > $(ANDROID_UPDATE_SOURCE)/res/xml/bssh_update_network.xml)
-	@grep -q 'REQUEST_INSTALL_PACKAGES' $(ANDROID_UPDATE_SOURCE)/AndroidManifest.xml && \
-	 grep -q 'se.vibes.beerssh.update_url' $(ANDROID_UPDATE_SOURCE)/AndroidManifest.xml || { \
-		echo "android: the updater's markers are gone from android/AndroidManifest.xml" >&2; exit 1; }
+	python3 tool/update_source.py $(ANDROID_PACKAGE_SOURCE) android-update $(ANDROID_UPDATE_SOURCE) \
+		$(APP_ID) "$(ANDROID_UPDATE_URL)" $(ANDROID_PUBLISH_PUBLIC)
 
 # sec 12.2's other half for Android: is it signed by who you think, and
 # does the artifact install and run?

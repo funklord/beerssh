@@ -92,7 +92,8 @@ android {
         error("Android dependencies are missing. Run: tool/build-deps-android.sh $$QT_ARCH")
     }
 
-    ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android-sshd
+    isEmpty(BSSH_PACKAGE_SOURCE): ANDROID_PACKAGE_SOURCE_DIR = $$PWD/android-sshd
+    else: ANDROID_PACKAGE_SOURCE_DIR = $$BSSH_PACKAGE_SOURCE
 
     # The session helper (src/sshd/sshd_platform_android.cpp) and the
     # fuzznet host (src/sshd/fuzznet_main.c), built by the Makefile for this

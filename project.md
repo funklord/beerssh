@@ -23176,47 +23176,57 @@ special way though adb or edit permissions". Updates are to go both by this
 and by a web-based updater, as fuzzypickles' `android-update` builds
 one.
 
-**The web-based updater [BUILT 2026-12-13].** The holder's name for it,
-given when a session called it "the browser route". `make android-update` builds
-BeerSSH with the updater on and beersshd as it is, and writes what the
-holder's server offers to `ANDROID_UPDATE_OUT`
-(`build-android-update/beerssh` and `/beersshd`): each APK named by its
-versionCode, a `latest.txt` with the code, size and SHA-256, and an
-`index.html` to open on the phone the first time, from
-`tool/update_out.py`, which reads the package from the APK and refuses a
-versionCode not above what the directory already offers. Copying up is the
-holder's, `latest.txt` last.
+**The web-based updater [BUILT 2026-12-13; SIGNED, AND BEERSSHD'S TOO, 2026-12-20].**
+The holder's name for it, given when a session called it "the browser
+route". `make android-update` builds BeerSSH and beersshd, each with an
+updater in it (`android-update/`, package `se.vibes.update`, the same two
+classes for both), and writes what the holder's server offers to
+`ANDROID_UPDATE_OUT` (`build-android-update/beerssh` and `/beersshd`): the
+APK named by its versionCode, a signed `latest.txt`, and an `index.html` to
+open on the phone the first time. `tool/update_out.py` reads the package from
+the APK and refuses a versionCode not above what the directory already
+offers. Copying up is the holder's, `latest.txt` last.
 
-BeerSSH's updating build (`ANDROID_UPDATE_URL`, by default
-`http://vibes.se/beerssh/update/`, in `build-android-<abi>-update`) is
-`android/` with the install permission, the URL as meta-data and a
-provider added at two markers in a copy of it, and for an http URL leave
-to fetch from that one host in the clear. `BsshUpdater`, ported from
-fuzzypickles' `Updater.java`, then reads `latest.txt` a minute after the
-app starts and every six hours while it runs -- hours that count the
-phone's sleep since 2026-12-14, when one `Thread.sleep` of six was found to
-come round in about eleven on the Fold, which slept nearly half its time
-up; slept a minute at a time against `elapsedRealtime` now (fuzzypickles,
-whose updater has the same sleep, told) -- a higher versionCode is
-downloaded on an unmetered network only, checked against its size and
-digest, and offered in a notification whose tap opens Android's
-installer. Every other build -- the plain one, the Play bundle, whose
-policy forbids an app updating itself -- has none of it, and the updater
-does nothing there. The signature is the guard, not the server: Android
-installs over the app only an APK signed with its key, so the build signs
-as `make android` does, this account's debug key unless `ANDROID_KEYSTORE`
-names another, the key the phones' copies came with by adb. A different
-key would mean an uninstall, which erases hosts, keys and kept
-scrollback: changing to a release key is the holder's call, made once.
-The first move from a plain build to an updating one goes by the page in
-the phone's browser, since only an updating build asks the server; beersshd
-updates by that page each time, for now. **Seen on the API 36 emulator,
-2026-12-13**: an x86_64 updating build pointed at a local server offering
-its own APK as versionCode 102099 read `latest.txt` a minute after it
-started, downloaded and checked it, put up "BeerSSH 1.02-test is ready",
-and a tap opened Android's installer, which asked once to allow installs
-from BeerSSH and then "Do you want to update this app?"; Update installed
-it, the first-install date unchanged, so the app's data stayed.
+An updating build is a copy of the program's package source with the classes,
+the install permission, the URL (`http://vibes.se/<program>/update/`), the
+publishing key's public half and a provider added
+(`tool/update_source.py`), and for an http URL leave to fetch from that one
+host in the clear. The provider starts with the process and starts the
+checks: `latest.txt` a minute after the app starts and every six hours
+while it runs -- hours that count the phone's sleep since 2026-12-14, when one
+`Thread.sleep` of six came round in about eleven on the Fold. A higher
+versionCode is downloaded on an unmetered network only and offered in a
+notification whose tap opens Android's installer. **Every other build -- the
+plain one, the Play bundle, whose policy forbids an app updating itself --
+has no trace of it**, which `make check-update` holds; until 2026-12-20 the
+class was in all of them, idle.
+
+**The server is not believed; two keys are** (the holder, 2026-12-19). What
+is offered counts only where the **publishing key** signed it: ECDSA P-256
+with SHA-256, `latest.txt`'s last line, over every byte before it. And the
+APK only where, read as Android reads it, it is this app, the version said,
+newer than the one installed and signed with the installed app's key; any
+other is deleted and the log says why. Before, only the size and digest were
+checked, from the same server as the file. Android's own check at the install
+does not see to it: an APK of another name it offers as a new app, under our
+notification, and a debuggable app takes an older version.
+
+Both keys are each program's own, in `~/.android-keys` and in no tree:
+
+- `<program>-release.jks` signs the APK (`make android-release-key`), and
+  Play is to be given the same one. Losing it ends that program's updates.
+  **The copies on the phones are signed with this machine's debug key, so the
+  first updating build does not install over them: each has to be
+  uninstalled once, which erases its hosts, keys and kept scrollback.** The
+  holder has said to make that move in the first updating build.
+- `<program>-publish.pem` signs `latest.txt`. The holder makes it once
+  (`make android-publish-key`) and types its passphrase to publish, so
+  `make android-update` ends by asking, and `make android-update-sign` is that
+  step alone. Its public half is committed in `packaging/android-update/`;
+  until it is, an updating build is refused.
+
+`tool/test_update.py` has the app's own reader, compiled on the host, believe
+a true offer and refuse ten wrong ones.
 
 **What adb is used for here, and what beersshd can take over:** files, by
 SFTP (already); the system log and the system's own state, by this step; an

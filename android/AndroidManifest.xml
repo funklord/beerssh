@@ -106,7 +106,7 @@
 	             android:enableOnBackInvokedCallback="false"
 	             android:allowBackup="false"
 	             android:fullBackupOnly="false">
-		<!-- bssh-update: application (its URL and provider, likewise) -->
+		<!-- bssh-update: application (its URL, key and provider, likewise) -->
 
 		<!--
 			configChanges is load-bearing, not boilerplate: handling these

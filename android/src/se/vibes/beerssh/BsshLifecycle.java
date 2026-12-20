@@ -69,7 +69,6 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 		Application application = (Application) context.getApplicationContext();
 		application.registerActivityLifecycleCallbacks(new BsshLifecycle());
 		BsshExits.record(context);
-		BsshUpdater.start(context);
 		final Activity activity = BsshDisplayScale.activity();
 		if (activity != null) activity.runOnUiThread(() -> scale_watch(activity));
 	}

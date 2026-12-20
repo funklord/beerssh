@@ -1,31 +1,35 @@
 #!/usr/bin/env python3
-"""What goes on the holder's server for an update by the phone's browser.
+"""What goes on the holder's server for an update.
 
-    update_out.py APK AAPT2 OUTDIR
+    update_out.py APK AAPT2 OUTDIR PRIVATE_KEY_PEM PUBLIC_KEY_PEM
 
-The web-based updater (project.md sec 19.8, "The web-based updater"): an APK signed
-with the key of the one installed, with a higher versionCode, opens from the
-phone's browser and installs over it, keeping its data -- no debugging, no
-store. This writes what the server offers, reading the package name,
+The web-based updater (project.md sec 19.8): reading the package name,
 versionCode and versionName from the APK itself (aapt2), never from the
-Makefile's idea of them:
+Makefile's idea of them, this writes into OUTDIR
 
     <program>-<code>.apk   named per release, so a phone half-way through a
                            download never gets the tail of a newer one
-    latest.txt             the versionCode, size and digest, for a later
-                           self-updater or a script
-    index.html             the page opened on the phone to install it
+    latest.txt             what the installed app reads (UpdateOffer.java),
+                           signed
+    index.html             the page opened on the phone to install it first
 
-BeerSSH's and beersshd's go in OUTDIR/beerssh and OUTDIR/beersshd.
+BeerSSH's and beersshd's go in directories of their own.
 
 Refuses a versionCode that does not exceed the one OUTDIR already offers:
-Android will not install it as an update. Older packages are left, since a
-phone may be downloading one; delete them by name. Copy OUTDIR's contents
-up, latest.txt last.
+Android will not install it as an update. And an APK with no updater in it.
 
-After fuzzypickles' tool/update_out.py, which serves its self-updating build.
+latest.txt is signed by the program's publishing key, ECDSA P-256 with
+SHA-256 over every byte before its last line; openssl asks for the key's
+passphrase on the terminal, which makes this the holder's step. Nothing in
+OUTDIR changes where the key cannot sign, or where its signature does not
+verify by the half the app carries. Older packages are left, since a phone
+may be downloading one; delete them by name. Copy OUTDIR's contents up,
+latest.txt last.
+
+After fuzzypickles' tool of the same name, whose offers are of the same form.
 """
 
+import base64
 import hashlib
 import html
 import os
@@ -33,6 +37,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 PROGRAMS = {
 	"se.vibes.beerssh": ("beerssh", "BeerSSH", "An SSH client: terminals that survive the "
@@ -47,7 +52,31 @@ def badging(aapt2, apk):
 	m = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'", out, re.M)
 	if not m:
 		sys.exit("update_out: cannot read the package line from aapt2 for " + apk)
+	tree = subprocess.run([aapt2, "dump", "xmltree", "--file", "AndroidManifest.xml", apk],
+	                      check=True, capture_output=True, text=True).stdout
+	if m.group(1) + ".update_key" not in tree:
+		sys.exit("update_out: %s does not update itself; make android-update builds one that does" % apk)
 	return m.group(1), int(m.group(2)), m.group(3)
+
+
+def signed(text, private, public):
+	"""text with its last line added: the signature of all before it."""
+	if not os.path.isfile(private):
+		sys.exit("update_out: cannot sign: there is no %s.\n"
+		         "update_out:   The holder makes it, once: make android-publish-key" % private)
+	with tempfile.TemporaryDirectory() as work:
+		plain, sig = os.path.join(work, "plain"), os.path.join(work, "sig")
+		with open(plain, "wb") as f:
+			f.write(text)
+		if subprocess.run(["openssl", "dgst", "-sha256", "-sign", private, "-out", sig, plain]).returncode:
+			sys.exit("update_out: cannot sign with %s: no passphrase, or a wrong one. Nothing is offered.\n"
+			         "update_out:   The holder runs, in a terminal: make android-update-sign" % private)
+		if subprocess.run(["openssl", "dgst", "-sha256", "-verify", public, "-signature", sig, plain],
+		                  stdout=subprocess.DEVNULL).returncode:
+			sys.exit("update_out: %s is not the other half of %s, which the app carries. Nothing is offered."
+			         % (public, private))
+		with open(sig, "rb") as f:
+			return text + b"signature " + base64.b64encode(f.read()) + b"\n"
 
 
 def offered(outdir):
@@ -62,9 +91,9 @@ def offered(outdir):
 
 
 def main():
-	if len(sys.argv) != 4:
+	if len(sys.argv) != 6:
 		sys.exit(__doc__)
-	apk, aapt2, outdir = sys.argv[1:]
+	apk, aapt2, outdir, private, public = sys.argv[1:]
 	package, code, version = badging(aapt2, apk)
 	if package not in PROGRAMS:
 		sys.exit("update_out: %s is %s, neither BeerSSH nor beersshd" % (apk, package))
@@ -74,14 +103,16 @@ def main():
 		sys.exit("update_out: versionCode %d does not exceed %d, which %s already offers.\n"
 		         "update_out:   Raise VERSION (1.02-004 -> 1.02-005) and build again."
 		         % (code, before, outdir))
-	os.makedirs(outdir, exist_ok=True)
 	name = "%s-%d.apk" % (program, code)
-	shutil.copyfile(apk, os.path.join(outdir, name))
 	h = hashlib.sha256()
 	with open(apk, "rb") as f:
 		for block in iter(lambda: f.read(1 << 20), b""):
 			h.update(block)
 	size = os.path.getsize(apk)
+	manifest = signed(("%s-update 2\npackage %s\nversionCode %d\nversion %s\napk %s\nsize %d\nsha256 %s\n"
+	                   % (program, package, code, version, name, size, h.hexdigest())).encode(), private, public)
+	os.makedirs(outdir, exist_ok=True)
+	shutil.copyfile(apk, os.path.join(outdir, name))
 	page = """<!doctype html>
 <html lang="en">
 <head>
@@ -102,6 +133,8 @@ small { color: #666; }
 <p>When it has downloaded, open it. Your phone may ask whether to allow
 installing apps from your browser: allow it, then tap Install, or Update
 where it is installed already. What it holds is kept.</p>
+<p>You only do this once. After that %(title)s tells you itself when a new
+version is ready, and one tap installs it.</p>
 <p><small>%(mb).0f MB.</small></p>
 </body>
 </html>
@@ -109,10 +142,8 @@ where it is installed already. What it holds is kept.</p>
        "version": html.escape(version), "mb": size / 1e6}
 	with open(os.path.join(outdir, "index.html"), "w") as f:
 		f.write(page)
-	manifest = ("%s-update 1\nversionCode %d\nversion %s\napk %s\nsize %d\nsha256 %s\n"
-	            % (program, code, version, name, size, h.hexdigest()))
 	tmp = os.path.join(outdir, "latest.txt.new")
-	with open(tmp, "w") as f:
+	with open(tmp, "wb") as f:
 		f.write(manifest)
 	os.replace(tmp, os.path.join(outdir, "latest.txt"))
 	print("update_out: %s offers %s (versionCode %d), %d bytes" % (outdir, name, code, size))

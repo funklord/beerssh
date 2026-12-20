@@ -87,6 +87,7 @@
 		app is the holder's question, with READ_LOGS and DUMP.
 	-->
 	<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+	<!-- bssh-update: permission (the web-based updater's, sec 19.8: added by `make android-update` only) -->
 	<!-- Without it Android asks every time, its installer of record or not. -->
 	<uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
 
@@ -175,5 +176,6 @@
 			<meta-data android:name="android.support.FILE_PROVIDER_PATHS"
 			           android:resource="@xml/qtprovider_paths"/>
 		</provider>
+		<!-- bssh-update: application (its URL, key and provider, likewise) -->
 	</application>
 </manifest>

@@ -1,4 +1,4 @@
-package se.vibes.beerssh;
+package se.vibes.update;
 
 import android.Manifest;
 import android.app.Notification;
@@ -12,12 +12,12 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
@@ -25,51 +25,51 @@ import android.util.Log;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * The web-based updater (project.md sec 19.8; the holder's name for it,
  * 2026-12-13): a build that keeps itself current from the holder's web
- * server, ported from fuzzypickles' Updater.java.
+ * server. BeerSSH's and beersshd's both, so nothing here names either: the
+ * package, its label and what the build put in its manifest say which.
  *
- * ONLY A BUILD THAT WAS GIVEN A URL DOES ANYTHING. `make android-update`
- * puts it in the manifest as meta-data, with the install permission and the
- * provider below; every other build -- the emulator builds, the Play
- * bundle, whose policy forbids an app updating itself -- has neither, and
- * start() returns at once.
+ * ONLY A BUILD THAT WAS GIVEN A URL HAS THIS CLASS AT ALL. It lies outside
+ * both packages' sources; `make android-update` copies it in and adds to the
+ * manifest the URL, the publishing key's public half and the provider below
+ * (tool/update_source.py). Every other build -- the emulator's, the Play
+ * bundle, whose policy forbids an app updating itself -- has no trace of it.
+ * The provider is started by Android with the app's process, and starts the
+ * checks, so nothing else names it.
  *
- * WHAT IT DOES. A minute after the app starts, and every six hours after
- * while it runs, it reads <url>latest.txt, which tool/update_out.py writes:
+ * WHAT IT DOES. A minute after the process starts, and every six hours after,
+ * it reads <url>latest.txt (UpdateOffer). A versionCode above the installed
+ * one is downloaded into the app's own files -- on an unmetered network only,
+ * being tens of megabytes -- and offered in a notification. A tap hands it to
+ * Android's installer, which asks once to allow installs from this app and
+ * then to confirm the update.
  *
- *   beerssh-update 1
- *   versionCode 102005
- *   version 1.02-005
- *   apk beerssh-102005.apk
- *   size 68342303
- *   sha256 <64 hex>
- *
- * A versionCode above the installed one is downloaded into the app's own
- * files -- on an unmetered network only, being tens of megabytes -- checked
- * against its size and digest, and offered in a notification. A tap hands
- * it to Android's installer, which asks once to allow installs from BeerSSH
- * and then to confirm the update.
- *
- * THE SIGNATURE IS THE GUARD, NOT THE SERVER. Android installs an update only
- * when it is signed with the key of the installed app, so a server broken
- * into can offer a file and nothing more. The digest is for a truncated or
- * corrupted download, met otherwise as "App not installed".
+ * THE SERVER IS NOT BELIEVED; TWO KEYS ARE. latest.txt counts only where the
+ * publishing key signed it, which is kept off the server, and the APK only
+ * where, read as Android would read it, it is this app, the version said,
+ * newer than the one installed, and signed with the installed app's key.
+ * Android's own check at the install does not see to that: an APK of another
+ * name it would offer as a new app, under our notification, and a debuggable
+ * app takes an older version. So a server broken into, or anybody on the way
+ * to it, can withhold an update and nothing more.
  */
-public final class BsshUpdater {
+public final class Updater {
 
 	private static final String TAG = "updater";
-	private static final String META_URL = "se.vibes.beerssh.update_url";
 	private static final String CHANNEL_ID = "updates";
 	private static final int NOTIFICATION_ID = 7105;
 	private static final long FIRST_CHECK_MS = 60L * 1000;
@@ -81,36 +81,35 @@ public final class BsshUpdater {
 	 * Slept in minutes, and the deadline read from elapsedRealtime.
 	 */
 	private static final long NAP_MS = 60L * 1000;
-	/* Larger than any build this app has made by a wide margin; a manifest
-	 * naming more is wrong and is not followed. */
-	private static final long MAX_APK = 256L * 1024 * 1024;
-	static final String AUTHORITY = "se.vibes.beerssh.update";
-	static final String APK_NAME = "beerssh.apk";
+	static final String APK_NAME = "update.apk";
 	static final String APK_TYPE = "application/vnd.android.package-archive";
 
 	private static Thread checker = null;
 
-	private BsshUpdater() {}
+	private Updater() {}
 
-	/* The URL `make android-update` built in, or null for any other build. */
-	static String updateUrl(Context ctx) {
+	/* What `make android-update` built in: the `url`, or the publishing `key`. */
+	private static String builtIn(Context ctx, String name) {
 		try {
 			ApplicationInfo ai = ctx.getPackageManager().getApplicationInfo(
 			        ctx.getPackageName(), PackageManager.GET_META_DATA);
-			Bundle meta = ai.metaData;
-			String url = meta == null ? null : meta.getString(META_URL);
-			if (url == null || url.isEmpty()) return null;
-			return url.endsWith("/") ? url : url + "/";
+			String value = ai.metaData == null
+			        ? null : ai.metaData.getString(ctx.getPackageName() + ".update_" + name);
+			return value == null || value.isEmpty() ? null : value;
 		} catch (PackageManager.NameNotFoundException e) {
 			return null;
 		}
 	}
 
-	/* From BsshLifecycle.watch: starts the checks once per process. */
-	static synchronized void start(final Context context) {
-		final Context ctx = context.getApplicationContext();
-		final String url = updateUrl(ctx);
-		if (url == null || checker != null) return;
+	/* From the provider below: starts the checks once per process. */
+	static synchronized void start(final Context ctx) {
+		final String url = builtIn(ctx, "url");
+		final String key = builtIn(ctx, "key");
+		if (url == null || key == null) {
+			Log.w(TAG, "no address or no publishing key was built in, so no updates are looked for");
+			return;
+		}
+		if (checker != null) return;
 		checker = new Thread(new Runnable() {
 			@Override
 			public void run() {
@@ -124,11 +123,11 @@ public final class BsshUpdater {
 					}
 					due = SystemClock.elapsedRealtime() + CHECK_EVERY_MS;
 					try {
-						check(ctx, url);
+						check(ctx, url, key);
 					} catch (Exception e) {
 						/* An unreachable server is the common case on a
 						 * phone, and the next check is six hours away. */
-						Log.i(TAG, "no update check: " + e);
+						Log.i(TAG, "no update from " + url + ": " + e + "; looked for again in six hours");
 					}
 				}
 			}
@@ -141,51 +140,61 @@ public final class BsshUpdater {
 		return new File(ctx.getFilesDir(), "update");
 	}
 
-	private static long installedCode(Context ctx) throws PackageManager.NameNotFoundException {
-		PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-		return pi.getLongVersionCode();
-	}
-
-	/* One check; public to the package so a test can run it at once. */
-	static void check(Context ctx, String url) throws Exception {
-		String text = new String(fetchSmall(new URL(url + "latest.txt")), StandardCharsets.UTF_8);
-		Offer offer = Offer.parse(text);
-		if (offer == null) {
-			Log.w(TAG, "latest.txt is not an update manifest this build reads");
-			return;
-		}
+	@SuppressWarnings("deprecation") /* signingInfo is empty for a file before Android 13 */
+	private static void check(Context ctx, String url, String key) throws Exception {
+		UpdateOffer offer = UpdateOffer.read(fetchSmall(new URL(url + "latest.txt")), key, ctx.getPackageName());
+		PackageInfo own = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNATURES);
 		File d = dir(ctx);
 		File apk = new File(d, APK_NAME);
-		File ready = new File(d, "ready");
-		if (offer.code <= installedCode(ctx)) {
+		File part = new File(d, APK_NAME + ".part");
+		part.delete();
+		if (offer.code <= own.getLongVersionCode()) {
 			/* Installed already, or older: nothing to offer, and a download
 			 * left from before the update is forty megabytes of nothing. */
+			Log.i(TAG, "version " + offer.version + " is offered and " + own.versionName
+			           + " installed: nothing newer");
 			apk.delete();
-			ready.delete();
-			new File(d, APK_NAME + ".part").delete();
 			cancel(ctx);
 			return;
 		}
-		String have = ready.exists() ? new String(readAll(ready), StandardCharsets.UTF_8).trim() : "";
-		if (have.equals(offer.code + " " + offer.sha256) && apk.length() == offer.size) {
-			notifyReady(ctx, offer.version);
+		if (apk.length() != offer.size || !digest(apk).equals(offer.sha256)) {
+			/* One offered before and not the one named now goes, with its
+			 * notification: a tap would meet another file, or none. */
+			apk.delete();
+			cancel(ctx);
+			ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
+			if (cm != null && cm.isActiveNetworkMetered()) {
+				Log.i(TAG, "version " + offer.version + " waits for an unmetered network");
+				return;
+			}
+			if (!d.isDirectory() && !d.mkdirs()) throw new IOException("cannot make " + d);
+			download(new URL(url + offer.apk), part, offer.size, offer.sha256);
+			if (!part.renameTo(apk)) throw new IOException("cannot move the download into place");
+		}
+		String wrong = wrong(ctx, apk, own, offer);
+		if (wrong != null) {
+			apk.delete();
+			cancel(ctx);
+			Log.w(TAG, offer.apk + " is not offered, and deleted: " + wrong);
 			return;
 		}
-		ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
-		if (cm != null && cm.isActiveNetworkMetered()) {
-			Log.i(TAG, "version " + offer.version + " waits for an unmetered network");
-			return;
-		}
-		ready.delete();
-		if (!d.isDirectory() && !d.mkdirs()) throw new IOException("cannot make " + d);
-		File part = new File(d, APK_NAME + ".part");
-		download(new URL(url + offer.apk), part, offer.size, offer.sha256);
-		if (!part.renameTo(apk)) throw new IOException("cannot move the download into place");
-		try (FileOutputStream out = new FileOutputStream(ready)) {
-			out.write((offer.code + " " + offer.sha256 + "\n").getBytes(StandardCharsets.UTF_8));
-		}
-		Log.i(TAG, "version " + offer.version + " downloaded and checked");
+		Log.i(TAG, "version " + offer.version + " is here and checked");
 		notifyReady(ctx, offer.version);
+	}
+
+	/* Why a download is not this app's update, or null. */
+	@SuppressWarnings("deprecation")
+	private static String wrong(Context ctx, File apk, PackageInfo own, UpdateOffer offer) {
+		PackageInfo got = ctx.getPackageManager().getPackageArchiveInfo(
+		        apk.getPath(), PackageManager.GET_SIGNATURES);
+		if (got == null) return "Android cannot read it, or its signature";
+		if (!own.packageName.equals(got.packageName)) return "it is " + got.packageName + ", another app";
+		if (got.getLongVersionCode() != offer.code)
+			return "it is versionCode " + got.getLongVersionCode() + " where " + offer.code + " was said";
+		if (got.signatures == null || got.signatures.length == 0) return "it is not signed";
+		Set<Signature> theirs = new HashSet<>(Arrays.asList(got.signatures));
+		Set<Signature> ours = new HashSet<>(Arrays.asList(own.signatures));
+		return theirs.equals(ours) ? null : "it is signed with another key than this app";
 	}
 
 	private static HttpURLConnection open(URL url) throws IOException {
@@ -193,7 +202,7 @@ public final class BsshUpdater {
 		c.setConnectTimeout(20000);
 		c.setReadTimeout(60000);
 		c.setUseCaches(false);
-		c.setRequestProperty("User-Agent", "beerssh-updater");
+		c.setRequestProperty("User-Agent", "updater");
 		if (c.getResponseCode() != HttpURLConnection.HTTP_OK) {
 			int code = c.getResponseCode();
 			c.disconnect();
@@ -243,14 +252,14 @@ public final class BsshUpdater {
 		}
 	}
 
-	private static byte[] readAll(File f) throws IOException {
-		try (InputStream in = new java.io.FileInputStream(f)) {
-			ByteArrayOutputStream out = new ByteArrayOutputStream();
-			byte[] buf = new byte[256];
+	private static String digest(File f) throws Exception {
+		MessageDigest md = MessageDigest.getInstance("SHA-256");
+		try (InputStream in = new FileInputStream(f)) {
+			byte[] buf = new byte[64 * 1024];
 			int n;
-			while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-			return out.toByteArray();
+			while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
 		}
+		return hex(md.digest());
 	}
 
 	private static String hex(byte[] b) {
@@ -262,20 +271,23 @@ public final class BsshUpdater {
 	private static void notifyReady(Context ctx, String version) {
 		if (Build.VERSION.SDK_INT >= 33
 		    && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-		               != PackageManager.PERMISSION_GRANTED)
+		               != PackageManager.PERMISSION_GRANTED) {
+			Log.i(TAG, "version " + version + " waits unseen: notifications are not allowed");
 			return;
+		}
+		CharSequence name = ctx.getApplicationInfo().loadLabel(ctx.getPackageManager());
 		NotificationManager nm = ctx.getSystemService(NotificationManager.class);
 		NotificationChannel channel = new NotificationChannel(
 		        CHANNEL_ID, "Updates", NotificationManager.IMPORTANCE_DEFAULT);
-		channel.setDescription("A new version of BeerSSH is ready to install.");
+		channel.setDescription("A new version of " + name + " is ready to install.");
 		nm.createNotificationChannel(channel);
 		Intent install = new Intent(Intent.ACTION_VIEW)
-		        .setDataAndType(Uri.parse("content://" + AUTHORITY + "/" + APK_NAME), APK_TYPE)
+		        .setDataAndType(Uri.parse("content://" + ctx.getPackageName() + ".update/" + APK_NAME), APK_TYPE)
 		        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
 		PendingIntent tap = PendingIntent.getActivity(
 		        ctx, 0, install, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 		Notification.Builder b = new Notification.Builder(ctx, CHANNEL_ID);
-		b.setContentTitle("BeerSSH " + version + " is ready")
+		b.setContentTitle(name + " " + version + " is ready")
 		 .setContentText("Tap to install the update.")
 		 .setSmallIcon(android.R.drawable.stat_sys_download_done)
 		 .setContentIntent(tap)
@@ -290,57 +302,17 @@ public final class BsshUpdater {
 		ctx.getSystemService(NotificationManager.class).cancel(NOTIFICATION_ID);
 	}
 
-	/* latest.txt, read strictly: a line this build does not know is ignored,
-	 * a missing or malformed field refuses the whole offer. */
-	static final class Offer {
-		long code = -1;
-		long size = -1;
-		String version = null;
-		String apk = null;
-		String sha256 = null;
-
-		static Offer parse(String text) {
-			String[] lines = text.split("\n");
-			if (lines.length == 0 || !lines[0].trim().equals("beerssh-update 1")) return null;
-			Offer o = new Offer();
-			for (int i = 1; i < lines.length; i++) {
-				String line = lines[i].trim();
-				int sp = line.indexOf(' ');
-				if (sp <= 0) continue;
-				String key = line.substring(0, sp);
-				String value = line.substring(sp + 1).trim();
-				try {
-					switch (key) {
-					case "versionCode": o.code = Long.parseLong(value); break;
-					case "size": o.size = Long.parseLong(value); break;
-					case "version": o.version = value; break;
-					case "apk": o.apk = value; break;
-					case "sha256": o.sha256 = value.toLowerCase(); break;
-					default: break;
-					}
-				} catch (NumberFormatException e) {
-					return null;
-				}
-			}
-			/* The file name is a name in the same directory, never a path or
-			 * another host: the manifest cannot send the download elsewhere. */
-			if (o.code <= 0 || o.size <= 0 || o.size > MAX_APK || o.version == null
-			    || o.apk == null || !o.apk.matches("[A-Za-z0-9._-]+") || o.apk.startsWith(".")
-			    || o.sha256 == null || !o.sha256.matches("[0-9a-f]{64}"))
-				return null;
-			return o;
-		}
-	}
-
 	/**
 	 * Hands the downloaded file to the installer, which reads it through a
 	 * content: URI -- a file: one is refused since Android 7. One file, read
 	 * only, granted per tap; not exported. Written here rather than taken from
-	 * AndroidX's FileProvider, which this package does not otherwise need.
+	 * AndroidX's FileProvider, which neither package otherwise needs. Its
+	 * start, with the process, starts the checks.
 	 */
 	public static final class Provider extends ContentProvider {
 		@Override
 		public boolean onCreate() {
+			start(getContext());
 			return true;
 		}
 
