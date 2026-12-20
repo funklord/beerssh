@@ -16,6 +16,7 @@ class emulator_test : public QObject {
 	Q_OBJECT
 
 private slots:
+	void more_parameters_than_there_is_room_for_are_dropped();
 	void the_cursor_lands_where_xterm_puts_it_data();
 	void the_cursor_lands_where_xterm_puts_it();
 	void each_screen_keeps_its_own_saved_cursor();

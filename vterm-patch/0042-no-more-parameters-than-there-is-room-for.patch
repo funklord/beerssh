@@ -1,0 +1,100 @@
+No more parameters than there is room for
+
+A control sequence's parameters were stored with no check of how many: the
+seventeenth of `CSI 7;7;7...m` was written past the array, over the parser's
+callback pointer, and the numbers are whatever the bytes say. Any output --
+a remote host's, or `cat` of a file -- ended the process with every terminal
+in it, and chose what the pointer was. The session host on the server reads
+the same bytes with the same code.
+
+Room for 256, which kitty's multiple cursors ask for, and those past it read
+and dropped, as xterm drops them. A number stops growing before it reaches
+the bit that marks a colon, where it had turned into a subparameter. And SGR
+38, 48 and 58 as the last parameter no longer read the ones after it.
+
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -219,25 +219,34 @@
+       /* fallthrough */
+     case CSI_ARGS:
+       /* Numerical value of argument */
++      /* argi stops at CSI_ARGS_MAX, and what comes after is read and dropped,
++       * as xterm drops it. */
+       if(c >= '0' && c <= '9') {
+-        if(vt->parser.v.csi.args[vt->parser.v.csi.argi] == CSI_ARG_MISSING)
+-          vt->parser.v.csi.args[vt->parser.v.csi.argi] = 0;
+-        vt->parser.v.csi.args[vt->parser.v.csi.argi] *= 10;
+-        vt->parser.v.csi.args[vt->parser.v.csi.argi] += c - '0';
++        if(vt->parser.v.csi.argi < CSI_ARGS_MAX) {
++          long *arg = &vt->parser.v.csi.args[vt->parser.v.csi.argi];
++          if(*arg == CSI_ARG_MISSING)
++            *arg = 0;
++          if(*arg < CSI_ARG_LARGEST)
++            *arg = *arg * 10 + (c - '0');
++        }
+         break;
+       }
+       if(c == ':') {
+-        vt->parser.v.csi.args[vt->parser.v.csi.argi] |= CSI_ARG_FLAG_MORE;
++        /* Not on the last there is room for: none will follow it. */
++        if(vt->parser.v.csi.argi < CSI_ARGS_MAX - 1)
++          vt->parser.v.csi.args[vt->parser.v.csi.argi] |= CSI_ARG_FLAG_MORE;
+         c = ';';
+       }
+       if(c == ';') {
+-        vt->parser.v.csi.argi++;
+-        vt->parser.v.csi.args[vt->parser.v.csi.argi] = CSI_ARG_MISSING;
++        if(vt->parser.v.csi.argi < CSI_ARGS_MAX &&
++            ++vt->parser.v.csi.argi < CSI_ARGS_MAX)
++          vt->parser.v.csi.args[vt->parser.v.csi.argi] = CSI_ARG_MISSING;
+         break;
+       }
+ 
+       /* else fallthrough */
+-      vt->parser.v.csi.argi++;
++      if(vt->parser.v.csi.argi < CSI_ARGS_MAX)
++        vt->parser.v.csi.argi++;
+       vt->parser.intermedlen = 0;
+       vt->parser.state = CSI_INTERMED;
+     case CSI_INTERMED:
+--- a/src/pen.c
++++ b/src/pen.c
+@@ -440,7 +440,7 @@
+       break;
+ 
+     case 38: // Foreground colour alternative palette
+-      if(argcount - argi < 1)
++      if(argcount - argi < 2)
+         return;
+       argi += 1 + lookup_colour(state, CSI_ARG(args[argi+1]), args+argi+2, argcount-argi-2, &state->pen.fg);
+       setpenattr_col(state, VTERM_ATTR_FOREGROUND, state->pen.fg);
+@@ -458,14 +458,14 @@
+       break;
+ 
+     case 48: // Background colour alternative palette
+-      if(argcount - argi < 1)
++      if(argcount - argi < 2)
+         return;
+       argi += 1 + lookup_colour(state, CSI_ARG(args[argi+1]), args+argi+2, argcount-argi-2, &state->pen.bg);
+       setpenattr_col(state, VTERM_ATTR_BACKGROUND, state->pen.bg);
+       break;
+ 
+     case 58: // Underline colour, in 38's forms
+-      if(argcount - argi < 1)
++      if(argcount - argi < 2)
+         return;
+       argi += 1 + lookup_colour(state, CSI_ARG(args[argi+1]), args+argi+2, argcount-argi-2, &state->pen.ul);
+       setpenattr_col(state, VTERM_ATTR_UNDERLINE_COLOR, state->pen.ul);
+--- a/src/vterm_internal.h
++++ b/src/vterm_internal.h
+@@ -21,7 +21,9 @@
+ 
+ #define INTERMED_MAX 16
+ 
+-#define CSI_ARGS_MAX 16
++#define CSI_ARGS_MAX 256
++/* No digit is added past this, well short of CSI_ARG_FLAG_MORE. */
++#define CSI_ARG_LARGEST 100000000L
+ #define CSI_LEADER_MAX 16
+ 
+ #define BUFIDX_PRIMARY   0

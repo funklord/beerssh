@@ -20780,6 +20780,15 @@ reading a repaint back, which is all placements and erases, met it in minutes.
 And that ASCII after a UTF-8 character, in one read, was not DEC's line
 drawing though it was on (`vterm-patch/0039`).
 
+**It had not found a worse one** (2026-12-20): a control sequence's
+seventeenth parameter was written past the sixteen there was room for, over
+the parser's callback pointer, with numbers the bytes chose (`vterm-patch/0042`).
+Every build until then. Nothing in the fuzzer writes a long list of
+parameters, and one found by chance needs sixteen separators in a row; it was
+found by reading the parser to raise the limit. **A bound that is a constant
+in somebody else's header is worth looking up where it is used**: each place
+that counts up to one, not only each that reads.
+
 What the two still draw apart, left out of the comparison: malformed UTF-8
 split between reads, a lone mark, a line doubled after it was written, a wide
 character halved at an edge, wide characters in a terminal one column wide.

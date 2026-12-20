@@ -5316,3 +5316,30 @@ void emulator_test::rectangles_are_filled_erased_and_copied() {
 	QCOMPARE(text(0).left(2), QStringLiteral("P "));
 	QCOMPARE(text(4), QStringLiteral("        xx"));
 }
+
+/*
+ * A control sequence of any length is survived (vterm-patch/0042). The
+ * seventeenth parameter was written over the parser's callback pointer, so a
+ * host, or `cat` of a file, ended the program with every terminal in it.
+ */
+void emulator_test::more_parameters_than_there_is_room_for_are_dropped() {
+	for (const int count : { 16, 17, 18, 40, 255, 256, 257, 5000 }) {
+		for (const char *between : { ";", ":" }) {
+			bssh_emulator emulator(20, 2);
+			QByteArray bytes("\x1b[1");
+			for (int i = 1; i < count; ++i) bytes += between + QByteArray::number(i % 2 ? 4 : 99999999999LL);
+			emulator.feed(bytes + "m\x1b[0mheld");
+			QVERIFY2(emulator.screen().to_text().startsWith(QStringLiteral("held")), qPrintable(QString::number(count)));
+		}
+	}
+
+	/* Those there is room for are all read: bold is the fortieth here. */
+	bssh_emulator emulator(20, 2);
+	emulator.feed("\x1b[" + QByteArray("3;").repeated(39) + "1mB");
+	QVERIFY(emulator.screen().cell(0, 0).attrs & bssh_cell_t::BOLD);
+
+	/* And a number too large for its place makes no subparameter of itself. */
+	emulator.feed("\x1b[0m\x1b[2147483652mP\x1b[4294967295;1mQ");
+	QVERIFY(!(emulator.screen().cell(0, 1).attrs & bssh_cell_t::BOLD));
+	QVERIFY(emulator.screen().cell(0, 2).attrs & bssh_cell_t::BOLD);
+}
