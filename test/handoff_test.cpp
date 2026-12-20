@@ -683,7 +683,9 @@ static void wait_for_the_beats_to_stop(const QStringList &beats) {
  * live session from this process and asks it to quit. Each shell writes a
  * file between lines of output; nobody reading its terminal would block
  * it within a second, so a file still changing well after the move is the
- * new program holding the session, not a session left to nobody.
+ * new program holding the session, not a session left to nobody. Written
+ * beside and moved into place: a redirection empties the file first, and
+ * one read empty twice is "stopped" to this test (GitHub, 2026-12-17).
  */
 void handoff_test::a_new_version_takes_every_session() {
 	const QString program = QFileInfo(QCoreApplication::applicationDirPath() +
@@ -699,7 +701,7 @@ void handoff_test::a_new_version_takes_every_session() {
 		const QString beat = files.filePath(QStringLiteral("beat-%1").arg(i));
 		beats.append(beat);
 		profile.command = { QStringLiteral("/bin/sh"), QStringLiteral("-c"),
-		                    QStringLiteral("while :; do date +%s%N > %1; "
+		                    QStringLiteral("while :; do date +%s%N > %1.new; mv %1.new %1; "
 		                                   "head -c 1024 /dev/zero | tr '\\\\0' x; echo; "
 		                                   "sleep 0.1; done").arg(beat) };
 		bssh_session *session = new bssh_session(profile);
@@ -1490,7 +1492,7 @@ void handoff_test::a_torn_out_tab_arrives_in_a_process_of_its_own() {
 		const QString beat = files.filePath(QStringLiteral("beat-%1").arg(i));
 		beats.append(beat);
 		profile.command = { QStringLiteral("/bin/sh"), QStringLiteral("-c"),
-		                    QStringLiteral("while :; do date +%s%N > %1; echo tick; "
+		                    QStringLiteral("while :; do date +%s%N > %1.new; mv %1.new %1; echo tick; "
 		                                   "sleep 0.1; done").arg(beat) };
 		bssh_session *session = new bssh_session(profile);
 		session->resize(60, 12);
