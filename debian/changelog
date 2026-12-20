@@ -1,3 +1,12 @@
+beerssh (1.02-027) unstable; urgency=medium
+
+  * kitten icat draws its pictures: programs are told the window's size in
+    pixels, in a local shell, over SSH and in a kept shell. It refused
+    BeerSSH before ("Terminal does not support reporting screen sizes in
+    pixels"), and so did other programs that fit a picture to the cells.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 20 Dec 2026 23:46:04 +0100
+
 beerssh (1.02-026) unstable; urgency=medium
 
   * New, as kitty has them: kitten transfer copies files and folders both
