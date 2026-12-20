@@ -987,7 +987,16 @@ void pty_session_test::a_named_session_is_joined_by_its_whole_name_or_started() 
 			return names.join(QLatin1Char(' '));
 		};
 		const auto longer = open("workshop");
-		QTRY_COMPARE_WITH_TIMEOUT(running(), QStringLiteral("workshop"), 15000);
+		QByteArray said;
+		QObject::connect(longer.get(), &bssh_ssh_session::bytes_received, this,
+		                 [&said](const QByteArray &bytes) { said += bytes; });
+		QObject::connect(longer.get(), &bssh_ssh_session::shell_exited, this,
+		                 [&said](int status) { said += "[ended, " + QByteArray::number(status) + ']'; });
+		/* What it said is the only clue to one that will not start (CI, 2026-12-20). */
+		const auto up = [&] { return running() == QLatin1String("workshop"); };
+		if (!QTest::qWaitFor(up, 15000))
+			QFAIL(("no session of " + QByteArray(screen ? "screen" : "tmux") + " came up; it said: "
+			       + said.left(2000).toPercentEncoding(" ()[];:,./'\"-=")).constData());
 		const auto first = open("work");
 		QTRY_COMPARE_WITH_TIMEOUT(running(), QStringLiteral("work workshop"), 15000);
 
