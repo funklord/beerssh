@@ -112,7 +112,10 @@ void tty_transfer_test::files_are_put_where_they_were_shown_to_go() {
 	QVERIFY(QFileInfo(t.home.filePath("made/there")).isDir());
 	const QFileInfo made(t.home.filePath("sub/new.txt"));
 	QCOMPARE(made.lastModified().toSecsSinceEpoch(), qint64(1600000000));
+#ifndef _WIN32
+	/* The mode it was sent with; Windows has no such bits to keep. */
 	QVERIFY(!(made.permissions() & (QFile::WriteGroup | QFile::ReadOther)) && (made.permissions() & QFile::ReadGroup));
+#endif
 }
 
 void tty_transfer_test::nothing_is_written_before_it_is_allowed_nor_after_a_refusal() {
