@@ -11,8 +11,8 @@
 [[sabotage]]
 name = "an unfocused pane draws a filled cursor"
 file = "src/ui/terminal_view.cpp"
-find = "\t\tif (!hasFocus()) {"
-replace = "\t\tif (false) {"
+find = "\t\tif (!hasFocus()) {\n\t\t\tconst qreal pen = qMax(1, m_cell_height / 12);\n\t\t\tpainter.setPen(QPen(cursor_colour, pen));"
+replace = "\t\tif (false) {\n\t\t\tconst qreal pen = qMax(1, m_cell_height / 12);\n\t\t\tpainter.setPen(QPen(cursor_colour, pen));"
 expect = "an_unfocused_cursor_is_hollow"
 
 # The blink half: the timer runs on focus, not on the setting alone.

@@ -34,7 +34,7 @@ const entry_t g_features[bssh_term_features_t::FEATURE_COUNT] = {
 	{ "xtgettcap",
 		"DCS + q. Lets a remote ask what this terminal supports." },
 	{ "colour-query",
-		"OSC 10 and OSC 11. The terminal's own foreground and background." },
+		"OSC 4, 10 to 12 and 21. The terminal's own colours, and whether it is dark or light." },
 	{ "window-size",
 		"CSI 14 t, 16 t and 18 t. The text area and a cell in pixels, the grid in characters." },
 	{ "sixel",
@@ -47,6 +47,14 @@ const entry_t g_features[bssh_term_features_t::FEATURE_COUNT] = {
 		"OSC 9 and OSC 777. A program saying a job is done, as a notification." },
 	{ "media",
 		"APC media. A program's sound, and its pictures shown when the sound reaches them." },
+	{ "colour-set",
+		"OSC 4, 10 to 12 and 21. A program changing this terminal's colours while it runs." },
+	{ "multiple-cursors",
+		"CSI > SP q. Cursors an editor adds beside the terminal's own." },
+	{ "file-transfer",
+		"OSC 5113. Files put here and fetched by kitten transfer, each time asked about." },
+	{ "drag-and-drop",
+		"OSC 72. A program taking what is dropped on it, and giving what is dragged out." },
 };
 
 bool g_override_set = false;

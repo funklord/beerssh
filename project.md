@@ -1793,7 +1793,10 @@ client cuts one, since half a title is still a label; a directory past it
 is dropped, since half a path is another place.
 `a_repaint_says_the_title_and_the_directory` feeds both in seven-byte
 pieces and checks what a fresh client is told. Colours a program sets
-(OSC 4, 10, 11) are not kept: the client does not honour a set at all.
+(OSC 4, 10 to 12, 17, 19, 21, and its stack of them), kitty's extra cursors and DEC
+2031 are kept too since 2026-12-20, when the client began to honour them
+(sec 7.1, *kitty's extensions*): `set_colours_and_added_cursors_come_back`
+checks a moved, a rendered and a repainted terminal answer alike.
 
 **And the keyboard modes** (2026-12-13). The kitty keyboard flags and
 xterm's modifyOtherKeys live in the client's emulator alone, libvterm not
@@ -7759,6 +7762,11 @@ a summary line that stops being true while the detail under it is updated.
 | **OSC 52 clipboard** | Remote sets the local clipboard | **Done, write only.** See below |
 | **XTGETTCAP / DECRQM** | Lets a remote query what the terminal supports rather than guessing from `TERM` | **Done.** See below |
 | **Grapheme clusters** (DEC 2027) | Remote asks for text in grapheme clusters: an emoji sequence one cell, as wide as its picture | **Done** (2026-12-13), in libvterm (vterm-patch 0027); `grapheme-clusters` switches it off. See sec 9.3 |
+| **Colours set by a program** (OSC 4, 10-12, 17, 19, 21, `CSI # P/Q/R`, kitty's 30001/30101) | A program sets the palette, the text and background, the cursor and selection colours | **Done** (2026-12-20), shown and not saved. `colour-set`. See *kitty's extensions* below |
+| **Light and dark** (DEC 2031, `CSI ? 996 n`) | A program asks whether the terminal is dark, and is told when that changes | **Done** (2026-12-20), under `colour-query` |
+| **Multiple cursors** (kitty, `CSI > ... SP q`) | An editor shows a cursor at each place it edits | **Done** (2026-12-20). `multiple-cursors` |
+| **File transfer** (kitty, OSC 5113) | `kitten transfer` copies files both ways over the terminal | **Done** (2026-12-20), each transfer asked about. `file-transfer` |
+| **Drag and drop** (kitty, OSC 72) | A program takes what is dropped on it, and offers what is dragged out of it | **Done** (2026-12-20). `drag-and-drop` |
 
 **DECRQM, and how little of it is ours.** libvterm answers DECRQM itself for
 every mode it models — the cursor, autowrap, each mouse mode, bracketed paste —
@@ -7814,17 +7822,77 @@ many a server's own `xterm-256color`.
 pane naming the host's setting. A yank that went nowhere looked like a fault in
 the editor or the terminal, and nothing pointed at the choice that was made.
 
-**The read half is not implemented and will not be.** A query asks the terminal
+**The read half is not implemented.** A query asks the terminal
 to transmit the local clipboard to the remote, turning every connection into an
 exfiltration channel for whatever was last copied — a password, a token,
 someone else's message. No setting makes that acceptable, because the risk is
 not the user's to accept on behalf of something they copied ten minutes ago and
 have forgotten about. The query is answered with silence, which is what a
 terminal without the feature does.
+**Reopened 2026-12-20, and the holder's to settle (sec 16).** The holder listed
+"refuses on purpose to let programs ... read the clipboard" among what is
+outstanding. Whether that asks for reading to be built is not clear from the
+sentence, and the reasons above are a decision of this document, so it is put
+to the holder rather than reversed. The form that would keep the reasons: ask
+each time, showing what would be sent, off unless the host is allowed; or
+kitty's paste events (mode 5522), where what goes is what the user pasted.
 
 Payloads are capped at 64 KB and an oversized one is dropped **whole**: the
 bytes are attacker-controlled, and half a clipboard is not a smaller version of
 what was asked for — it is a different string that someone might paste.
+
+**kitty's extensions (2026-12-20).** The holder: "Fix outstanding: Kitty's
+multiple cursors, file transfer and drag and drop, and light/dark change
+reports. It also refuses on purpose to let programs change its colours or
+read the clipboard." All but the clipboard are built; each has its feature
+name and is on by default. kitty's documents were read from its source
+(`docs/*.rst`), and what they leave open is settled as kitty does it.
+
+- **Colours a program sets are shown, never saved** (`term/program_colours.c`,
+  shared with the kept-shell helper). The palette, text and background,
+  cursor, selection, through OSC 4, 10 to 12, 17, 19, kitty's OSC 21, and
+  their resets; xterm's stack (`CSI # P`, `# Q`, `# R`) and kitty's
+  (OSC 30001, 30101) ten deep. The chosen scheme stays what the menus and the
+  settings show; the view paints the program's over it. A soft reset keeps
+  them, since programs send one as they start, and RIS takes them back, as
+  does the shell ending. Asked, a colour is answered as set, in the form it
+  was asked in (`a_colour_is_read_as_x_writes_it`). Refused before for want of
+  a reason to let a host change the look; the reason now is that programs
+  (vim's `termguicolors` themes, base16 shell scripts) do it everywhere else,
+  and it is undone by a reset.
+- **Light and dark**: `CSI ? 996 n` is answered 997;1 or 2 from the scheme's
+  background, and with DEC 2031 set the program is told each time it
+  changes, but not for its own setting of the background.
+- **Multiple cursors** (`term/extra_cursors.c`): the shapes, points and
+  rectangles, their colours, the queries 100 and 101, cleared by ED 2 and up
+  (handed on by vterm-patch 0043) and by a reset; drawn like the main cursor.
+- **File transfer** (`model/tty_transfer.cpp`). Every transfer is asked
+  about, listing what would be written or read (the first 200 names), since
+  the program on the far side chose them; refused is refused and the program
+  is told EPERM. Nothing is written before the answer, nothing outside the
+  paths shown, and a link is sent as a link, never followed. kitty's rsync
+  deltas are refused with ENOTSUP and whole files sent instead: kitten
+  asks for them only with `--transmit-deltas`, and with it a file copied
+  over a changed one arrives whole, both ways (tested). 4 transfers at
+  once, 20000 files each. **Checked against the real kitten**
+  (`kitten_puts_and_fetches_a_tree`, which skips without kitty installed):
+  a tree with a link, both ways, compared with `diff -r`. It found two faults
+  no test of ours could: base64 with padding, which kitten refuses, and links
+  sent with their targets made absolute.
+- **Drag and drop** (`model/tty_drag.cpp`, the desktop half in
+  `terminal_view.cpp`). Where a program has asked for drops they are its, and
+  Shift drops the terminal's way (paste, or the files menu of sec 6.4), as
+  Shift has the mouse back from a program. A drop is read whole when let go,
+  up to 64 MB, and nothing is given before the drop or after the program says
+  it is done; files are read only when it asks, and from the same terminal
+  not at all. A program on another machine (it says so by kitty's machine
+  id) is sent files and folders through the protocol; one offering files
+  from another machine has them fetched into a temporary folder when the
+  desktop asks for them, 1 GB at most, names that would leave that folder
+  refused. A program that does not answer is waited for ten seconds.
+  Tested by the protocol's object alone and through the view
+  (`tty_drag_test`); a real desktop drag is untested, since nothing here
+  drives one.
 
 **Switching them off, selectively — [DECIDED]**
 
@@ -21753,6 +21821,14 @@ since the decision. **A register goes stale the moment a decision lands, not
 on a schedule**, so the re-derivation catches a backlog rather than a drift.
 
 **Still open:**
+
+- **Should a program be able to read the clipboard?** (2026-12-20, sec 7.1,
+  *OSC 52, reviewed*.) The holder's word, "it also refuses on purpose to let
+  programs change its colours or read the clipboard", was among what is
+  outstanding; colours are built, reading is not. If yes, the best guess is
+  OSC 52 reading asked about each time, showing what would be sent, off
+  unless the host is allowed, or kitty's paste events (mode 5522). Blocks
+  nothing else. dirigent task 24.
 
 - libssh (LGPL, dynamic link) vs libssh2 (BSD) — licensing may decide it, and it
   is the Android build that decides it (§4). **Costed 2026-09-30** (§4, *What

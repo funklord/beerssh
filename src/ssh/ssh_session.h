@@ -155,6 +155,10 @@ public:
 	virtual void resize(int cols, int rows) = 0;
 
 	virtual void send(const QByteArray &bytes) = 0;
+
+	/* Bytes given to send() that the far end has not taken yet, for a sender
+	 * with more than it wants held (bssh_tty_transfer). */
+	virtual qint64 unsent() const { return 0; }
 	virtual void disconnect_from_host() = 0;
 
 	/*

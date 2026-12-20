@@ -9,6 +9,8 @@
 
 #include <functional>
 
+#include "term/extra_cursors.h"
+#include "term/program_colours.h"
 #include "term/term_features.h"
 
 #include "term/image_store.h"
@@ -583,6 +585,11 @@ public:
 	 */
 	void set_palette(const QRgb *ansi);
 
+	/* What the program has set over those, and said at each change by
+	 * program_colours_changed(); and the cursors it has added. */
+	const bssh_program_colours_t &program_colours() const;
+	const bssh_extra_cursors_t &extra_cursors() const;
+
 	/*
 	 * The TERM the app is telling the remote (sec 10.2). Mirrored here
 	 * only so XTGETTCAP's TN answers with the same string: a terminal
@@ -672,6 +679,15 @@ signals:
 	 * only the damaged rows (sec 9.5a). Never inside a synchronised frame.
 	 */
 	void rows_scrolled(int first_row, int last_row, int delta);
+
+	/* One command of a file transfer, the payload of an OSC 5113. */
+	void file_transfer_received(const QByteArray &payload);
+
+	/* One command of kitty's drag and drop, the payload of an OSC 72. */
+	void drag_command_received(const QByteArray &payload);
+
+	/* See program_colours(). The rows are damaged after it. */
+	void program_colours_changed();
 
 	/* OSC 0/2. Feeds the tab label and, on desktop, the window title. */
 	void title_changed(const QString &title);

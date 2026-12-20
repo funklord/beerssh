@@ -1,0 +1,80 @@
+# Sabotages for kitty's extensions (project.md sec 7.1, kitty's extensions):
+# colours a program sets, light and dark, extra cursors, file transfer and
+# drag and drop -- above all what each may not read or write.
+
+[[sabotage]]
+name = "a hard reset leaves a program's colours"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tif (value->boolean == 2) {\n\t\t\tbssh_program_colours_reset(&self->colours);"
+replace = "\t\tif (value->boolean == 3) {\n\t\t\tbssh_program_colours_reset(&self->colours);"
+expect = "a_program_sets_the_colours_and_takes_them_back"
+
+[[sabotage]]
+name = "a change of scheme is not told"
+file = "src/term/emulator_vterm.cpp"
+find = "\tif (changed && m_private->scheme_reports) m_private->report_scheme();"
+replace = "\tif (false) m_private->report_scheme();"
+expect = "dark_and_light_are_asked_and_told"
+
+[[sabotage]]
+name = "a cleared screen keeps the extra cursors"
+file = "src/term/emulator_vterm.cpp"
+find = "\t\tself->extra_changed(bssh_extra_cursors_clear(&self->extra));\n\t\treturn 0;"
+replace = "\t\treturn 0;"
+expect = "a_program_adds_cursors_of_its_own"
+
+[[sabotage]]
+name = "a repaint forgets the program's colours"
+file = "src/session/screen_model.c"
+find = "bssh_program_colours_say("
+replace = "(void)sizeof bssh_program_colours_say("
+expect = "set_colours_and_added_cursors_come_back"
+
+[[sabotage]]
+name = "a transfer is written before it is allowed"
+file = "src/model/tty_transfer.cpp"
+find = "\tif (session.state != session_t::ALLOWED) {\n\t\t/* A program that does not wait"
+replace = "\tif (false) {\n\t\t/* A program that does not wait"
+expect = "nothing_is_written_before_it_is_allowed_nor_after_a_refusal"
+
+[[sabotage]]
+name = "a file not listed is sent"
+file = "src/model/tty_transfer.cpp"
+find = "\tif (!session.listed.contains(path)) {"
+replace = "\tif (false) {"
+expect = "files_are_fetched_and_only_those_allowed"
+
+[[sabotage]]
+name = "what was not dropped is given"
+file = "src/model/tty_drag.cpp"
+find = "\t\tif (!m_dropped) {\n\t\t\trefuse(fields, \"EPERM\");"
+replace = "\t\tif (false) {\n\t\t\trefuse(fields, \"EPERM\");"
+expect = "nothing_is_read_that_was_not_dropped"
+
+[[sabotage]]
+name = "files dragged from the same terminal are read"
+file = "src/model/tty_drag.cpp"
+find = "\t\t\telse if (m_from_here) why = \"EPERM\";\n"
+replace = ""
+expect = "nothing_is_read_that_was_not_dropped"
+
+[[sabotage]]
+name = "a name from elsewhere may climb out"
+file = "src/model/tty_drag.cpp"
+find = "name != QLatin1String(\"..\") && "
+replace = ""
+expect = "a_folder_from_elsewhere_stays_in_its_place"
+
+[[sabotage]]
+name = "a link from elsewhere may point out"
+file = "src/model/tty_drag.cpp"
+find = "if (QDir::isRelativePath(target) && to.startsWith(m_fetched->path() + QLatin1Char('/'))) QFile::link(target, path);"
+replace = "QFile::link(target, path);"
+expect = "a_folder_from_elsewhere_stays_in_its_place"
+
+[[sabotage]]
+name = "Shift does not keep a drop"
+file = "src/ui/terminal_view.cpp"
+find = "m_program_drag->takes_drops() && !(event->modifiers() & Qt::ShiftModifier)"
+replace = "m_program_drag->takes_drops()"
+expect = "the_view_gives_the_program_its_drops_and_shift_keeps_them"

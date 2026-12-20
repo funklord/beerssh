@@ -1,0 +1,58 @@
+Tell the embedder of a cleared screen, unknown sequences and a hard reset
+
+Four things the layer above keeps and this one does not model.
+
+ED 2, 3 and 22 are handed to the fallback as well as done: kitty's extra
+cursors go with the text, and nothing said when. A device status report not
+known here, such as CSI ? 996 n, dark or light, goes to the fallback too,
+where it was dropped. So does a sequence with an intermediate not known
+here, such as xterm's CSI # P to keep the colours. And VTERM_PROP_RESET says
+2 for a hard reset: the colours a program has set survive a soft one, which
+programs send as they start, and not RIS.
+
+--- a/src/state.c
++++ b/src/state.c
+@@ -1279,6 +1279,10 @@
+       intermed_byte = intermed[0];
+       break;
+     default:
++      /* Not one this knows, such as xterm's # P to keep the colours: the
++       * embedder's. */
++      if(state->fallbacks && state->fallbacks->csi)
++        return (*state->fallbacks->csi)(leader, args, argcount, intermed, command, state->fbdata);
+       return 0;
+     }
+   }
+@@ -1383,6 +1387,10 @@
+   case LEADER('?', 0x4a): // DECSED - Selective Erase in Display
+     state->at_phantom = 0;
+     selective = (leader_byte == '?');
++    /* Told to the embedder as well, for what it keeps on the screen itself;
++     * its answer changes nothing here. */
++    if(!CSI_ARG_IS_MISSING(args[0]) && CSI_ARG(args[0]) >= 2 && state->fallbacks && state->fallbacks->csi)
++      (*state->fallbacks->csi)(leader, args, argcount, intermed, command, state->fbdata);
+     switch(CSI_ARG(args[0])) {
+     case CSI_ARG_MISSING:
+     case 0:
+@@ -1772,6 +1780,11 @@
+             state->pos.row + 1 - (state->mode.origin ? state->scrollregion_top : 0),
+             state->pos.col + 1 - (state->mode.origin ? SCROLLREGION_LEFT(state) : 0));
+         break;
++      default:
++        /* The embedder's to answer, such as 996, dark or light. */
++        if(state->fallbacks && state->fallbacks->csi)
++          (*state->fallbacks->csi)(leader, args, argcount, intermed, command, state->fbdata);
++        break;
+       }
+     }
+     break;
+@@ -2699,7 +2712,8 @@
+    * happened, so those stay set for the life of the terminal and every
+    * keystroke is encoded for a protocol the application never enabled.
+    */
+-  settermprop_bool(state, VTERM_PROP_RESET, 1);
++  /* 2 for a hard one, which takes back what a soft one leaves. */
++  settermprop_bool(state, VTERM_PROP_RESET, hard ? 2 : 1);
+ }
+ 
+ void vterm_state_get_cursorpos(const VTermState *state, VTermPos *cursorpos)

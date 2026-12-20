@@ -6,6 +6,8 @@
 
 #include <vterm.h>
 
+#include "term/extra_cursors.h"
+#include "term/program_colours.h"
 #include "term/sized_text.h"
 /*
  * The state's modes are kept where libvterm keeps them, in a structure no
@@ -73,6 +75,15 @@ struct bssh_screen_model {
 	int kitty[2][BSSH_SCREEN_KITTY_STACK];
 	int kitty_depth[2];
 	int modify_other_keys;
+	/* The colours a program set and the cursors it added, as the client has
+	 * them, and whether it asked to be told of dark and light (DEC 2031). */
+	bssh_program_colours_t colours;
+	bssh_extra_cursors_t extra;
+	int scheme_reports;
+	/* An OSC of those colours as it arrives; a longer one is dropped whole. */
+	char colour_text[8192];
+	size_t colour_length;
+	int colour_too_long;
 	/* The end of the last read, held until the next completes it. */
 	uint8_t held[4];
 	size_t held_length;
@@ -149,7 +160,13 @@ static void reset_keyboard_modes(bssh_screen_model_t *model) {
 
 static int on_settermprop(VTermProp prop, VTermValue *value, void *user) {
 	bssh_screen_model_t *model = user;
-	if (prop == VTERM_PROP_RESET) reset_keyboard_modes(model);
+	if (prop == VTERM_PROP_RESET) {
+		reset_keyboard_modes(model);
+		model->scheme_reports = 0;
+		bssh_extra_cursors_reset(&model->extra);
+		if (value->boolean == 2) bssh_program_colours_reset(&model->colours);
+	}
+	if (prop == VTERM_PROP_ALTSCREEN && value->boolean != model->alternate) bssh_extra_cursors_clear(&model->extra);
 	if (prop == VTERM_PROP_CURSORVISIBLE) model->cursor_visible = value->boolean;
 	else if (prop == VTERM_PROP_ALTSCREEN) model->alternate = value->boolean;
 	else if (prop == VTERM_PROP_TITLE) take_fragment(&model->title, value->string, 1);
@@ -170,6 +187,21 @@ static int on_osc(int command, VTermStringFragment fragment, void *user) {
 			bssh_sized_text_write(vterm_obtain_state(model->vt), model->sized, model->sized_length, &model->sized_run);
 		return 1;
 	}
+	if (bssh_program_colours_takes(command)) {
+		if (fragment.initial) {
+			model->colour_length = 0;
+			model->colour_too_long = 0;
+		}
+		if (fragment.len > sizeof model->colour_text - model->colour_length) model->colour_too_long = 1;
+		if (!model->colour_too_long) {
+			memcpy(model->colour_text + model->colour_length, fragment.str, fragment.len);
+			model->colour_length += fragment.len;
+		}
+		/* A question is the client's to answer. */
+		if (fragment.final && !model->colour_too_long)
+			bssh_program_colours_osc(&model->colours, command, model->colour_text, model->colour_length, NULL, NULL);
+		return 1;
+	}
 	if (command != 7) return 0;
 	take_fragment(&model->directory, fragment, 0);
 	return 1;
@@ -178,8 +210,28 @@ static int on_osc(int command, VTermStringFragment fragment, void *user) {
 static int on_csi(const char *leader, const long args[], int argcount, const char *intermed, char command,
                   void *user) {
 	bssh_screen_model_t *model = user;
-	if (intermed && *intermed) return 0;
 	const char lead = leader ? leader[0] : 0;
+	if (command == 'J') {
+		bssh_extra_cursors_clear(&model->extra);
+		return 0;
+	}
+	if (command == 'q' && lead == '>' && intermed && strcmp(intermed, " ") == 0) {
+		VTermPos at = { 0, 0 };
+		vterm_state_get_cursorpos(vterm_obtain_state(model->vt), &at);
+		bssh_extra_cursors_csi(&model->extra, args, argcount, at.row, at.col, NULL, NULL);
+		return 1;
+	}
+	if ((command == 'P' || command == 'Q') && !lead && intermed && strcmp(intermed, "#") == 0) {
+		const int slot = argcount > 0 ? (int)CSI_ARG_OR(args[0], 0) : 0;
+		if (command == 'P') bssh_program_colours_push(&model->colours, slot);
+		else bssh_program_colours_pop(&model->colours, slot);
+		return 1;
+	}
+	if (intermed && *intermed) return 0;
+	if (lead == '?' && (command == 'h' || command == 'l') && argcount > 0 && args[0] == 2031) {
+		model->scheme_reports = command == 'h';
+		return 1;
+	}
 	if (command == 'u' && lead) {
 		int *stack = model->kitty[model->alternate ? 1 : 0];
 		int *depth = &model->kitty_depth[model->alternate ? 1 : 0];
@@ -270,6 +322,7 @@ bssh_screen_model_t *bssh_screen_model_new(int rows, int columns) {
 	bssh_screen_model_t *model = calloc(1, sizeof *model);
 	if (!model) return NULL;
 	model->vt = vterm_new(rows > 0 ? rows : 1, columns > 0 ? columns : 1);
+	bssh_extra_cursors_resize(&model->extra, rows > 0 ? rows : 1, columns > 0 ? columns : 1);
 	if (!model->vt) {
 		free(model);
 		return NULL;
@@ -298,6 +351,7 @@ void bssh_screen_model_free(bssh_screen_model_t *model) {
 	while (model->kept) drop_oldest(model);
 	free(model->history);
 	vterm_free(model->vt);
+	bssh_extra_cursors_reset(&model->extra);
 	free(model);
 }
 
@@ -567,6 +621,7 @@ int bssh_screen_model_resize_sending(bssh_screen_model_t *model, int rows, int c
 	 * after for the rows a shrink pushed at the old width: the client's order. */
 	if (rewraps) renumbered = rewrap_history(model, columns, first_row_continues(model), next, end);
 	vterm_set_size(model->vt, rows, columns);
+	bssh_extra_cursors_resize(&model->extra, rows, columns);
 	if (rewraps && rewrap_history(model, columns, first_row_continues(model), next, end)) renumbered = 1;
 	return renumbered;
 }
@@ -820,6 +875,10 @@ static void put(sink_t *sink, const char *bytes, size_t length) {
 		if (sink->length < sink->capacity) sink->out[sink->length] = (uint8_t)bytes[i];
 		++sink->length;
 	}
+}
+
+static void put_said(void *sink, const char *bytes, size_t length) {
+	put(sink, bytes, length);
 }
 
 static void put_text(sink_t *sink, const char *text) {
@@ -1253,6 +1312,10 @@ size_t bssh_screen_model_repaint(const bssh_screen_model_t *model, uint8_t *out,
 
 	int row = 0, col = 0, visible = 1;
 	bssh_screen_model_cursor(model, &row, &col, &visible);
+	/* The colours and the cursors a program set, over whatever the client had. */
+	bssh_program_colours_say(&model->colours, put_said, &sink);
+	bssh_extra_cursors_say(&model->extra, put_said, &sink);
+	put_text(&sink, model->scheme_reports ? "\x1b[?2031h" : "\x1b[?2031l");
 	/* And the pen the program will write its next text with. */
 	put_pen(&sink, &state->pen);
 	/* Under origin mode a position is counted from the region's top. */

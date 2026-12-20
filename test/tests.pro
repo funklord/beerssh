@@ -80,6 +80,8 @@ SOURCES += \
     line_gaps_test.cpp \
     session_host_test.cpp \
     stream_test.cpp \
+    tty_transfer_test.cpp \
+    tty_drag_test.cpp \
     fuzznet_session_test.cpp \
     emulator_bench.cpp \
     live_ssh_test.cpp \
@@ -147,6 +149,8 @@ SOURCES += \
     ../src/term/bidi.cpp \
     ../src/term/text_size.cpp \
     ../src/term/sized_text.c \
+    ../src/term/program_colours.c \
+    ../src/term/extra_cursors.c \
     ../src/term/kitty_diacritics.cpp \
     ../src/term/image_store.cpp \
     ../src/term/scrollback.cpp \
@@ -174,6 +178,8 @@ SOURCES += \
     ../src/model/preset.cpp \
     ../src/model/multiplexer.cpp \
     ../src/model/ordered_list.cpp \
+    ../src/model/tty_transfer.cpp \
+    ../src/model/tty_drag.cpp \
     ../src/ui/multiplexer_drawer.cpp \
     ../src/model/ssh_config.cpp \
     ../src/model/profile_store.cpp \
@@ -257,6 +263,8 @@ HEADERS += \
     line_gaps_test.h \
     session_host_test.h \
     stream_test.h \
+    tty_transfer_test.h \
+    tty_drag_test.h \
     fuzznet_session_test.h \
     emulator_bench.h \
     live_ssh_test.h \
@@ -322,6 +330,8 @@ HEADERS += \
     ../src/term/bidi.h \
     ../src/term/text_size.h \
     ../src/term/sized_text.h \
+    ../src/term/program_colours.h \
+    ../src/term/extra_cursors.h \
     ../src/term/kitty_diacritics.h \
     ../src/term/image_store.h \
     ../src/term/scrollback.h \
@@ -345,6 +355,8 @@ HEADERS += \
     ../src/model/preset.h \
     ../src/model/multiplexer.h \
     ../src/model/ordered_list.h \
+    ../src/model/tty_transfer.h \
+    ../src/model/tty_drag.h \
     ../src/ui/multiplexer_drawer.h \
     ../src/model/ssh_config.h \
     ../src/model/profile_store.h \

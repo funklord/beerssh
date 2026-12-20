@@ -89,6 +89,7 @@ public:
 	void open_shell(int cols, int rows) override;
 	void resize(int cols, int rows) override;
 	void send(const QByteArray &bytes) override;
+	qint64 unsent() const override;
 	void set_keepalive(int seconds) override;
 	void set_term(const QString &term) override;
 	void set_command(const QStringList &command) override;

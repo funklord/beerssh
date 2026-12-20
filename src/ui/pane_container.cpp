@@ -386,6 +386,7 @@ bssh_terminal_view *bssh_pane_container::add_pane_view(bssh_session *session,
 	view->attach_scrollback(&session->emulator()->scrollback());
 	view->attach_images(&session->emulator()->images());
 	view->attach_emulator(session->emulator());
+	view->attach_program_drag(session->program_drag());
 	view->attach_input_router(session->input_router());
 
 	/*

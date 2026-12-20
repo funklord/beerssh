@@ -57,6 +57,10 @@ struct bssh_term_features_t {
 		/* Tier 3, added last so no stored index moves. */
 		NOTIFICATIONS,       /* OSC 9 and OSC 777 notify */
 		MEDIA,               /* APC media: sound, and pictures on its clock */
+		COLOUR_SET,          /* the colours above set, and OSC 104, 110 to 119, 21 */
+		MULTIPLE_CURSORS,    /* CSI > ... SP q */
+		FILE_TRANSFER,       /* OSC 5113 */
+		DRAG_AND_DROP,       /* OSC 72 */
 
 		FEATURE_COUNT
 	};

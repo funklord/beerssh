@@ -1104,7 +1104,8 @@ endif
 # Static, so that one file runs on any Linux of this architecture.
 SESSION_BIN = $(BUILD_DIR)/beerssh-session
 SESSION_SRCS = src/session/session_main.c src/session/session_host.c src/session/output_log.c \
-               src/session/screen_model.c src/term/sized_text.c src/session/wire.c src/session/generated/frame.c \
+               src/session/screen_model.c src/term/sized_text.c src/term/program_colours.c \
+               src/term/extra_cursors.c src/session/wire.c src/session/generated/frame.c \
                src/session/generated/situ.c
 .PHONY: session check-session
 session: $(SESSION_BIN)
@@ -1132,7 +1133,7 @@ check-session: $(SESSION_BIN)
 
 # The patched libvterm, the client's own, for the live screen (sec 5.6): the
 # two ends must make the same screen of the same bytes.
-$(SESSION_BIN): $(SESSION_SRCS) $(VTERM_LIB) $(wildcard src/session/*.h src/session/generated/*.h) src/term/sized_text.h \
+$(SESSION_BIN): $(SESSION_SRCS) $(VTERM_LIB) $(wildcard src/session/*.h src/session/generated/*.h) src/term/sized_text.h src/term/program_colours.h src/term/extra_cursors.h \
                $(BUILD_DIR)/session.flags
 	@mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu11 -Os $(BSSH_HANDED_CFLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections \
@@ -1788,7 +1789,7 @@ HELPER_MACHINES = $(foreach each,$(filter-out $(shell uname -m),x86_64 aarch64 a
 session-helpers:
 	@$(if $(strip $(HELPER_MACHINES)),$(MAKE) --no-print-directory $(HELPER_MACHINES:%=$(HELPER_DIR)/%/beerssh-session),:)
 	@echo "session-helpers: for $(or $(strip $(HELPER_MACHINES)),no machine but this one's kind; a cross compiler or the NDK builds more)"
-$(HELPER_DIR)/%/beerssh-session: VERSION $(SESSION_SRCS) $(VTERM_SRCS) $(VTERM_STAMP) src/term/sized_text.h \
+$(HELPER_DIR)/%/beerssh-session: VERSION $(SESSION_SRCS) $(VTERM_SRCS) $(VTERM_STAMP) src/term/sized_text.h src/term/program_colours.h src/term/extra_cursors.h \
                                  $(wildcard src/session/*.h src/session/generated/*.h)
 	@mkdir -p $(@D)
 	$(HELPER_CC_$*) -std=gnu11 -Os -w -ffunction-sections -fdata-sections -Wl,--gc-sections -static -s \

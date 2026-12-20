@@ -86,6 +86,8 @@ SOURCES += \
     src/model/preset.cpp \
     src/model/multiplexer.cpp \
     src/model/ordered_list.cpp \
+    src/model/tty_transfer.cpp \
+    src/model/tty_drag.cpp \
     src/ui/multiplexer_drawer.cpp \
     src/model/ssh_config.cpp \
     src/model/profile_store.cpp \
@@ -140,6 +142,8 @@ SOURCES += \
     src/term/bidi.cpp \
     src/term/text_size.cpp \
     src/term/sized_text.c \
+    src/term/program_colours.c \
+    src/term/extra_cursors.c \
     src/term/kitty_diacritics.cpp \
     src/term/image_store.cpp \
     src/term/scrollback.cpp \
@@ -205,6 +209,8 @@ HEADERS += \
     src/model/preset.h \
     src/model/multiplexer.h \
     src/model/ordered_list.h \
+    src/model/tty_transfer.h \
+    src/model/tty_drag.h \
     src/ui/multiplexer_drawer.h \
     src/model/ssh_config.h \
     src/model/profile_store.h \
@@ -253,6 +259,8 @@ HEADERS += \
     src/term/bidi.h \
     src/term/text_size.h \
     src/term/sized_text.h \
+    src/term/program_colours.h \
+    src/term/extra_cursors.h \
     src/term/kitty_diacritics.h \
     src/term/image_store.h \
     src/term/scrollback.h \

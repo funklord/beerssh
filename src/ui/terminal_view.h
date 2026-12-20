@@ -13,6 +13,8 @@
 #include <functional>
 
 #include "model/multiplexer.h"
+#include "model/tty_drag.h"
+#include "term/program_colours.h"
 #include "term/colour_scheme.h"
 #include "term/image_store.h"
 #include "term/screen.h"
@@ -356,10 +358,10 @@ public:
 	 * background wants the colour on screen, not the one in the scheme
 	 * file.
 	 */
-	QColor terminal_foreground() const { return m_foreground; }
-	QColor terminal_background() const { return m_background; }
+	QColor terminal_foreground() const { return QColor(m_chosen_scheme.foreground); }
+	QColor terminal_background() const { return QColor(m_chosen_scheme.background); }
 	/* The scheme's cursor colour, for OSC 12's query. */
-	QColor terminal_cursor() const { return QColor(m_scheme.cursor); }
+	QColor terminal_cursor() const { return QColor(m_chosen_scheme.cursor); }
 
 	/*
 	 * DECSCNM reverse video (sec 6.4): the remote flips the whole screen's
@@ -398,7 +400,7 @@ public:
 	 * slider is a per-cell display adjustment that no single index has a
 	 * fixed answer for.
 	 */
-	const QRgb *terminal_palette() const { return m_scheme.ansi; }
+	const QRgb *terminal_palette() const { return m_chosen_scheme.ansi; }
 
 	/*
 	 * Re-reads the current scheme from the catalog. set_colour_scheme()
@@ -613,6 +615,14 @@ public:
 	 * The view needs to ask which, per click.
 	 */
 	void attach_emulator(bssh_emulator *emulator);
+
+	/*
+	 * The session's drag and drop with its program (model/tty_drag.h). Where
+	 * the program takes drops they are its own, and the terminal's way with
+	 * them -- pasted, copied, asked about -- is had with Shift, as the mouse
+	 * is had back from a program with it.
+	 */
+	void attach_program_drag(bssh_tty_drag *drag);
 
 	/*
 	 * The current selection as text, with trailing blanks trimmed per
@@ -1422,7 +1432,20 @@ private:
 	QList<QPointF> m_run_places;
 
 	QString m_scheme_id;
+	/* As chosen for the host, and with what a program has set over it: the
+	 * second is what is drawn (sec 7.1). */
+	bssh_colour_scheme_t m_chosen_scheme;
 	bssh_colour_scheme_t m_scheme;
+	void apply_program_colours();
+	const bssh_program_colour_t *program_colour(int which) const;
+	void draw_extra_cursors(QPainter &painter, const QColor &main_colour, const QColor &main_text);
+	QMetaObject::Connection m_colours_connection;
+	QPointer<bssh_tty_drag> m_program_drag;
+	QPoint m_program_drag_from;
+	bool m_maybe_program_drag = false;
+	bool drop_is_the_programs(const QDropEvent *event) const;
+	bssh_tty_drag::place_t drag_place(const QPoint &at) const;
+	void start_program_drag();
 
 	/* The host left the scheme unset, so it follows the app (sec 6.2). */
 	bool m_scheme_follows_default = true;

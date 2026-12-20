@@ -17,6 +17,11 @@ class emulator_test : public QObject {
 
 private slots:
 	void more_parameters_than_there_is_room_for_are_dropped();
+	void a_colour_is_read_as_x_writes_it();
+	void a_program_sets_the_colours_and_takes_them_back();
+	void dark_and_light_are_asked_and_told();
+	void a_program_adds_cursors_of_its_own();
+	void set_colours_and_added_cursors_come_back();
 	void the_cursor_lands_where_xterm_puts_it_data();
 	void the_cursor_lands_where_xterm_puts_it();
 	void each_screen_keeps_its_own_saved_cursor();

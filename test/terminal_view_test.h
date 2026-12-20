@@ -56,6 +56,7 @@ private slots:
 	void grid_resized_fires_only_on_real_change();
 	void renders_without_a_screen_attached();
 	void struck_text_is_drawn_struck();
+	void a_programs_colours_and_cursors_are_painted();
 	void an_emoji_is_drawn_in_colour();
 	void a_selector_chooses_picture_or_text();
 	void two_regional_letters_are_a_flag();

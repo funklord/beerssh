@@ -7169,3 +7169,48 @@ void terminal_view_test::a_run_by_its_glyphs_is_the_text_it_was_shaped_to() {
 	}
 	if (compared == 0) QSKIP("no bundled fonts to compare; tool/fetch-fonts.sh has not run");
 }
+
+/*
+ * The colours a program sets are what is painted, and the scheme again when
+ * it takes them back; and its added cursors are drawn, in the main one's
+ * colour unless it gives them one (sec 7.1).
+ */
+void terminal_view_test::a_programs_colours_and_cursors_are_painted() {
+	bssh_terminal_view view;
+	show_and_resize(view, 500, 200);
+	view.set_text_brightness(100);
+	view.set_raise_contrast(false);
+	bssh_emulator emulator(20, 5);
+	view.attach_screen(&emulator.screen());
+	view.attach_emulator(&emulator);
+	view.set_cursor_style(QStringLiteral("block"));
+
+	/* The colour in the middle of a cell, or at a place in it. */
+	const auto at = [&view](int row, int col, double x = 0.5, double y = 0.5) {
+		const QImage frame = view.grab().toImage();
+		const QRect cell = view.cell_rect(row, col);
+		return frame.pixelColor(QPoint(cell.left() + int(cell.width() * x), cell.top() + int(cell.height() * y))).rgb();
+	};
+	const QRgb own = at(2, 2);
+	emulator.feed("\x1b]11;#204060\x1b\\\x1b[?25l");
+	QCOMPARE(at(2, 2), qRgb(0x20, 0x40, 0x60));
+	emulator.feed("\x1b[3;3H\x1b[48;5;200m \x1b[48;5;3m \x1b[0m\x1b]4;200;#010203;3;#040506\x1b\\");
+	QCOMPARE(at(2, 2), qRgb(1, 2, 3));
+	QCOMPARE(at(2, 3), qRgb(4, 5, 6));
+	/* Told to a program that asks is the scheme's own, whatever is painted. */
+	QCOMPARE(view.terminal_background().rgb(), own);
+	emulator.feed("\x1b]111\x1b\\\x1b]104\x1b\\");
+	QCOMPARE(at(4, 4), own);
+
+	/* With the main cursor hidden these are drawn still, in its colour. */
+	emulator.feed("\x1b]12;#ff8000\x1b\\\x1b[>1;2:1:5 q\x1b[>3;2:1:7 q");
+	view.setFocus();
+	if (!view.hasFocus()) QSKIP("the view was not given the keyboard");
+	QCOMPARE(at(0, 4), qRgb(0xff, 0x80, 0));
+	QCOMPARE(at(0, 6), own);
+	QCOMPARE(at(0, 6, 0.5, 0.97), qRgb(0xff, 0x80, 0));
+	emulator.feed("\x1b[>40;2:0:200:0 q");
+	QCOMPARE(at(0, 4), qRgb(0, 200, 0));
+	emulator.feed("\x1b[>0;4 q");
+	QCOMPARE(at(0, 4), own);
+}

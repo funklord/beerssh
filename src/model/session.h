@@ -12,6 +12,8 @@
 
 #include "model/multiplexer.h"
 #include "model/profile.h"
+#include "model/tty_drag.h"
+#include "model/tty_transfer.h"
 #include "ssh/ssh_session.h"
 #include "term/scrollback.h"
 
@@ -488,6 +490,12 @@ public:
 	/* An SSH session; a local shell's files are this machine's own. */
 	bool is_remote() const { return !m_profile.local; }
 
+	/* A program's file transfer through this terminal, kitten transfer's
+	 * (tty_transfer.h): what it wants is for the window to ask about. */
+	bssh_tty_transfer *program_transfer() const { return m_program_transfer; }
+	/* What a program takes that is dropped on it, and offers to be dragged. */
+	bssh_tty_drag *program_drag() const { return m_program_drag; }
+
 signals:
 	void working_directory_found(const bssh_working_directory_t &found);
 	void upload_progress(qint64 done, qint64 total);
@@ -742,6 +750,8 @@ private:
 	void start_next(transfer_direction_t direction);
 	void end_transfer(transfer_direction_t direction, bool ok, const QString &destination,
 	                  const QStringList &written, const QString &why);
+	bssh_tty_transfer *m_program_transfer = nullptr;
+	bssh_tty_drag *m_program_drag = nullptr;
 	QString m_file_panel_path;
 	int m_file_panel_width = 0;   /* 0: its own size */
 	QString m_download_directory;

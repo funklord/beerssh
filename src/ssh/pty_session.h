@@ -52,6 +52,7 @@ public:
 	void open_shell(int cols, int rows) override;
 	void resize(int cols, int rows) override;
 	void send(const QByteArray &bytes) override;
+	qint64 unsent() const override { return m_pending.size(); }
 	void disconnect_from_host() override;
 
 	/*

@@ -87,6 +87,7 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "model/settings_resolver.h"
 #include "ui/layout_manager.h"
 #include "ui/ordered_window.h"
+#include "qtkit/qtkit_wrapping_label.h"
 #include "ui/list_keys.h"
 #include "ui/reader_menu.h"
 #include "ui/find_bar.h"
@@ -3618,6 +3619,27 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	 * where a session nobody is looking at reports itself, and
 	 * bssh_tab_status::state_for() already answers DISCONNECTED for it.
 	 */
+	/*
+	 * kitten transfer and the like. Asked in the window that shows the
+	 * terminal, and by itself: the terminal goes on while the question
+	 * stands, and the program may take it back.
+	 */
+	connect(session->program_transfer(), &bssh_tty_transfer::wanted, this,
+	        [this, held = QPointer<bssh_session>(session)](const bssh_tty_transfer::request_t &request) {
+		if (held && m_shown.contains(held)) ask_about_transfer(held, request);
+	}, Qt::QueuedConnection);
+	connect(session->program_transfer(), &bssh_tty_transfer::no_longer_wanted, this,
+	        [this](const QString &id) {
+		if (QDialog *question = m_transfer_questions.take(id)) question->deleteLater();
+	}, Qt::QueuedConnection);
+	connect(session->program_transfer(), &bssh_tty_transfer::finished, this,
+	        [this, held = QPointer<bssh_session>(session)](bool fetched, int files, const QString &where) {
+		if (!held || !m_shown.contains(held)) return;
+		flash_session_notice(held, fetched ? tr("%n file(s) sent, from %1", nullptr, files).arg(where)
+		                                   : tr("%n file(s) received, in %1", nullptr, files)
+		                                             .arg(QFileInfo(where).path()));
+	}, Qt::QueuedConnection);
+
 	connect(session, &bssh_session::session_helper_placed, this,
 	        [this, held = QPointer<bssh_session>(session)](const QString &path, const QString &why) {
 		if (held) session_helper_answered(held, path, why);
@@ -9663,6 +9685,53 @@ void bssh_main_window::offer_session_helper(bssh_session *session) {
 	box.setDefaultButton(put);
 	box.exec();
 	if (box.clickedButton() == put && held) held->install_session_helper();
+}
+
+void bssh_main_window::ask_about_transfer(bssh_session *session, const bssh_tty_transfer::request_t &request) {
+	QDialog *dialog = new QDialog(this);
+	dialog->setAttribute(Qt::WA_DeleteOnClose);
+	dialog->setObjectName(QStringLiteral("transfer_question"));
+	dialog->setWindowTitle(request.fetching ? tr("Files Wanted") : tr("Files Offered"));
+	QVBoxLayout *column = new QVBoxLayout(dialog);
+
+	const QString who = session->profile().local ? tr("A program here") : session->profile().target();
+	const int files = int(request.paths.size()) + request.more;
+	QLabel *what = qtkit_note(request.fetching
+	        ? tr("%1 wants to read %n file(s) or folder(s) on this device, with all that is in them:", nullptr, files).arg(who)
+	        : tr("%1 wants to put %n file(s) or folder(s) on this device:", nullptr, files).arg(who), dialog);
+	what->setTextFormat(Qt::PlainText);
+	column->addWidget(what);
+
+	QListWidget *list = new QListWidget(dialog);
+	list->setObjectName(QStringLiteral("transfer_files"));
+	list->setAccessibleName(tr("Files"));
+	list->setSelectionMode(QAbstractItemView::NoSelection);
+	list->setWordWrap(true);
+	for (const QString &path : request.paths)
+		list->addItem(request.replaced.contains(path) ? tr("%1 (replaces the one there)").arg(path) : path);
+	if (request.more > 0) list->addItem(tr("and %n more", nullptr, request.more));
+	column->addWidget(list, 1);
+
+	QDialogButtonBox *buttons = new QDialogButtonBox(dialog);
+	QPushButton *allow = buttons->addButton(request.fetching ? tr("Let It Read Them") : tr("Put Them Here"),
+	                                        QDialogButtonBox::AcceptRole);
+	allow->setObjectName(QStringLiteral("transfer_allow"));
+	QPushButton *refuse = buttons->addButton(tr("Refuse"), QDialogButtonBox::RejectRole);
+	refuse->setObjectName(QStringLiteral("transfer_refuse"));
+	/* Enter was on its way to the shell when this came up, perhaps. */
+	refuse->setDefault(true);
+	column->addWidget(buttons);
+	connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+
+	m_transfer_questions.insert(request.id, dialog);
+	const QPointer<bssh_session> held(session);
+	connect(dialog, &QDialog::finished, this, [this, held, id = request.id](int result) {
+		m_transfer_questions.remove(id);
+		if (held) held->program_transfer()->answer(id, result == QDialog::Accepted);
+	});
+	dialog->resize(480, 300);
+	dialog->open();
 }
 
 void bssh_main_window::session_helper_answered(bssh_session *session, const QString &path, const QString &why) {

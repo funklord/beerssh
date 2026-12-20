@@ -19,6 +19,7 @@
 #include <QDragEnterEvent>
 #include <QEnterEvent>
 #include <QDropEvent>
+#include <QDrag>
 #include <QMimeData>
 #include <QScrollBar>
 #include <QToolButton>
@@ -443,10 +444,31 @@ void bssh_terminal_view::reload_colour_scheme() {
 	if (!scheme) scheme = catalog.by_id(catalog.default_id());
 	if (!scheme) return;
 
-	m_scheme = *scheme;
+	m_chosen_scheme = *scheme;
+	apply_program_colours();
+}
+
+const bssh_program_colour_t *bssh_terminal_view::program_colour(int which) const {
+	if (!m_emulator) return nullptr;
+	const bssh_program_colour_t *colour = &m_emulator->program_colours().now[which];
+	return colour->state == BSSH_COLOUR_DEFAULT ? nullptr : colour;
+}
+
+/* The scheme chosen, with what the program has set over it. */
+void bssh_terminal_view::apply_program_colours() {
+	m_scheme = m_chosen_scheme;
+	const auto over = [this](int which, QRgb &mine) {
+		const bssh_program_colour_t *set = program_colour(which);
+		if (set && set->state == BSSH_COLOUR_SET) mine = 0xff000000 | set->rgb;
+		return set;
+	};
+	for (int i = 0; i < 16; ++i) over(i, m_scheme.ansi[i]);
+	over(BSSH_COLOUR_FOREGROUND, m_scheme.foreground);
+	over(BSSH_COLOUR_BACKGROUND, m_scheme.background);
+	const bssh_program_colour_t *cursor = over(BSSH_COLOUR_CURSOR, m_scheme.cursor);
+	if (cursor && cursor->state == BSSH_COLOUR_DYNAMIC) m_scheme.cursor = m_scheme.foreground;
 	m_background = QColor(m_scheme.background);
 	m_foreground = QColor(m_scheme.foreground);
-
 	update();
 }
 
@@ -785,7 +807,12 @@ void bssh_terminal_view::attach_emulator(bssh_emulator *emulator) {
 	disconnect(m_alternate_screen_connection);
 	disconnect(m_scrollback_connection);
 	disconnect(m_pointer_connection);
+	disconnect(m_colours_connection);
 	m_emulator = emulator;
+	if (m_emulator)
+		m_colours_connection = connect(m_emulator, &bssh_emulator::program_colours_changed, this,
+		                               &bssh_terminal_view::apply_program_colours);
+	apply_program_colours();
 	if (!m_emulator) show_pointer(QString());
 
 	/*
@@ -1231,6 +1258,11 @@ QColor bssh_terminal_view::resolve(const bssh_color_t &color, const QColor &fall
 	 * this palette relies on the two agreeing exactly, and two copies of
 	 * a formula is the way they stop.
 	 */
+	/* Those above sixteen a program may have set too. */
+	if (index > 15) {
+		const bssh_program_colour_t *set = program_colour(index);
+		if (set && set->state == BSSH_COLOUR_SET) return QColor(QRgb(0xff000000 | set->rgb));
+	}
 	return QColor(bssh_palette_colour(m_scheme.ansi, index));
 }
 
@@ -1675,7 +1707,117 @@ int bssh_drop_band(int cell_height) {
 	return qMax(12, cell_height + 4);
 }
 
+void bssh_terminal_view::attach_program_drag(bssh_tty_drag *drag) {
+	if (m_program_drag == drag) return;
+	if (m_program_drag) disconnect(m_program_drag, nullptr, this, nullptr);
+	m_program_drag = drag;
+	/* Queued: it runs the desktop's drag, and this comes from inside a read. */
+	if (drag) connect(drag, &bssh_tty_drag::drag_ready, this, &bssh_terminal_view::start_program_drag, Qt::QueuedConnection);
+}
+
+bool bssh_terminal_view::drop_is_the_programs(const QDropEvent *event) const {
+	return m_program_drag && m_program_drag->takes_drops() && !(event->modifiers() & Qt::ShiftModifier)
+	       && !event->mimeData()->hasFormat(bssh_session_mime_type());
+}
+
+bssh_tty_drag::place_t bssh_terminal_view::drag_place(const QPoint &at) const {
+	qint64 line = 0;
+	int col = 0;
+	bssh_tty_drag::place_t place;
+	if (cell_at(at, line, col)) place.cell = QPoint(col, qMax(0, screen_row_for_line(line)));
+	place.pixel = QPoint(qMax(0, at.x()), qMax(0, at.y()));
+	return place;
+}
+
+/*
+ * What a program offers, dragged out of the terminal: the desktop's own drag,
+ * whose data is asked of the program when somebody wants it, so a file it
+ * offers is not read for a drag that comes to nothing.
+ */
+namespace {
+
+class program_mime : public QMimeData {
+public:
+	explicit program_mime(bssh_tty_drag *drag) : m_drag(drag), m_kinds(drag->offered_kinds()) {}
+	QStringList formats() const override { return m_kinds; }
+	bool hasFormat(const QString &kind) const override { return m_kinds.contains(kind); }
+
+protected:
+	QVariant retrieveData(const QString &kind, QMetaType) const override {
+		return m_drag && m_kinds.contains(kind) ? m_drag->offered_data(kind) : QByteArray();
+	}
+
+private:
+	QPointer<bssh_tty_drag> m_drag;
+	QStringList m_kinds;
+};
+
+bssh_tty_drag::action_t action_of(Qt::DropAction action) {
+	return action == Qt::MoveAction   ? bssh_tty_drag::MOVE
+	       : action == Qt::IgnoreAction ? bssh_tty_drag::NONE
+	                                    : bssh_tty_drag::COPY;
+}
+
+int actions_of(Qt::DropActions actions) {
+	return (actions & Qt::CopyAction ? int(bssh_tty_drag::COPY) : 0) | (actions & Qt::MoveAction ? int(bssh_tty_drag::MOVE) : 0);
+}
+
+}  // namespace
+
+void bssh_terminal_view::start_program_drag() {
+	const QPointer<bssh_tty_drag> program = m_program_drag;
+	if (!program) return;
+	if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+		program->drag_refused();
+		return;
+	}
+	clear_selection();
+	const QPointer<bssh_terminal_view> alive(this);
+	QDrag *drag = new QDrag(this);
+	drag->setMimeData(new program_mime(program));
+	const auto show = [drag, this](const QImage &image, const QString &label) {
+		QPixmap picture = QPixmap::fromImage(image);
+		if (picture.isNull() && !label.isEmpty()) {
+			const QRect around = fontMetrics().boundingRect(label).adjusted(-6, -4, 6, 4);
+			picture = QPixmap(around.size());
+			picture.fill(palette().color(QPalette::ToolTipBase));
+			QPainter painter(&picture);
+			painter.setPen(palette().color(QPalette::ToolTipText));
+			painter.setFont(font());
+			painter.drawText(picture.rect(), Qt::AlignCenter, label);
+		}
+		drag->setPixmap(picture);
+	};
+	show(program->offered_image(), program->offered_label());
+	connect(program, &bssh_tty_drag::drag_image_changed, drag, [show](const QImage &image) { show(image, QString()); });
+	connect(program, &bssh_tty_drag::drag_withdrawn, drag, [] { QDrag::cancel(); });
+	connect(drag, &QDrag::actionChanged, program, [program](Qt::DropAction action) {
+		if (program) program->drag_action_changed(action_of(action));
+	});
+	const int wanted = program->offered_actions();
+	const Qt::DropActions actions = (wanted & bssh_tty_drag::COPY ? Qt::CopyAction : Qt::IgnoreAction)
+	                                | (wanted & bssh_tty_drag::MOVE ? Qt::MoveAction : Qt::IgnoreAction);
+	program->drag_started();
+	const Qt::DropAction done = drag->exec(actions, wanted & bssh_tty_drag::COPY ? Qt::CopyAction : Qt::MoveAction);
+	if (program) {
+		if (done != Qt::IgnoreAction) program->drag_dropped();
+		program->drag_finished(action_of(done));
+	}
+	/* The drag took the button's release: the program is told it is up. */
+	if (alive && m_reported_button != 0) {
+		if (m_emulator) m_emulator->send_mouse_button(m_reported_button, false, report_modifiers(Qt::NoModifier));
+		m_reported_button = 0;
+	}
+}
+
 void bssh_terminal_view::dragEnterEvent(QDragEnterEvent *event) {
+	if (drop_is_the_programs(event)) {
+		m_program_drag->drag_moved(drag_place(event->position().toPoint()), actions_of(event->possibleActions()),
+		                           event->mimeData()->formats());
+		/* Taken here, or no move would follow for it to answer to. */
+		event->acceptProposedAction();
+		return;
+	}
 	/*
 	 * Text this view can paste, OR a session for the window to adopt.
 	 *
@@ -1715,6 +1857,19 @@ void bssh_terminal_view::dragEnterEvent(QDragEnterEvent *event) {
  * rest of the pane is not.
  */
 void bssh_terminal_view::dragMoveEvent(QDragMoveEvent *event) {
+	if (drop_is_the_programs(event)) {
+		m_program_drag->drag_moved(drag_place(event->position().toPoint()), actions_of(event->possibleActions()),
+		                           event->mimeData()->formats());
+		const bssh_tty_drag::action_t wanted = m_program_drag->wanted_action();
+		if (wanted == bssh_tty_drag::NONE) {
+			event->ignore();
+			return;
+		}
+		event->setDropAction(wanted == bssh_tty_drag::MOVE ? Qt::MoveAction : Qt::CopyAction);
+		event->accept();
+		return;
+	}
+	if (m_program_drag) m_program_drag->drag_left();   /* Shift pressed over it */
 	if (!event->mimeData()->hasFormat(bssh_session_mime_type())) {
 		QWidget::dragMoveEvent(event);
 		return;
@@ -1743,6 +1898,7 @@ void bssh_terminal_view::dragMoveEvent(QDragMoveEvent *event) {
 }
 
 void bssh_terminal_view::dragLeaveEvent(QDragLeaveEvent *event) {
+	if (m_program_drag) m_program_drag->drag_left();
 	if (m_drop_edge != -1) {
 		m_drop_edge = -1;
 		update();
@@ -1751,6 +1907,24 @@ void bssh_terminal_view::dragLeaveEvent(QDragLeaveEvent *event) {
 }
 
 void bssh_terminal_view::dropEvent(QDropEvent *event) {
+	if (drop_is_the_programs(event)) {
+		/* All of it now: it is the drag's, and gone once this returns. */
+		const QStringList kinds = event->mimeData()->formats();
+		QHash<QString, QByteArray> data;
+		qint64 total = 0;
+		for (const QString &kind : kinds) {
+			const QByteArray bytes = event->mimeData()->data(kind);
+			total += bytes.size();
+			if (total <= bssh_tty_drag::max_offered) data.insert(kind, bytes);
+		}
+		const bssh_tty_drag::action_t wanted = m_program_drag->wanted_action();
+		event->setDropAction(wanted == bssh_tty_drag::MOVE ? Qt::MoveAction : Qt::CopyAction);
+		event->accept();
+		setFocus(Qt::MouseFocusReason);
+		m_program_drag->dropped(drag_place(event->position().toPoint()), actions_of(event->possibleActions()), kinds, data,
+		                        event->source() == this);
+		return;
+	}
 	/*
 	 * A session goes up to the window untouched: this view knows how to
 	 * paste text and nothing about adopting a session, and sec 8.4 keeps
@@ -2949,7 +3123,13 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			 * backgrounds.
 			 */
 			/* By the cell's place in the grid, which is what a selection holds. */
-			if (is_selected(cell_line, visual.isEmpty() ? cell_col : visual.value(col, col))) std::swap(fg, bg);
+			if (is_selected(cell_line, visual.isEmpty() ? cell_col : visual.value(col, col))) {
+				std::swap(fg, bg);
+				if (const auto *set = program_colour(BSSH_COLOUR_SELECTION_BACKGROUND))
+					if (set->state == BSSH_COLOUR_SET) bg = QColor(QRgb(0xff000000 | set->rgb));
+				if (const auto *set = program_colour(BSSH_COLOUR_SELECTION_FOREGROUND))
+					if (set->state == BSSH_COLOUR_SET) fg = QColor(QRgb(0xff000000 | set->rgb));
+			}
 
 			/*
 			 * sec 9.3's floor, applied AFTER both swaps and to the
@@ -3207,6 +3387,19 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 	 * text it covers. The z < 0 pass ran before the cells were drawn. */
 	draw_images(painter, offset, false);
 
+	/* The main cursor's colour and that of the text under it: the scheme's or
+	 * the program's, lifted and dimmed as below. */
+	const auto cursor_ink_now = [this] {
+		const QRgb ink = m_raise_contrast ? bssh_raise_contrast(m_scheme.cursor, effective_background().rgb())
+		                                  : m_scheme.cursor;
+		return QColor(bssh_dim(ink, m_text_brightness));
+	};
+	const bssh_program_colour_t *under = program_colour(BSSH_COLOUR_CURSOR_TEXT);
+	const QColor cursor_text = under && under->state == BSSH_COLOUR_SET ? QColor(QRgb(0xff000000 | under->rgb))
+	                                                                    : effective_background();
+	if (offset == 0 && m_cursor_on && m_emulator && m_emulator->extra_cursors().count > 0)
+		draw_extra_cursors(painter, cursor_ink_now(), cursor_text);
+
 	/*
 	 * No cursor while reading history: it belongs to the live screen. And
 	 * none on the dark half of a blink (sec 10.2).
@@ -3272,12 +3465,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		 * floor lifts until it clears, so a dim applied first is simply
 		 * undone.
 		 */
-		QRgb cursor_ink = m_scheme.cursor;
-		if (m_raise_contrast)
-			cursor_ink = bssh_raise_contrast(cursor_ink,
-			                                   effective_background().rgb());
-
-		const QColor cursor_colour(bssh_dim(cursor_ink, m_text_brightness));
+		const QColor cursor_colour = cursor_ink_now();
 
 		/*
 		 * An UNFOCUSED terminal gets a hollow block, whatever shape it
@@ -3317,7 +3505,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 			if (in_block) {
 				draw_sized_text(painter, QRect(x, y, cursor_width, cursor_height), sized_text, size,
 				                m_screen->cell(m_screen->cursor_row() - size.row, m_screen->cursor_col() - size.col),
-				                effective_background());
+				                cursor_text);
 			} else if (cell.ch != U'\0' && cell.ch != U' ') {
 				/*
 				 * The font the CELL was drawn with, not m_font:
@@ -3348,7 +3536,7 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 				 * and a change nothing can observe is one the
 				 * next reader has to re-derive.
 				 */
-				painter.setPen(effective_background());
+				painter.setPen(cursor_text);
 				painter.drawText(QPointF(x, m_baseline + m_screen->cursor_row() * m_cell_height),
 				                  bssh_grapheme_text(cell.ch));
 			}
@@ -3405,6 +3593,69 @@ void bssh_terminal_view::paintEvent(QPaintEvent *event) {
 		painter.setPen(stem);
 		painter.drawLine(centre.x(), box.top() - m_cell_height,
 		                  centre.x(), box.top());
+	}
+}
+
+/*
+ * The cursors a program has added (kitty's multiple cursors, sec 7.1): each
+ * in the shape it was given, or the main one's, and in the main one's colours
+ * unless the program chose a pair for them all. Hollow where the main one is,
+ * the pane not having the keyboard, and dark with it as it blinks.
+ */
+void bssh_terminal_view::draw_extra_cursors(QPainter &painter, const QColor &main_colour, const QColor &main_text) {
+	const bssh_extra_cursors_t &extra = m_emulator->extra_cursors();
+	const auto chosen = [this](const bssh_extra_colour_t &colour) {
+		if (colour.space == BSSH_EXTRA_COLOUR_RGB) return QColor(colour.value[0], colour.value[1], colour.value[2]);
+		bssh_color_t indexed;
+		indexed.kind = bssh_color_t::INDEXED;
+		indexed.index = colour.value[0];
+		return resolve(indexed, m_foreground);
+	};
+	const int rows = qMin(extra.rows, m_screen->rows());
+	const int columns = qMin(extra.columns, m_screen->cols());
+	for (int row = 0; row < rows; ++row) {
+		for (int col = 0; col < columns; ++col) {
+			int shape = bssh_extra_cursor_at(&extra, row, col);
+			if (shape == BSSH_EXTRA_CURSOR_NONE) continue;
+			/* The second half of a wide character has no cursor of its own. */
+			const bssh_cell_t &cell = m_screen->cell(row, col);
+			if (shape == BSSH_EXTRA_CURSOR_AS_MAIN)
+				shape = m_cursor_style == QLatin1String("underline") ? BSSH_EXTRA_CURSOR_UNDERLINE
+				        : m_cursor_style == QLatin1String("bar")     ? BSSH_EXTRA_CURSOR_BEAM
+				                                                     : BSSH_EXTRA_CURSOR_BLOCK;
+
+			QColor ink = resolve(cell.fg, m_foreground);
+			QColor paper = resolve(cell.bg, m_background);
+			if (bool(cell.attrs & bssh_cell_t::INVERSE) != painted_reverse()) std::swap(ink, paper);
+			const bool reverse = extra.cursor.space == BSSH_EXTRA_COLOUR_REVERSE;
+			const QColor colour = reverse                                          ? ink
+			                      : extra.cursor.space == BSSH_EXTRA_COLOUR_AS_MAIN ? main_colour
+			                                                                        : chosen(extra.cursor);
+			const QColor text = reverse || extra.text.space == BSSH_EXTRA_COLOUR_REVERSE ? paper
+			                    : extra.text.space == BSSH_EXTRA_COLOUR_AS_MAIN           ? main_text
+			                                                                              : chosen(extra.text);
+
+			const int x = visual_column(row, col) * m_cell_width;
+			const int y = row * m_cell_height;
+			if (!hasFocus()) {
+				const qreal pen = qMax(1, m_cell_height / 12);
+				painter.setPen(QPen(colour, pen));
+				painter.setBrush(Qt::NoBrush);
+				painter.drawRect(QRectF(x + pen / 2.0, y + pen / 2.0, m_cell_width - pen, m_cell_height - pen));
+			} else if (shape == BSSH_EXTRA_CURSOR_UNDERLINE) {
+				const int thickness = qMax(1, m_cell_height / 10);
+				painter.fillRect(x, y + m_cell_height - thickness, m_cell_width, thickness, colour);
+			} else if (shape == BSSH_EXTRA_CURSOR_BEAM) {
+				painter.fillRect(x, y, qMax(1, m_cell_width / 6), m_cell_height, colour);
+			} else {
+				painter.fillRect(x, y, m_cell_width, m_cell_height, colour);
+				if (cell.ch == U'\0' || cell.ch == U' ') continue;
+				painter.setFont(cell_font(bssh_font_catalog::instance().family_for_cell(m_font_id, cell.ch),
+				                          cell.attrs & bssh_cell_t::BOLD, cell.attrs & bssh_cell_t::ITALIC));
+				painter.setPen(text);
+				painter.drawText(QPointF(x, m_baseline + y), bssh_grapheme_text(cell.ch));
+			}
+		}
 	}
 }
 
@@ -4233,6 +4484,10 @@ void bssh_terminal_view::mousePressEvent(QMouseEvent *event) {
 	                    && bssh_platform::instance()->is_touch_primary();
 	const bool shift = take_shift_override(event->modifiers());
 
+	/* The press may be the start of dragging something out of the program. */
+	m_maybe_program_drag = event->button() == Qt::LeftButton && !shift && m_program_drag && m_program_drag->offers_drags();
+	m_program_drag_from = event->pos();
+
 	/*
 	 * The input mode is the override that Shift is (sec 8.7): scroll and
 	 * select keep the gesture local, click lets the remote have it. A
@@ -4403,6 +4658,12 @@ void bssh_terminal_view::mousePressEvent(QMouseEvent *event) {
 }
 
 void bssh_terminal_view::mouseMoveEvent(QMouseEvent *event) {
+	if (m_maybe_program_drag && m_program_drag
+	    && (event->pos() - m_program_drag_from).manhattanLength() >= QApplication::startDragDistance()) {
+		m_maybe_program_drag = false;
+		m_program_drag->drag_begun(drag_place(m_program_drag_from));
+	}
+
 	/*
 	 * A button the remote was told about is the remote's until it comes
 	 * up, so the drag is too: tmux's pane borders and vim's selection are
@@ -4571,6 +4832,9 @@ void bssh_terminal_view::mouseMoveEvent(QMouseEvent *event) {
 }
 
 void bssh_terminal_view::mouseReleaseEvent(QMouseEvent *event) {
+	m_maybe_program_drag = false;
+	if (m_program_drag && event->button() == Qt::LeftButton) m_program_drag->drag_abandoned();
+
 	if (m_dragging_handle >= 0) {
 		m_dragging_handle = -1;
 		event->accept();

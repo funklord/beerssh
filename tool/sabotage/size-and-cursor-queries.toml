@@ -10,14 +10,14 @@ expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
 
 [[sabotage]]
 name = "OSC 12 is never heard"
-file = "src/term/emulator_vterm.cpp"
-find = "&& command != 10 && command != 11 && command != 12 && command != 7"
-replace = "&& command != 10 && command != 11 && command != 7"
+file = "src/term/program_colours.c"
+find = "\tcase 12: return BSSH_COLOUR_CURSOR;\n"
+replace = ""
 expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
 
 [[sabotage]]
 name = "OSC 12 answers with the background"
 file = "src/term/emulator_vterm.cpp"
-find = "\t                    : command == 12 ? self->cursor_rgb : self->background_rgb;"
-replace = "\t                    : self->background_rgb;"
+find = "BSSH_COLOUR_DEFAULT) colour = self->cursor_rgb;"
+replace = "BSSH_COLOUR_DEFAULT) colour = self->background_rgb;"
 expect = "the_terminal_answers_the_questions_a_compositing_client_asks"

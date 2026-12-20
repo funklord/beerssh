@@ -11,7 +11,7 @@
 [[sabotage]]
 name = "the background colour query goes unanswered"
 file = "src/term/emulator_vterm.cpp"
-find = "\tif (command == 10 || command == 11 || command == 12) {\n\t\treturn on_osc_colour(command, self->osc_buffer, self);\n\t}"
+find = "\tif (bssh_program_colours_takes(command)) return on_osc_colours(command, self->osc_buffer, self);"
 replace = "\t(void)0;"
 expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
 
@@ -29,9 +29,9 @@ expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
 # repainting the terminal it was given is not a power this grants.
 [[sabotage]]
 name = "a colour SET is treated as a query"
-file = "src/term/emulator_vterm.cpp"
-find = "\tif (payload.trimmed() != \"?\") return 1;"
-replace = "\t(void)0;"
+file = "src/term/program_colours.c"
+find = "\treturn length == 1 && *text == '?';"
+replace = "\treturn 1;"
 expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
 
 # CSI 16 t, the cell in pixels, without which an image's aspect ratio
@@ -72,9 +72,9 @@ expect = "the_terminal_answers_the_questions_a_compositing_client_asks"
 # does not look broken, it looks slightly off, which is the failure
 # nobody reports.
 [[sabotage]]
-name = "the palette query goes unanswered"
+name = "the palette answer does not say which colour"
 file = "src/term/emulator_vterm.cpp"
-find = "\tif (command == 4) return on_osc_palette(self->osc_buffer, self);"
+find = "\tif (command == 4) asked->others += QByteArray::number(which) + ';';"
 replace = "\t(void)0;"
 expect = "the_palette_query_reports_the_hosts_own_sixteen"
 
@@ -92,7 +92,7 @@ expect = "the_palette_query_reports_the_hosts_own_sixteen"
 # And a set is not a query, the same line OSC 10 and OSC 11 take.
 [[sabotage]]
 name = "a palette SET is treated as a query"
-file = "src/term/emulator_vterm.cpp"
-find = "\t\tif (parts.at(i + 1).trimmed() != \"?\") continue;"
-replace = "\t\t(void)0;"
+file = "src/term/program_colours.c"
+find = "\t\t\tif (is_question(field, size)) {\n\t\t\t\tif (question) question(user, command, which, NULL, 0);"
+replace = "\t\t\tif (1) {\n\t\t\t\tif (question) question(user, command, which, NULL, 0);"
 expect = "the_palette_query_reports_the_hosts_own_sixteen"

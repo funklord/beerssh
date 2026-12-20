@@ -324,6 +324,6 @@ expect = "a_repaint_carries_the_modes_a_program_set"
 [[sabotage]]
 name = "a reset leaves the keyboard modes"
 file = "src/session/screen_model.c"
-find = "\tif (prop == VTERM_PROP_RESET) reset_keyboard_modes(model);"
-replace = "\tif (0) reset_keyboard_modes(model);"
+find = "\tif (prop == VTERM_PROP_RESET) {\n\t\treset_keyboard_modes(model);"
+replace = "\tif (prop == VTERM_PROP_RESET) {\n\t\t(void)0;"
 expect = "a_repaint_carries_the_modes_a_program_set"

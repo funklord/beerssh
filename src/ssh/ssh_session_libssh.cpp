@@ -2,6 +2,7 @@
 #include "ssh/agent_forward.h"
 #include "ssh/media_forward.h"
 
+#include <atomic>
 #include <QLoggingCategory>
 Q_DECLARE_LOGGING_CATEGORY(bssh_media_socket_log)
 #include "ssh/config_used.h"
@@ -373,6 +374,10 @@ private:
 	 * rather than waited on -- see do_send.
 	 */
 	QByteArray m_pending;
+public:
+	/* Given to send() and not yet to the channel; both threads' to read. */
+	std::atomic<qint64> unsent{ 0 };
+private:
 
 	/* Applied at connect time; see set_term's comment on the interface. */
 	QString m_term;
@@ -578,6 +583,7 @@ void bssh_libssh_worker::teardown() {
 
 	/* Nothing to flush into a channel that is going. */
 	m_pending.clear();
+	unsent = 0;
 
 	if (m_side_channel) {
 		ssh_channel_free(m_side_channel);
@@ -1357,6 +1363,7 @@ void bssh_libssh_worker::do_restart_shell(const QStringList &command) {
 	 * close is not taken for the shell exiting.
 	 */
 	m_pending.clear();
+	unsent = 0;
 	if (ssh_channel_is_open(m_channel)) ssh_channel_close(m_channel);
 	ssh_channel_free(m_channel);
 	m_channel = nullptr;
@@ -2494,18 +2501,21 @@ void bssh_libssh_worker::flush_pending() {
 
 		if (n == SSH_ERROR) {
 			m_pending.clear();
+			unsent = 0;
 			fail(session_error());
 			return;
 		}
 		if (n <= 0) {
 			const qsizetype left = m_pending.size();
 			m_pending.clear();
+			unsent = 0;
 			fail(QStringLiteral("the connection accepted none of %1 byte(s) sent")
 			             .arg(left));
 			return;
 		}
 
 		m_pending.remove(0, n);
+		unsent -= n;
 	}
 }
 
@@ -2649,6 +2659,7 @@ void bssh_libssh_worker::do_release() {
 	delete m_keepalive;
 	m_keepalive = nullptr;
 	m_pending.clear();
+	unsent = 0;
 	m_agent->clear();
 	m_media->clear();
 	if (m_session) ssh_session_detach_transport(m_session);
@@ -2915,7 +2926,12 @@ void bssh_ssh_session_libssh::resize(int cols, int rows) {
 	}, Qt::QueuedConnection);
 }
 
+qint64 bssh_ssh_session_libssh::unsent() const {
+	return m_worker ? m_worker->unsent.load() : 0;
+}
+
 void bssh_ssh_session_libssh::send(const QByteArray &bytes) {
+	m_worker->unsent += bytes.size();
 	QMetaObject::invokeMethod(m_worker, [this, bytes] {
 		m_worker->do_send(bytes);
 	}, Qt::QueuedConnection);

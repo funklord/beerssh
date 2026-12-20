@@ -16,6 +16,7 @@
 #include "model/app_settings.h"
 #include "ui/layout_manager.h"
 #include "model/arrangement.h"
+#include "model/tty_transfer.h"
 #include "ui/input_mode.h"
 #include "ui/long_press.h"
 #include "ui/terminals_panel.h"
@@ -25,6 +26,7 @@
 #include "ssh/ssh_session.h"
 
 class QAction;
+class QDialog;
 class QLabel;
 class QMenuBar;
 class QTabBar;
@@ -1404,6 +1406,9 @@ private:
 	/* A pairing over fuzznet answered: a host beside `asked` that reaches it so (sec 5.6). */
 	/* beerssh-session put on a host that has none (sec 5.6): asked, and the answer. */
 	void offer_session_helper(bssh_session *session);
+	/* A program wants files put here or fetched from here: asked, and the answer. */
+	void ask_about_transfer(bssh_session *session, const bssh_tty_transfer::request_t &request);
+	QHash<QString, QPointer<QDialog>> m_transfer_questions;
 	void session_helper_answered(bssh_session *session, const QString &path, const QString &why);
 	void add_fuzznet_twin(bssh_session *asked, const QString &image, const QString &why);
 	QAction *m_menu_bar_action = nullptr;

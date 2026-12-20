@@ -10,6 +10,7 @@
 #include "term/text_size.h"
 #include "model/kept_scrollback.h"
 #include "term/emulator.h"
+#include "term/program_colours.h"
 #include "term/bidi.h"
 #include "session/screen_model.h"
 #ifndef _WIN32
@@ -3677,21 +3678,15 @@ void emulator_test::the_terminal_answers_the_questions_a_compositing_client_asks
 	QCOMPARE(emulator.take_output(),
 	          QByteArrayLiteral("\x1b]10;rgb:ffff/8080/0000\x1b\\"));
 
-	/*
-	 * A payload that SETS a colour is a different thing and is not
-	 * honoured: a remote repainting the terminal it was given is not a
-	 * power this needs to grant, and the assertion is that it neither
-	 * answers nor takes effect.
-	 */
+	/* One set answers nothing, and is what is answered afterwards. */
 	emulator.feed(QByteArrayLiteral("\x1b]11;#ff0000\x1b\\"));
 	QCOMPARE(emulator.take_output(), QByteArray());
 
-	emulator.feed(QByteArrayLiteral("\x1b]11;?\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b]11;?\x1b\\\x1b]111\x1b\\\x1b]11;?\x1b\\"));
 	QCOMPARE(emulator.take_output(),
-	          QByteArrayLiteral("\x1b]11;rgb:1111/2222/3333\x1b\\"));
+	          QByteArrayLiteral("\x1b]11;rgb:ffff/0000/0000\x1b\\\x1b]11;rgb:1111/2222/3333\x1b\\"));
 
-	/* OSC 12, the cursor's, asked the same way; and set, not honoured,
-	 * as 10 and 11 are not (sec 7.1). */
+	/* OSC 12, the cursor's, asked the same way; set, and put back. */
 	emulator.set_cursor_colour(qRgb(0x44, 0x55, 0x66));
 	emulator.feed(QByteArrayLiteral("\x1b]12;#ff0000\x1b\\\x1b]112\x1b\\"));
 	emulator.feed(QByteArrayLiteral("\x1b]12;?\x1b\\"));
@@ -3925,17 +3920,13 @@ void emulator_test::the_palette_query_reports_the_hosts_own_sixteen() {
 	          + QByteArray::number(qBlue(expected), 16).rightJustified(2, '0').repeated(2)
 	          + QByteArrayLiteral("\x1b\\"));
 
-	/*
-	 * A payload that SETS a colour is not honoured and not answered, the
-	 * same line OSC 10 and OSC 11 take: a remote repainting the terminal
-	 * it was given is not a power this grants.
-	 */
+	/* One set is not answered, and is the program's until it puts it back. */
 	emulator.feed(QByteArrayLiteral("\x1b]4;1;#ff0000\x1b\\"));
 	QCOMPARE(emulator.take_output(), QByteArray());
 
-	emulator.feed(QByteArrayLiteral("\x1b]4;1;?\x1b\\"));
+	emulator.feed(QByteArrayLiteral("\x1b]4;1;?\x1b\\\x1b]104;1\x1b\\\x1b]4;1;?\x1b\\"));
 	QCOMPARE(emulator.take_output(),
-	          QByteArrayLiteral("\x1b]4;1;rgb:1010/efef/4040\x1b\\"));
+	          QByteArrayLiteral("\x1b]4;1;rgb:ffff/0000/0000\x1b\\\x1b]4;1;rgb:1010/efef/4040\x1b\\"));
 
 	/* An index outside the palette is declined rather than clamped: a
 	 * client told colour 999 is grey would believe it exists. */
@@ -5342,4 +5333,189 @@ void emulator_test::more_parameters_than_there_is_room_for_are_dropped() {
 	emulator.feed("\x1b[0m\x1b[2147483652mP\x1b[4294967295;1mQ");
 	QVERIFY(!(emulator.screen().cell(0, 1).attrs & bssh_cell_t::BOLD));
 	QVERIFY(emulator.screen().cell(0, 2).attrs & bssh_cell_t::BOLD);
+}
+
+namespace {
+
+/* What a terminal answers to these bytes. */
+QByteArray asked(bssh_emulator &emulator, const QByteArray &bytes) {
+	emulator.take_output();
+	emulator.feed(bytes);
+	return emulator.take_output();
+}
+
+/* The repaint a kept shell's host sends a client coming back after these. */
+QByteArray repaint_after(const QByteArray &stream) {
+	bssh_screen_model_t *server = bssh_screen_model_new(5, 20);
+	for (qsizetype at = 0; at < stream.size(); at += 5) {
+		const QByteArray piece = stream.mid(at, 5);
+		bssh_screen_model_feed(server, reinterpret_cast<const uint8_t *>(piece.constData()), size_t(piece.size()));
+	}
+	QByteArray repaint(qsizetype(bssh_screen_model_repaint(server, nullptr, 0)), Qt::Uninitialized);
+	bssh_screen_model_repaint(server, reinterpret_cast<uint8_t *>(repaint.data()), size_t(repaint.size()));
+	bssh_screen_model_free(server);
+	return repaint;
+}
+
+}  // namespace
+
+void emulator_test::a_colour_is_read_as_x_writes_it() {
+	struct {
+		const char *text;
+		int rgb;       /* -1 for not one */
+	} const cases[] = {
+		{ "#3a7", 0x30a070 },        { "#33aa77", 0x33aa77 },     { "#333aaa777", 0x33aa77 },
+		{ "#3333aaaa7777", 0x33aa77 }, { "rgb:f/8/0", 0xff8800 }, { "rgb:ff/80/0", 0xff8000 },
+		{ "rgb:ffff/8000/0000", 0xff8000 }, { "rgbi:1.0/0.5/0", 0xff8000 }, { "rgbi:7/-1/0", 0xff0000 },
+		{ "Green", 0x00ff00 },       { "dark orange", 0xff8c00 }, { "red@0.5", 0xff0000 },
+		{ "", -1 }, { "#", -1 }, { "#12", -1 }, { "#1234567", -1 }, { "#xyz", -1 }, { "rgb:1/2", -1 },
+		{ "rgb:12345/0/0", -1 }, { "rgbi:a/b/c", -1 }, { "rgbi:nan/0/0", -1 }, { "nonsense", -1 },
+	};
+	for (const auto &each : cases) {
+		uint32_t rgb = 0;
+		const int read = bssh_parse_colour(each.text, strlen(each.text), &rgb);
+		QVERIFY2(read ? int(rgb) == each.rgb : each.rgb == -1, each.text);
+	}
+}
+
+void emulator_test::a_program_sets_the_colours_and_takes_them_back() {
+	bssh_emulator emulator(20, 5);
+	emulator.set_colours(qRgb(0xd0, 0xd0, 0xd0), qRgb(0, 0, 0));
+	QSignalSpy changed(&emulator, &bssh_emulator::program_colours_changed);
+
+	/* Several at once, as xterm counts on from the first; and kitty's, one
+	 * answer for all it asks, with what it does not know named. */
+	QCOMPARE(asked(emulator, "\x1b]10;#112233;#445566\x1b\\\x1b]10;?;?\x1b\\"),
+	         QByteArray("\x1b]10;rgb:1111/2222/3333\x1b\\\x1b]11;rgb:4444/5555/6666\x1b\\"));
+	QCOMPARE(changed.count(), 1);
+	QCOMPARE(asked(emulator, "\x1b]21;foreground=?;nonsense=?;200=red;200=?;cursor=;cursor=?\x1b\\"),
+	         QByteArray("\x1b]21;foreground=rgb:11/22/33;unknown=bm9uc2Vuc2U;200=rgb:ff/00/00;cursor=\x1b\\"));
+	/* A bare name puts it back; neither the text nor the palette is ever "dynamic". */
+	QCOMPARE(asked(emulator, "\x1b]21;foreground;background=;200=;foreground=?;background=?;200=?\x1b\\"),
+	         QByteArray("\x1b]21;foreground=rgb:d0/d0/d0;background=rgb:44/55/66;200=rgb:ff/00/00\x1b\\"));
+	/* The same again changes nothing, and nothing is painted for it. */
+	changed.clear();
+	emulator.feed("\x1b]11;#445566\x1b\\");
+	QCOMPARE(changed.count(), 0);
+
+	/* Kept on a stack, kitty's and xterm's the same one. */
+	QCOMPARE(asked(emulator, "\x1b]30001\x1b\\\x1b]11;#010203\x1b\\\x1b[#P\x1b]111\x1b\\\x1b[#R\x1b[#Q\x1b]11;?\x1b\\"
+	                         "\x1b]30101\x1b\\\x1b]11;?\x1b\\\x1b[#Q\x1b]11;?\x1b\\"),
+	         QByteArray("\x1b[?2;2#Q\x1b]11;rgb:0101/0202/0303\x1b\\\x1b]11;rgb:4444/5555/6666\x1b\\"
+	                    "\x1b]11;rgb:4444/5555/6666\x1b\\"));
+
+	/* DECSTR leaves them, which a program sends as it starts; RIS does not. */
+	QCOMPARE(asked(emulator, "\x1b[!p\x1b]11;?\x1b\\"), QByteArray("\x1b]11;rgb:4444/5555/6666\x1b\\"));
+	QCOMPARE(asked(emulator, "\x1b" "c\x1b]11;?\x1b\\"), QByteArray("\x1b]11;rgb:0000/0000/0000\x1b\\"));
+
+	/* A new connection's shell is not the one that set them. */
+	emulator.feed("\x1b]11;#445566\x1b\\");
+	emulator.reset_modes();
+	QCOMPARE(asked(emulator, "\x1b]11;?\x1b\\"), QByteArray("\x1b]11;rgb:0000/0000/0000\x1b\\"));
+
+	/* Switched off, they are asked for still and not set. */
+	QString error;
+	emulator.set_features(bssh_term_features_t::from_spec(QStringLiteral("-colour-set"), error));
+	QCOMPARE(asked(emulator, "\x1b]11;#445566\x1b\\\x1b]11;?\x1b\\"), QByteArray("\x1b]11;rgb:0000/0000/0000\x1b\\"));
+}
+
+void emulator_test::dark_and_light_are_asked_and_told() {
+	bssh_emulator emulator(20, 5);
+	emulator.set_colours(qRgb(0xff, 0xff, 0xff), qRgb(0, 0, 0));
+	QCOMPARE(asked(emulator, "\x1b[?996n\x1b[?2031$p"), QByteArray("\x1b[?997;1n\x1b[?2031;2$y"));
+
+	/* Not told until it asks to be. */
+	emulator.set_colours(qRgb(0, 0, 0), qRgb(0xff, 0xff, 0xff));
+	QCOMPARE(emulator.take_output(), QByteArray());
+	QCOMPARE(asked(emulator, "\x1b[?2031h\x1b[?2031$p"), QByteArray("\x1b[?2031;1$y"));
+	emulator.set_colours(qRgb(0xff, 0xff, 0xff), qRgb(0x1c, 0x1c, 0x1c));
+	QCOMPARE(emulator.take_output(), QByteArray("\x1b[?997;1n"));
+	/* The same colours again, as each pane rebuilt says them: nothing new. */
+	emulator.set_colours(qRgb(0xff, 0xff, 0xff), qRgb(0x1c, 0x1c, 0x1c));
+	QCOMPARE(emulator.take_output(), QByteArray());
+
+	/* Its own doing is no news to it, nor a change of the desktop's. */
+	QCOMPARE(asked(emulator, "\x1b]11;#ffffff\x1b\\\x1b[?996n"), QByteArray("\x1b[?997;1n"));
+	emulator.feed("\x1b[?2031l");
+	emulator.set_colours(qRgb(0, 0, 0), qRgb(0xff, 0xff, 0xff));
+	QCOMPARE(emulator.take_output(), QByteArray());
+}
+
+void emulator_test::a_program_adds_cursors_of_its_own() {
+	bssh_emulator emulator(20, 5);
+	QCOMPARE(asked(emulator, "\x1b[> q"), QByteArray("\x1b[>1;2;3;29;30;40;100;101 q"));
+
+	/* Points, a rectangle partly off the screen, and the main cursor's place. */
+	emulator.feed("\x1b[2;3H\x1b[>29;2:4:5 q\x1b[>1;2:1:7:9 q\x1b[>3;4:5:19:9:40;0 q");
+	const bssh_extra_cursors_t &extra = emulator.extra_cursors();
+	QCOMPARE(bssh_extra_cursor_at(&extra, 3, 4), int(BSSH_EXTRA_CURSOR_AS_MAIN));
+	QCOMPARE(bssh_extra_cursor_at(&extra, 0, 6), int(BSSH_EXTRA_CURSOR_BLOCK));
+	QCOMPARE(bssh_extra_cursor_at(&extra, 4, 18), int(BSSH_EXTRA_CURSOR_UNDERLINE));
+	QCOMPARE(bssh_extra_cursor_at(&extra, 4, 19), int(BSSH_EXTRA_CURSOR_UNDERLINE));
+	QCOMPARE(bssh_extra_cursor_at(&extra, 1, 2), int(BSSH_EXTRA_CURSOR_UNDERLINE));
+	QCOMPARE(extra.count, 5);
+	QCOMPARE(asked(emulator, "\x1b[>100 q"),
+	         QByteArray("\x1b[>100;1:2:1:7;3:2:2:3;29:2:4:5;3:4:5:19:5:20 q"));
+
+	/* Their colours, one pair for all. */
+	QCOMPARE(asked(emulator, "\x1b[>40;2:255:0:7 q\x1b[>30;5:12 q\x1b[>101 q\x1b[>40;0 q\x1b[>30;1 q\x1b[>101 q"),
+	         QByteArray("\x1b[>101;30:5:12;40:2:255:0:7 q\x1b[>101;30:1;40:0 q"));
+
+	/* The text scrolling does not take them along. */
+	emulator.feed("\x1b[5;1H\n\n");
+	QCOMPARE(bssh_extra_cursor_at(&extra, 3, 4), int(BSSH_EXTRA_CURSOR_AS_MAIN));
+	/* One cleared by its place, and all of them. */
+	emulator.feed("\x1b[>0;2:4:5 q");
+	QCOMPARE(extra.count, 4);
+	emulator.feed("\x1b[>0;4 q");
+	QCOMPARE(asked(emulator, "\x1b[>100 q"), QByteArray("\x1b[>100 q"));
+
+	/* They go with the screen cleared, the other screen, and a reset, and
+	 * stay with part of it cleared. */
+	const QByteArray one("\x1b[>1;2:2:2 q");
+	for (const char *gone : { "\x1b[2J", "\x1b[3J", "\x1b[?1049h", "\x1b[?1049l", "\x1b" "c" }) {
+		emulator.feed(one + "\x1b[J\x1b[1J");
+		QCOMPARE(extra.count, 1);
+		emulator.feed(gone);
+		QVERIFY2(extra.count == 0, QByteArray(gone).toPercentEncoding().constData());
+	}
+
+	/* A smaller screen keeps those on it. */
+	emulator.feed("\x1b[>1;2:2:2:5:19 q");
+	emulator.resize(10, 5);
+	QCOMPARE(extra.count, 1);
+	QCOMPARE(bssh_extra_cursor_at(&extra, 1, 1), int(BSSH_EXTRA_CURSOR_BLOCK));
+}
+
+/*
+ * The colours and the cursors a program set are there after the terminal
+ * moves to another process, and for a client coming back to a kept shell.
+ */
+void emulator_test::set_colours_and_added_cursors_come_back() {
+	const QByteArray stream("\x1b]11;#102030\x1b\\\x1b[#P\x1b]4;3;#abcdef;250;blue\x1b\\\x1b]21;cursor=;selection_background=red\x1b\\"
+	                        "\x1b[?2031h\x1b[>2;2:3:4;4:1:1:1:3 q\x1b[>40;2:1:2:3 q");
+	const QByteArray questions("\x1b[>100 q\x1b[>101 q\x1b]21;cursor=?;selection_background=?;3=?;250=?;background=?\x1b\\"
+	                           "\x1b[?2031$p\x1b[#R\x1b[#Q\x1b]4;3;?\x1b\\\x1b]11;?\x1b\\");
+	const auto make = [] {
+		auto made = std::make_unique<bssh_emulator>(20, 5);
+		made->set_colours(qRgb(0xd0, 0xd0, 0xd0), qRgb(0, 0, 0));
+		return made;
+	};
+	const auto first = make();
+	first->feed(stream);
+	const auto moved = make();
+	QVERIFY(moved->import_state(first->export_state()));
+	const auto rendered = make();
+	rendered->feed(first->export_rendering());
+	const auto back = make();
+	/* It had colours and cursors of its own, from before. */
+	back->feed("\x1b]10;#ff00ff\x1b\\\x1b[#P\x1b[>1;4 q");
+	back->feed(repaint_after(stream));
+
+	const QByteArray answers = asked(*first, questions);
+	QVERIFY(answers.contains("abab/cdcd/efef") == false && answers.contains("3=rgb:ab/cd/ef"));
+	QCOMPARE(asked(*moved, questions), answers);
+	QCOMPARE(asked(*rendered, questions), answers);
+	QCOMPARE(asked(*back, questions), answers);
+	QCOMPARE(asked(*back, "\x1b]10;?\x1b\\"), QByteArray("\x1b]10;rgb:d0d0/d0d0/d0d0\x1b\\"));
 }

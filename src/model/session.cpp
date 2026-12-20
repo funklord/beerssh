@@ -21,6 +21,7 @@
 #include <QJsonDocument>
 #include <QRandomGenerator>
 #include <QStringList>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
 
@@ -196,6 +197,25 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	        [this](int stream, const QByteArray &pcm) { m_media_audio->push(stream, pcm); });
 	connect(m_emulator, &bssh_emulator::media_stream_closed, m_media_audio,
 	        [this](int stream) { m_media_audio->close(stream); });
+
+	m_program_transfer = new bssh_tty_transfer(this);
+	connect(m_emulator, &bssh_emulator::file_transfer_received, m_program_transfer, &bssh_tty_transfer::take);
+	connect(m_program_transfer, &bssh_tty_transfer::reply, this, &bssh_session::send_out);
+	m_program_transfer->set_unsent([this] { return m_transport ? m_transport->unsent() : 0; });
+#ifdef Q_OS_ANDROID
+	/* An app's home is no place anybody can look in. */
+	m_program_transfer->set_home(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+#endif
+
+	m_program_drag = new bssh_tty_drag(this);
+	connect(m_emulator, &bssh_emulator::drag_command_received, m_program_drag, &bssh_tty_drag::take);
+	connect(m_program_drag, &bssh_tty_drag::reply, this, &bssh_session::send_out);
+	m_program_drag->set_unsent([this] { return m_transport ? m_transport->unsent() : 0; });
+	/* One that ended without saying so would leave every drop to nobody: it
+	 * has gone once the shell's own screen is back. */
+	connect(m_emulator, &bssh_emulator::alternate_screen_changed, m_program_drag, [this](bool alternate) {
+		if (!alternate) m_program_drag->reset();
+	});
 
 	/* OSC 9;4: a change of progress is a change of what the tab says. */
 	connect(m_emulator, &bssh_emulator::progress_changed, this, [this] { emit title_changed(); });
@@ -1434,6 +1454,8 @@ void bssh_session::reconnect() {
 	 * drawing into the alternate buffer.
 	 */
 	if (m_emulator && m_resume != RESUME_ACTIVE) m_emulator->reset_modes();
+	if (m_program_transfer && m_resume != RESUME_ACTIVE) m_program_transfer->stop();
+	if (m_program_drag && m_resume != RESUME_ACTIVE) m_program_drag->reset();
 
 	if (m_transport) {
 		/*
@@ -1557,6 +1579,8 @@ void bssh_session::accept_host_key() {
 
 void bssh_session::note_remote_exit(int exit_status) {
 	m_remote_exited = true;
+	if (m_program_transfer) m_program_transfer->stop();
+	if (m_program_drag) m_program_drag->reset();
 	m_exit_status = exit_status;
 
 	emit shell_exited(exit_status);

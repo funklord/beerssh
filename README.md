@@ -169,6 +169,18 @@ protocol** (disambiguate tier, with push/pop/set/query) and **xterm
 `modifyOtherKeys` level 2**. `project.md` §7.1 surveys the wider set of
 modern terminal extensions and says where each one stands.
 
+kitty's own extensions are there as well. **Multiple cursors**, so an editor
+editing in several places shows a cursor in each. **File transfer**: `kitten
+transfer` copies files and folders either way over the connection, and BeerSSH
+asks about each transfer, showing what would be written or read.
+**Drag and drop** with a program that asks for it, both ways; hold `Shift` to
+drop on it the terminal's way instead. **Light and dark reports** (DEC 2031),
+so a program follows the desktop when it changes. A program may also set the
+colours (OSC 4, 10 to 12, 17, 19 and kitty's OSC 21): that changes how this terminal
+looks and nothing that is saved, and a reset takes it back. A program cannot
+read the clipboard. `--term-features=-file-transfer` and the like switch each
+of these off.
+
 Inline images work for all three protocols: the **kitty graphics
 protocol**, **iTerm2 inline images** and **sixel** — `kitten icat`,
 `imgcat` and `img2sixel` style output all render. Needs `libsixel-dev`

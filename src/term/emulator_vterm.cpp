@@ -3,6 +3,8 @@
 #include "term/sized_text.h"
 #include "term/text_size.h"
 #include "term/colour_scheme.h"
+#include "term/extra_cursors.h"
+#include "term/program_colours.h"
 
 #include <QUrl>
 #include <QDataStream>
@@ -268,6 +270,23 @@ struct bssh_emulator_private {
 
 	/* And the host's low sixteen, for OSC 4. */
 	QRgb ansi[16];
+
+	/* What the program has set over those, and the cursors it has added. */
+	bssh_program_colours_t colours = {};
+	bssh_extra_cursors_t extra = {};
+
+	/*
+	 * DEC 2031: the remote asked to be told when the terminal turns dark or
+	 * light. By the scheme's own background: one a program sets is its own
+	 * doing, and telling it so would be an answer to itself.
+	 */
+	bool scheme_reports = false;
+	bool is_dark() const { return bssh_relative_luminance(background_rgb) < 0.18; }
+	void report_scheme() { reply(is_dark() ? "\x1b[?997;1n" : "\x1b[?997;2n"); }
+	void colours_set();
+	void say_extras(QByteArray &out) const;
+	void take_extras(const QByteArray &said);
+	void extra_changed(bool changed);
 
 	/*
 	 * Rows the cursor owes an image. It cannot be applied inside the APC
@@ -672,6 +691,7 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		 */
 		if (value->boolean != self->alt_screen) {
 			self->alt_screen = value->boolean;
+			self->extra_changed(bssh_extra_cursors_clear(&self->extra));
 			emit self->owner->alternate_screen_changed(self->alt_screen);
 		}
 		return 1;
@@ -735,6 +755,15 @@ int on_set_term_prop(VTermProp prop, VTermValue *value, void *user) {
 		 */
 		self->modify_other_keys = 0;
 		self->in_band_resize = false;
+		self->scheme_reports = false;
+		/* RIS, not DECSTR, which programs send as they start: as in xterm,
+		 * the colours a shell's own start has set stay. */
+		if (value->boolean == 2) {
+			bssh_program_colours_reset(&self->colours);
+			self->colours_set();
+		}
+		self->extra_changed(self->extra.count > 0);
+		bssh_extra_cursors_reset(&self->extra);
 		self->alternate_scroll = true;
 		self->pointer_stack.clear();
 		self->bidi_implicit = false;
@@ -867,6 +896,9 @@ int decrqm_state(const bssh_emulator_private *self, int mode) {
 		return self->alternate_scroll ? 1 : 2;
 	case 2501:
 		return self->paragraph_auto ? 1 : 2;
+	case 2031:
+		if (!self->features.enabled(bssh_term_features_t::COLOUR_QUERY)) return -1;
+		return self->scheme_reports ? 1 : 2;
 	case 2048:
 		/* In-band resize, ours as 2026 is, and part of the window-size
 		 * reports: off, it is not recognised. */
@@ -919,6 +951,11 @@ int decrqm_state(const bssh_emulator_private *self, int mode) {
 	}
 }
 
+/* What bssh_extra_cursors_csi() answers, put together. */
+void gather(void *user, const char *bytes, size_t length) {
+	static_cast<QByteArray *>(user)->append(bytes, int(length));
+}
+
 int on_unrecognised_csi(const char *leader, const long args[], int argcount,
                          const char *intermed, char command, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
@@ -962,6 +999,41 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 	}
 	if (lead.isEmpty() && inter == "$" && command == 'p' && argcount == 1 && args[0] == 8) {
 		self->reply(QByteArrayLiteral("\x1b[8;") + (self->bidi_implicit ? "1" : "2") + QByteArrayLiteral("$y"));
+		return 1;
+	}
+
+	/* Dark or light now (DEC 2031's question). */
+	if (command == 'n' && lead == "?" && inter.isEmpty() && argcount > 0 && args[0] == 996) {
+		if (self->features.enabled(bssh_term_features_t::COLOUR_QUERY)) self->report_scheme();
+		return 1;
+	}
+
+	/* The whole screen cleared, by which kitty's extra cursors go too. */
+	if (command == 'J') {
+		self->extra_changed(bssh_extra_cursors_clear(&self->extra));
+		return 0;
+	}
+
+	/* kitty's multiple cursors (extra_cursors.h). */
+	if (command == 'q' && lead == ">" && inter == " ") {
+		if (!self->features.enabled(bssh_term_features_t::MULTIPLE_CURSORS)) return 0;
+		VTermPos at = { 0, 0 };
+		vterm_state_get_cursorpos(vterm_obtain_state(self->vt), &at);
+		QByteArray answer;
+		self->extra_changed(bssh_extra_cursors_csi(&self->extra, args, argcount, at.row, at.col, gather, &answer));
+		if (!answer.isEmpty()) self->reply(answer);
+		return 1;
+	}
+
+	/* xterm's stack of colours: push, pop, and how deep it is. */
+	if (inter == "#" && lead.isEmpty() && (command == 'P' || command == 'Q' || command == 'R')) {
+		if (!self->features.enabled(bssh_term_features_t::COLOUR_SET)) return 0;
+		const int slot = argcount > 0 ? int(CSI_ARG_OR(args[0], 0)) : 0;
+		if (command == 'P') bssh_program_colours_push(&self->colours, slot);
+		else if (command == 'Q' && bssh_program_colours_pop(&self->colours, slot)) self->colours_set();
+		else if (command == 'R')
+			self->reply("\x1b[?" + QByteArray::number(self->colours.depth) + ';'
+			            + QByteArray::number(self->colours.depth) + "#Q");
 		return 1;
 	}
 
@@ -1227,6 +1299,14 @@ int on_unrecognised_csi(const char *leader, const long args[], int argcount,
 			return 1;
 		}
 
+		/* DEC 2031: told when the terminal turns dark or light. Not at once:
+		 * a program asks with CSI ? 996 n. */
+		if (lead == "?" && argcount > 0 && args[0] == 2031) {
+			if (!self->features.enabled(bssh_term_features_t::COLOUR_QUERY)) return 0;
+			self->scheme_reports = command == 'h';
+			return 1;
+		}
+
 		/* DEC 2048: in-band resize, reported at once when set. */
 		if (lead == "?" && argcount > 0 && args[0] == 2048) {
 			if (!self->features.enabled(bssh_term_features_t::WINDOW_SIZE)) return 0;
@@ -1431,71 +1511,72 @@ QByteArray rgb_reply(QRgb colour) {
 }
 
 /*
- * OSC 4: what colour is palette index N.
+ * The terminal's colours asked for and set: OSC 4, 10 to 12, 17, 19 and
+ * their resets, and kitty's OSC 21 (program_colours.h reads them all).
  *
- * `OSC 4 ; <index> ; ? ST`, and the query may carry several pairs in one
- * sequence -- each is answered separately, for the reason XTGETTCAP
- * answers one name at a time: a single reply covering several indices
- * would have to say something about all of them at once.
+ * The question was asked for by the sibling qtty TUI and ranked first by it:
+ * its colour model quantises into the 256-colour palette, and 0 to 15 are the
+ * user's scheme (sec 10.2), so asking is the only way to know them. Answered
+ * as the palette IS, before the brightness slider dims anything: the slider
+ * is applied to each cell at paint time, and to a foreground but not to the
+ * background, so there is no single dimmed value an index HAS.
  *
- * Asked for by the sibling qtty TUI and ranked first by it, with a cost
- * that is worth recording because it is the kind nobody reports. Its
- * colour model quantises into the 256-colour palette, and it assumed
- * xterm's default table. Indices 16 to 255 are a formula every terminal
- * computes identically, so those were right; 0 to 15 are the user's
- * scheme (sec 10.2), so every quantised colour landing there was
- * computed against the wrong table. The output does not look broken, it
- * looks slightly off, and the only way to find out is to ask.
- *
- * Answered as the palette IS, before the brightness slider dims
- * anything. The slider is a display adjustment applied per cell at paint
- * time -- and applied to a foreground but not to the terminal's own
- * background -- so there is no single dimmed value an index HAS. What
- * OSC 4 means everywhere is the mapping from index to colour, and that
- * is what this answers.
- *
- * A payload that SETS a colour is not honoured, exactly as for OSC 10
- * and OSC 11: a remote repainting the terminal it was given is not a
- * power this grants.
+ * Setting was refused until 2026-12-20, when the holder asked for it. It
+ * changes what is drawn and nothing else: the scheme is untouched under it,
+ * the contrast floor still lifts what is drawn over what, and a reset, a new
+ * connection or Reset Terminal takes it back.
  */
-int on_osc_palette(const QByteArray &payload, bssh_emulator_private *self) {
-	if (!self->features.enabled(bssh_term_features_t::COLOUR_QUERY)) return 1;
+struct colour_question_t {
+	const bssh_emulator_private *self;
+	QByteArray kitty;       /* OSC 21's, one answer for all it asked */
+	QByteArray others;
+};
 
-	const QList<QByteArray> parts = payload.split(';');
+void answer_colour(void *user, int command, int which, const char *key, size_t key_length) {
+	colour_question_t *asked = static_cast<colour_question_t *>(user);
+	const bssh_emulator_private *self = asked->self;
 
-	for (int i = 0; i + 1 < parts.size(); i += 2) {
-		if (parts.at(i + 1).trimmed() != "?") continue;
+	bool known = which >= 0;
+	QRgb colour = 0;
+	if (known && self->colours.now[which].state == BSSH_COLOUR_SET) colour = 0xff000000 | self->colours.now[which].rgb;
+	else if (which >= 0 && which < 256) colour = bssh_palette_colour(self->ansi, which);
+	else if (which == BSSH_COLOUR_FOREGROUND) colour = self->foreground_rgb;
+	else if (which == BSSH_COLOUR_BACKGROUND) colour = self->background_rgb;
+	else if (which == BSSH_COLOUR_CURSOR && self->colours.now[which].state == BSSH_COLOUR_DEFAULT) colour = self->cursor_rgb;
+	else known = false;   /* no one colour: the desktop's selection, the text under a cursor */
 
-		bool numeric = false;
-		const int index = parts.at(i).trimmed().toInt(&numeric);
-		if (!numeric || index < 0 || index > 255) continue;
-
-		const QRgb colour = bssh_palette_colour(self->ansi, index);
-
-		self->reply(QByteArrayLiteral("\x1b]4;")
-		             + QByteArray::number(index)
-		             + QByteArrayLiteral(";")
-		             + rgb_reply(colour)
-		             + QByteArrayLiteral("\x1b\\"));
+	if (command == 21) {
+		asked->kitty += ';';
+		if (which < 0) {
+			asked->kitty += "unknown=" + QByteArray(key, int(key_length)).toBase64(QByteArray::OmitTrailingEquals);
+			return;
+		}
+		asked->kitty += QByteArray(key, int(key_length)) + '=';
+		if (!known) return;
+		const auto two = [](int value) { return QByteArray::number(value, 16).rightJustified(2, '0'); };
+		asked->kitty += "rgb:" + two(qRed(colour)) + '/' + two(qGreen(colour)) + '/' + two(qBlue(colour));
+		return;
 	}
-
-	return 1;
+	if (!known) return;
+	asked->others += "\x1b]" + QByteArray::number(command) + ';';
+	if (command == 4) asked->others += QByteArray::number(which) + ';';
+	asked->others += rgb_reply(colour) + "\x1b\\";
 }
 
-int on_osc_colour(int command, const QByteArray &payload, bssh_emulator_private *self) {
-	if (!self->features.enabled(bssh_term_features_t::COLOUR_QUERY)) return 1;
-	if (payload.trimmed() != "?") return 1;
+int on_osc_colours(int command, const QByteArray &payload, bssh_emulator_private *self) {
+	const bool query = self->features.enabled(bssh_term_features_t::COLOUR_QUERY);
+	const bool set = self->features.enabled(bssh_term_features_t::COLOUR_SET);
+	if (!query && !set) return 1;
 
-	/* OSC 12 the cursor's, asked as 10 and 11 are -- and like theirs,
-	 * a payload that sets it is not honoured (sec 7.1). */
-	const QRgb colour = command == 10 ? self->foreground_rgb
-	                    : command == 12 ? self->cursor_rgb : self->background_rgb;
-
-	self->reply(QByteArrayLiteral("\x1b]")
-	             + QByteArray::number(command)
-	             + QByteArrayLiteral(";")
-	             + rgb_reply(colour)
-	             + QByteArrayLiteral("\x1b\\"));
+	colour_question_t asked = { self, {}, {} };
+	/* With setting switched off, into a copy: the questions are the same. */
+	bssh_program_colours_t unset;
+	if (!set) unset = self->colours;
+	const bool changed = bssh_program_colours_osc(set ? &self->colours : &unset, command, payload.constData(),
+	                                              size_t(payload.size()), query ? answer_colour : nullptr, &asked);
+	if (!asked.others.isEmpty()) self->reply(asked.others);
+	if (!asked.kitty.isEmpty()) self->reply("\x1b]21" + asked.kitty + "\x1b\\");
+	if (changed && set) self->colours_set();
 	return 1;
 }
 
@@ -1724,8 +1805,8 @@ int on_osc_pointer(const QByteArray &payload, bssh_emulator_private *self) {
 
 int on_osc(int command, VTermStringFragment frag, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
-	if (command != 1337 && command != 8 && command != 4
-	    && command != 10 && command != 11 && command != 12 && command != 7
+	if (command != 1337 && command != 8 && command != 5113 && command != 72
+	    && !bssh_program_colours_takes(command) && command != 7
 	    && command != 9 && command != 777 && command != 133 && command != 22 && command != 99
 	    && command != 66) {
 		return 0;
@@ -1755,6 +1836,17 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 	if (!bssh_accumulate(self->osc_buffer, self->osc_oversized, frag)) return 1;
 
 	if (command == 9 || command == 777) return on_osc_notify(command, self->osc_buffer, self);
+	if (command == 72) {
+		if (self->features.enabled(bssh_term_features_t::DRAG_AND_DROP) && !self->replaying())
+			emit self->owner->drag_command_received(self->osc_buffer);
+		return 1;
+	}
+	/* A file transfer's command (model/tty_transfer.h), and never from a replay. */
+	if (command == 5113) {
+		if (self->features.enabled(bssh_term_features_t::FILE_TRANSFER) && !self->replaying())
+			emit self->owner->file_transfer_received(self->osc_buffer);
+		return 1;
+	}
 	if (command == 22) return on_osc_pointer(self->osc_buffer, self);
 	if (command == 66) return on_osc_text_size(self->osc_buffer, self);
 	if (command == 99) return on_osc_kitty_notify(self->osc_buffer, self);
@@ -1780,10 +1872,7 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
 	 * silence -- a whole feature doing nothing, with no error anywhere.
 	 */
 	if (command == 8) return on_osc_link(self->osc_buffer, self);
-	if (command == 4) return on_osc_palette(self->osc_buffer, self);
-	if (command == 10 || command == 11 || command == 12) {
-		return on_osc_colour(command, self->osc_buffer, self);
-	}
+	if (bssh_program_colours_takes(command)) return on_osc_colours(command, self->osc_buffer, self);
 
 	if (!self->features.enabled(bssh_term_features_t::ITERM2_IMAGES)) return 1;
 
@@ -2528,6 +2617,7 @@ bssh_emulator::bssh_emulator(int cols, int rows, QObject *parent)
 	m_private->animation_clock.start();
 
 	m_private->vt = vterm_new(qMax(1, rows), qMax(1, cols));
+	bssh_extra_cursors_resize(&m_private->extra, qMax(1, rows), qMax(1, cols));
 	vterm_set_utf8(m_private->vt, 1);
 
 	m_private->vts = vterm_obtain_screen(m_private->vt);
@@ -2609,6 +2699,7 @@ bssh_emulator::bssh_emulator(int cols, int rows, QObject *parent)
 
 bssh_emulator::~bssh_emulator() {
 	if (m_private->vt) vterm_free(m_private->vt);
+	bssh_extra_cursors_reset(&m_private->extra);
 	delete m_private;
 }
 
@@ -2816,6 +2907,7 @@ void bssh_emulator::resize(int cols, int rows) {
 	m_private->resizing = false;
 	if (narrower_or_wider) m_private->scrollback.rewrap(cols, row_is_continuation(0));
 	m_private->screen.resize(cols, rows);
+	bssh_extra_cursors_resize(&m_private->extra, rows, cols);
 
 	/*
 	 * The cursor again, now the mirror is the new size. libvterm moves it
@@ -2930,7 +3022,53 @@ void bssh_emulator_private::notify_damaged(int first_row, int last_row) {
 	if (!in_feed) emit_damage();
 }
 
+/*
+ * The colours and cursors a program has set, as the sequences that set them,
+ * for a terminal moved to another process; and taken back in there. Read
+ * here and not fed to libvterm, whose parser may stand part-way through a
+ * sequence of the program's.
+ */
+void bssh_emulator_private::say_extras(QByteArray &out) const {
+	bssh_program_colours_say(&colours, gather, &out);
+	bssh_extra_cursors_say(&extra, gather, &out);
+}
+
+void bssh_emulator_private::take_extras(const QByteArray &said) {
+	bssh_program_colours_reset(&colours);
+	bssh_extra_cursors_reset(&extra);
+	bssh_extra_cursors_resize(&extra, screen.rows(), screen.cols());
+	if (said.isEmpty() || said.size() > 4 * 1024 * 1024) return;
+	static const VTermStateFallbacks reading = [] {
+		VTermStateFallbacks made = {};
+		made.csi = on_unrecognised_csi;
+		made.osc = on_osc;
+		return made;
+	}();
+	VTerm *reader = vterm_new(qMax(1, screen.rows()), qMax(1, screen.cols()));
+	if (!reader) return;
+	vterm_set_utf8(reader, 1);
+	vterm_state_set_unrecognised_fallbacks(vterm_obtain_state(reader), &reading, this);
+	vterm_input_write(reader, said.constData(), size_t(said.size()));
+	vterm_free(reader);
+}
+
+/* Every row: a default colour or a palette's may be in any cell. */
+void bssh_emulator_private::colours_set() {
+	emit owner->program_colours_changed();
+	notify_damaged();
+}
+
+void bssh_emulator_private::extra_changed(bool changed) {
+	if (changed) notify_damaged();
+}
+
 void bssh_emulator_private::note_scroll(int first, int last, int delta) {
+	/* The extra cursors stay where they are as the text goes, so the rows
+	 * cannot be moved as pixels while there are any. */
+	if (extra.count > 0) {
+		notify_damaged(first, last);
+		return;
+	}
 	/* A scroll of other rows than the one pending: the pending one is
 	 * repainted as damage instead, and this one is pending. */
 	if (scroll_last >= scroll_first && (first != scroll_first || last != scroll_last)) {
@@ -4036,8 +4174,20 @@ void bssh_emulator::set_palette(const QRgb *ansi) {
 }
 
 void bssh_emulator::set_colours(QRgb foreground, QRgb background) {
+	const bool changed = foreground != m_private->foreground_rgb || background != m_private->background_rgb;
 	m_private->foreground_rgb = foreground;
 	m_private->background_rgb = background;
+	/* At any change of the scheme, dark to dark as well: a program that asks
+	 * for the colours again at each report then has the new ones. */
+	if (changed && m_private->scheme_reports) m_private->report_scheme();
+}
+
+const bssh_program_colours_t &bssh_emulator::program_colours() const {
+	return m_private->colours;
+}
+
+const bssh_extra_cursors_t &bssh_emulator::extra_cursors() const {
+	return m_private->extra;
 }
 
 void bssh_emulator::set_cursor_colour(QRgb cursor) {
@@ -4102,6 +4252,8 @@ void bssh_emulator::reset_modes() {
 	 */
 	if (alternate_screen()) vterm_input_write(m_private->vt, "\x1b[?1049l", 8);
 	vterm_screen_reset(m_private->vts, 0);
+	bssh_program_colours_reset(&m_private->colours);
+	m_private->colours_set();
 
 	/*
 	 * And the half-sent image, which is ours rather than libvterm's and
@@ -4869,7 +5021,7 @@ QByteArray bssh_emulator::export_rendering() {
 	 * cursor, which origin mode would send home.
 	 */
 	static const int dec_modes[] = { 1, 5, 7, 12, 25, 69, 9, 1000, 1002, 1003, 1004, 1005, 1006, 1007,
-	                                  1015, 1016, 2004, 2027, 2048, 6 };
+	                                  1015, 1016, 2004, 2027, 2031, 2048, 6 };
 	QByteArray answers;
 	p->capture = &answers;
 	for (const int mode : dec_modes) {
@@ -4906,6 +5058,7 @@ QByteArray bssh_emulator::export_rendering() {
 	if (p->modify_other_keys > 0) out += "\x1b[>4;" + QByteArray::number(p->modify_other_keys) + 'm';
 	if (p->kitty_flags() != 0) out += "\x1b[>" + QByteArray::number(p->kitty_flags()) + 'u';
 	if (!p->title.isEmpty()) out += "\x1b]2;" + p->title.toUtf8() + "\x1b\\";
+	p->say_extras(out);
 	qCDebug(bssh_term_log, "rendered the terminal for another build: %d history lines, %lld bytes",
 	        history, static_cast<long long>(out.size()));
 	return out;
@@ -5051,6 +5204,12 @@ QByteArray bssh_emulator::export_state() {
 		    << qint32(placement.cols) << qint32(placement.rows) << qint32(placement.z);
 		write_image(out, p->images.image_now(placement));
 	}
+
+	/* Since 1.02-026, as a program would set them; read where they are there,
+	 * so what came before it is taken as it was. */
+	QByteArray said;
+	p->say_extras(said);
+	out << p->scheme_reports << said;
 	return state;
 }
 
@@ -5164,6 +5323,9 @@ bool bssh_emulator::import_state(const QByteArray &state) {
 		placement.z = z;
 		pictures.append(placement);
 	}
+	bool scheme_reports = false;
+	QByteArray said;
+	if (in.status() == QDataStream::Ok && !in.atEnd()) in >> scheme_reports >> said;
 	if (in.status() != QDataStream::Ok || !in.atEnd()) return false;
 
 	/* libvterm last of the checks: it commits when it accepts. */
@@ -5215,6 +5377,8 @@ bool bssh_emulator::import_state(const QByteArray &state) {
 	/* A synchronised frame in progress keeps its hold, and its timeout. */
 	p->in_band_resize = in_band_resize;
 	p->alternate_scroll = alternate_scroll;
+	p->scheme_reports = scheme_reports;
+	p->take_extras(said);
 	if (sync_output) p->begin_sync();
 	else p->sync_output = false;
 

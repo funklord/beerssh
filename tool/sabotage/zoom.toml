@@ -145,6 +145,6 @@ expect = "the_terminal_menu_offers_the_three_verbs_in_order"
 [[sabotage]]
 name = "the floor does not reach the cursor"
 file = "src/ui/terminal_view.cpp"
-find = "\t\tif (m_raise_contrast)\n\t\t\tcursor_ink = bssh_raise_contrast(cursor_ink,"
-replace = "\t\tif (false)\n\t\t\tcursor_ink = bssh_raise_contrast(cursor_ink,"
+find = "const QRgb ink = m_raise_contrast ? bssh_raise_contrast(m_scheme.cursor,"
+replace = "const QRgb ink = false ? bssh_raise_contrast(m_scheme.cursor,"
 expect = "a_cursor_under_the_floor_is_lifted_like_text_is"
