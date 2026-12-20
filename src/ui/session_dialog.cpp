@@ -33,7 +33,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 
-#include "ui/wrapped_note.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
@@ -47,6 +46,7 @@
 #include <QVBoxLayout>
 
 #include "model/profile_store.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 void bssh_session_dialog::choose_own_key() {
 	QDialog dialog(this);
@@ -325,7 +325,7 @@ QWidget *bssh_session_dialog::build_session_page() {
 	 * a button back to here -- which put the explanation one click away
 	 * from the control it explains.
 	 */
-	QLabel *keys_note = bssh_wrapped_note(
+	QLabel *keys_note = qtkit_note(
 	        QStringLiteral("Keys are offered before any password is asked for: BeerSSH's "
 	                        "own, the agent's, your default files. Name a file or a key above "
 	                        "only if this host needs a particular one. Host keys are trusted "
@@ -435,7 +435,7 @@ QWidget *bssh_session_dialog::build_session_page() {
 	m_resume_session->setAccessibleName(QStringLiteral("Keep the shell on the server"));
 	destination->addRow(keeps_shell, server);
 
-	bssh_attach_notes(destination);
+	qtkit_attach_notes(destination);
 	layout->addLayout(destination);
 
 	/*
@@ -579,7 +579,7 @@ QWidget *bssh_session_dialog::build_signpost_page(const QString &title,
 	QVBoxLayout *layout = new QVBoxLayout(page);
 
 	QLabel *heading = new QLabel(QStringLiteral("<b>%1</b>").arg(title), page);
-	QLabel *body = bssh_wrapped_note(body_text, page);
+	QLabel *body = qtkit_note(body_text, page);
 
 	layout->addWidget(heading);
 	layout->addWidget(body);
@@ -901,9 +901,8 @@ QWidget *bssh_session_dialog::build_terminal_page() {
 	connect(m_host_fields, &bssh_terminal_fields::changed,
 	         this, &bssh_session_dialog::update_terminal_scope);
 
-	m_terminal_scope = new QLabel(page);
+	m_terminal_scope = qtkit_note(QString(), page);
 	m_terminal_scope->setObjectName(QStringLiteral("host_terminal_scope"));
-	bssh_wrap_note(m_terminal_scope);
 	layout->addWidget(m_terminal_scope);
 
 	show_terminal(m_current);
@@ -1068,12 +1067,11 @@ QWidget *bssh_session_dialog::build_window_page() {
 	 */
 	QHBoxLayout *scope_row = new QHBoxLayout();
 
-	m_font_scope = new QLabel(page);
+	m_font_scope = qtkit_note(QString(), page);
 
 	/* By name, as the picker beside it is: findChild order is not a
 	 * contract, and this dialog holds more than one QLabel. */
 	m_font_scope->setObjectName(QStringLiteral("host_font_scope"));
-	bssh_wrap_note(m_font_scope);
 	scope_row->addWidget(m_font_scope, 1);
 
 	m_font_revert = new QPushButton(QStringLiteral("Use the preset's font and colours"), page);

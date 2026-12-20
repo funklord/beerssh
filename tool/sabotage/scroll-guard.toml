@@ -12,25 +12,8 @@
 [[sabotage]]
 name = "the wheel reaches the control it is over"
 file = "src/ui/app_settings_view.cpp"
-find = "\tbssh_dont_steal_the_wheel(this);"
+find = "\tqtkit_wheel_to_page(this);"
 replace = "\t(void)0;"
 expect = "the_wheel_scrolls_the_settings_page_and_changes_nothing"
 
-# And the half that a swallowed wheel would satisfy while leaving the
-# page unscrollable -- a different bug wearing this fix's clothes, and
-# the more annoying of the two to use.
-[[sabotage]]
-name = "the notch is eaten instead of scrolling the page"
-file = "src/ui/scroll_guard.cpp"
-find = "\t\t\tbar->setValue(bar->value() - delta * step / 120);"
-replace = "\t\t\t(void)delta;"
-expect = "the_wheel_scrolls_the_settings_page_and_changes_nothing"
-
-# The controls the walk collects. A guard that finds nothing reports
-# success exactly as loudly as one that works.
-[[sabotage]]
-name = "no control is guarded at all"
-file = "src/ui/scroll_guard.cpp"
-find = "\t\tcontrol->installEventFilter(filter);"
-replace = "\t\t(void)filter;"
-expect = "the_wheel_scrolls_the_settings_page_and_changes_nothing"
+# How the guard works is qtkit's, and tested there (qtkit/test).

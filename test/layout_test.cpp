@@ -7833,7 +7833,7 @@ QStringList bssh_notes_far_from_their_controls(QWidget *surface, const QString &
 		       || qobject_cast<QAbstractSpinBox *>(widget);
 	};
 	for (QLabel *note : surface->findChildren<QLabel *>()) {
-		if (!note->property("bssh_note").toBool() || !note->isVisibleTo(surface)) continue;
+		if (!note->property("qtkit_note").toBool() || !note->isVisibleTo(surface)) continue;
 		if (note->text().isEmpty()) continue;
 		const QRect at = rect_of(note);
 		int above = INT_MAX;

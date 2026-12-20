@@ -181,8 +181,6 @@ SOURCES += \
     src/ui/licences_view.cpp \
     src/ui/long_press.cpp \
     src/term/term_features.cpp \
-    src/ui/scroll_guard.cpp \
-    src/ui/wrapped_note.cpp \
     src/ui/main_window.cpp \
     src/ui/session_dialog.cpp \
     src/ui/ssh_config_import.cpp \
@@ -298,8 +296,6 @@ HEADERS += \
     src/ui/licences_view.h \
     src/ui/long_press.h \
     src/term/term_features.h \
-    src/ui/scroll_guard.h \
-    src/ui/wrapped_note.h \
     src/ui/main_window.h \
     src/ui/session_dialog.h \
     src/ui/ssh_config_import.h \

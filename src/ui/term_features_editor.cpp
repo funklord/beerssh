@@ -8,9 +8,9 @@
 #include <QVBoxLayout>
 
 #include "platform/platform.h"
-#include "ui/scroll_guard.h"
 #include "ui/touch_metrics.h"
-#include "ui/wrapped_note.h"
+#include "qtkit/qtkit_wheel.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 bssh_term_features_editor::bssh_term_features_editor(const QString &spec,
                                                       QWidget *parent)
@@ -30,7 +30,7 @@ bssh_term_features_editor::bssh_term_features_editor(const QString &spec,
 
 	QVBoxLayout *outer = new QVBoxLayout(this);
 
-	QLabel *note = bssh_wrapped_note(
+	QLabel *note = qtkit_note(
 	        QStringLiteral("Turn these off to see how a program behaves against a "
 	                        "terminal that lacks them. Switching one off also stops "
 	                        "this terminal answering that it has it, so a program "
@@ -121,7 +121,7 @@ bssh_term_features_editor::bssh_term_features_editor(const QString &spec,
 	 * inside a scroll area, and a wheel over one of them must scroll the
 	 * list rather than toggle the feature under the pointer.
 	 */
-	bssh_dont_steal_the_wheel(this);
+	qtkit_wheel_to_page(this);
 
 	/*
 	 * Asked of the platform rather than passed in, and NOT hardcoded to

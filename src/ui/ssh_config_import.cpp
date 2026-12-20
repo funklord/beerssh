@@ -6,7 +6,6 @@
 #include <QFileInfo>
 #include <QLabel>
 
-#include "ui/wrapped_note.h"
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
@@ -16,6 +15,7 @@
 #include "model/profile_store.h"
 #include "platform/platform.h"
 #include "ui/touch_metrics.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 namespace {
 
@@ -54,14 +54,14 @@ bssh_ssh_config_import::bssh_ssh_config_import(bssh_profile_store *store, QWidge
       m_store(store),
       m_list(new QListWidget(this)),
       m_summary(new QLabel(this)),
-      m_caveat(new QLabel(this)),
-      m_included(bssh_wrapped_note(QString(), this)),
+      m_caveat(qtkit_note(QString(), this)),
+      m_included(qtkit_note(QString(), this)),
       m_ok(nullptr) {
 	setWindowTitle(QStringLiteral("Import from OpenSSH config"));
 
 	QVBoxLayout *layout = new QVBoxLayout(this);
 
-	QLabel *intro = bssh_wrapped_note(
+	QLabel *intro = qtkit_note(
 	        QStringLiteral("These hosts were found. Importing copies them in once -- "
 	                        "BeerSSH does not read the file again, so editing a host here "
 	                        "will not change your SSH config, and editing your SSH config "
@@ -77,7 +77,6 @@ bssh_ssh_config_import::bssh_ssh_config_import(bssh_profile_store *store, QWidge
 	m_list->setSelectionMode(QAbstractItemView::NoSelection);
 	layout->addWidget(m_list, 1);
 
-	bssh_wrap_note(m_caveat);
 	layout->addWidget(m_caveat);
 
 	layout->addWidget(m_summary);

@@ -22,8 +22,6 @@
 #include <QLabel>
 
 #include "ui/pane_snap.h"
-#include "ui/scroll_guard.h"
-#include "ui/wrapped_note.h"
 #include "term/colour_scheme.h"
 #include "ui/colour_editor.h"
 #include "ui/key_row_editor.h"
@@ -39,6 +37,8 @@
 #include "ui/terminal_fields.h"
 #include "model/preset.h"
 #include "model/settings_resolver.h"
+#include "qtkit/qtkit_wheel.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 /*
  * A combo box wide enough for the longest thing it can show.
@@ -165,7 +165,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 * 752px of a 640px screen.
 	 *
 	 * It looked like it fitted until the wrapped notes stopped
-	 * under-reporting their height (bssh_wrapped_note). The page was
+	 * under-reporting their height (qtkit_note). The page was
 	 * always this tall; what changed is that it now says so.
 	 */
 	QWidget *content = new QWidget(this);
@@ -223,7 +223,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 
 	/* Under the control it explains: added after the keyboard's rows, it
 	 * read as a note about the keyboard layout. */
-	QLabel *note = bssh_wrapped_note(
+	QLabel *note = qtkit_note(
 	        QStringLiteral("Automatic shows the key row when touch is this device's main "
 	                        "input. Override it if you have a keyboard attached to a "
 	                        "tablet, or a touchscreen on a laptop."), this);
@@ -347,7 +347,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	bssh_fit_items(m_keyboard_layout);
 	if (on_this_page(SECTION_KEYBOARD, m_keyboard_layout)) form->addRow(QStringLiteral("Layout"), m_keyboard_layout);
 
-	QLabel *keyboard_note = bssh_wrapped_note(
+	QLabel *keyboard_note = qtkit_note(
 	        QStringLiteral("This device's keyboard keeps its prediction, languages and "
 	                        "layout, with the key row above it for Ctrl, Esc, Tab and the "
 	                        "arrows it has none of. Choose BeerSSH's own where no keyboard "
@@ -369,7 +369,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 * Shown only when the two differ, so the row is silent in the case
 	 * where it would be saying nothing.
 	 */
-	m_keyboard_fallback = bssh_wrapped_note(QString(), this);
+	m_keyboard_fallback = qtkit_note(QString(), this);
 	if (on_this_page(SECTION_KEYBOARD, m_keyboard_fallback)) form->addRow(m_keyboard_fallback);
 	m_keyboard_fallback->hide();
 
@@ -485,7 +485,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	bssh_fit_items(m_scrollbar);
 	if (on_this_page(SECTION_APPEARANCE, m_scrollbar)) form->addRow(QStringLiteral("Scrollbar"), m_scrollbar);
 
-	QLabel *scrollbar_note = bssh_wrapped_note(
+	QLabel *scrollbar_note = qtkit_note(
 	        QStringLiteral("Automatic shows one where there is a pointer to drag it "
 	                        "with. How much there is to scroll through is the host's "
 	                        "own setting."),
@@ -511,7 +511,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	if (on_this_page(SECTION_APPEARANCE, m_arrangement))
 		form->addRow(QStringLiteral("Terminals"), m_arrangement);
 
-	QLabel *arrangement_note = bssh_wrapped_note(
+	QLabel *arrangement_note = qtkit_note(
 	        QStringLiteral("Automatic follows the device: side by side on a desktop "
 	                        "or an unfolded screen, and stacked on a phone -- one "
 	                        "on screen held sideways, two held upright. Stacked "
@@ -586,7 +586,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	if (on_this_page(SECTION_APPEARANCE, snap_row))
 		form->addRow(QStringLiteral("Divider snap"), snap_row);
 
-	QLabel *snap_note = bssh_wrapped_note(
+	QLabel *snap_note = qtkit_note(
 	        QStringLiteral("Only stacked terminals have a divider to drag. Zero means "
 	                        "it settles wherever you leave it."),
 	        this);
@@ -605,7 +605,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 		m_focus_follows_mouse =
 		        new QCheckBox(QStringLiteral("Focus the pane under the pointer"), this);
 		if (on_this_page(SECTION_APPEARANCE, m_focus_follows_mouse)) form->addRow(m_focus_follows_mouse);
-		QLabel *follows_note = bssh_wrapped_note(
+		QLabel *follows_note = qtkit_note(
 		        QStringLiteral("With more than one pane, the one the pointer is over takes "
 		                        "the keyboard without a click. Off, a click chooses."),
 		        this);
@@ -633,7 +633,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 * notes beside it off the right edge. What the choices mean belongs in
 	 * the note below, which wraps; the item labels stay short.
 	 */
-	QLabel *status_note = bssh_wrapped_note(
+	QLabel *status_note = qtkit_note(
 	        QStringLiteral("Everything adds the terminal's size in cells and which "
 	                        "windowing system this build is using."),
 	        this);
@@ -651,7 +651,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	m_window_title->setPlaceholderText(QStringLiteral("%t - BeerSSH"));
 	if (on_this_page(SECTION_APPEARANCE, m_window_title)) form->addRow(QStringLiteral("Window title"), m_window_title);
 
-	QLabel *title_note = bssh_wrapped_note(
+	QLabel *title_note = qtkit_note(
 	        QStringLiteral("%t is what the session calls itself, %n its saved name, "
 	                        "%u the user, %h the host, %p the port, %a this app. "
 	                        "Empty means the default."),
@@ -692,7 +692,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	m_draw_box_characters = new QCheckBox(QStringLiteral("Draw line and block characters exactly"), this);
 	m_draw_box_characters->setObjectName(QStringLiteral("draw_box_characters"));
 	if (on_this_page(SECTION_APPEARANCE, m_draw_box_characters)) form->addRow(m_draw_box_characters);
-	QLabel *box_note = bssh_wrapped_note(
+	QLabel *box_note = qtkit_note(
 	        QStringLiteral("Borders and lines meet with no seam at every size. Off, they "
 	                        "come from the font, in its own style."),
 	        this);
@@ -751,7 +751,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	        QStringLiteral("Ask before pasting more than one line"), this);
 	if (on_this_page(SECTION_TERMINAL, m_warn_multiline_paste)) form->addRow(m_warn_multiline_paste);
 
-	QLabel *paste_note = bssh_wrapped_note(
+	QLabel *paste_note = qtkit_note(
 	        QStringLiteral("A newline in a paste is Enter to the shell, so every line "
 	                        "but the last runs before you can read it. Not asked where "
 	                        "the shell has bracketed paste on, which holds the lines "
@@ -781,7 +781,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	if (on_this_page(SECTION_TERMINAL, m_keep_sessions_on_close))
 		form->addRow(QStringLiteral("Closing a window's sessions"), m_keep_sessions_on_close);
 
-	QLabel *close_note = bssh_wrapped_note(
+	QLabel *close_note = qtkit_note(
 	        QStringLiteral("Off, closing a window closes its sessions. On, it asks, and "
 	                        "can hide the window with its sessions running, to bring back "
 	                        "from the tray."),
@@ -809,7 +809,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	bssh_fit_items(m_program_notifications);
 	if (on_this_page(SECTION_TERMINAL, m_program_notifications))
 		form->addRow(tr("Notifications from programs"), m_program_notifications);
-	QLabel *program_note = bssh_wrapped_note(
+	QLabel *program_note = qtkit_note(
 	        tr("A program can say that a job is done, or ask a question with buttons. Their own "
 	           "notifications can answer it; plain ones only show the words."),
 	        this);
@@ -859,7 +859,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	m_player_terminal->setObjectName(QStringLiteral("player_terminal"));
 	m_player_terminal->setPlaceholderText(QStringLiteral("The first installed, x-terminal-emulator -e first"));
 	if (on_this_page(SECTION_TERMINAL, m_player_terminal)) form->addRow(QStringLiteral("Terminal for a player"), m_player_terminal);
-	QLabel *player_note = bssh_wrapped_note(
+	QLabel *player_note = qtkit_note(
 	        QStringLiteral("%U in the command is where the file goes; with none, it goes last. "
 	                        "mplayer is run in a terminal, which is how it is controlled."),
 	        this);
@@ -871,7 +871,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 * once the answer is yes.
 	 */
 	if (bssh_platform::instance() && bssh_platform::instance()->battery_restricted()) {
-		QLabel *battery_note = bssh_wrapped_note(
+		QLabel *battery_note = qtkit_note(
 		        QStringLiteral("Android may pause BeerSSH in the background to save battery, "
 		                        "which can end sessions however they are kept."),
 		        this);
@@ -888,7 +888,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	m_offer_multiplexers = new QCheckBox(QStringLiteral("Offer tmux and screen sessions"), this);
 	if (on_this_page(SECTION_TERMINAL, m_offer_multiplexers)) form->addRow(m_offer_multiplexers);
 
-	QLabel *multiplexer_note = bssh_wrapped_note(
+	QLabel *multiplexer_note = qtkit_note(
 	        QStringLiteral("When a shell connects, the tmux and screen sessions already "
 	                        "running there are listed, and a menu asks which to open. "
 	                        "Nothing is shown when there are none."),
@@ -908,7 +908,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	if (on_this_page(SECTION_TERMINAL, m_image_history))
 		form->addRow(QStringLiteral("Picture history"), m_image_history);
 
-	QLabel *image_note = bssh_wrapped_note(
+	QLabel *image_note = qtkit_note(
 	        QStringLiteral("Pictures a program draws stay in the terminal's scrollback. "
 	                        "Past this much memory per terminal the oldest are kept on "
 	                        "disk, encrypted, and read back when you scroll to them."),
@@ -1009,7 +1009,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	}
 
 	/* Until the app closes: sec 9.3, the holder's rule of 2026-10-09. */
-	QLabel *brightness_note = bssh_wrapped_note(
+	QLabel *brightness_note = qtkit_note(
 	        QStringLiteral("For reading at night. Applies to every terminal on this "
 	                        "device until BeerSSH closes; it starts at full brightness "
 	                        "and contrast every time."),
@@ -1084,7 +1084,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 * Built empty and filled on first show (fill_store_notes): which store
 	 * this is is the one question here that can take seconds to answer.
 	 */
-	m_store_name = bssh_wrapped_note(QString(), this);
+	m_store_name = qtkit_note(QString(), this);
 	m_store_name->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
 	/*
@@ -1107,7 +1107,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 		else form->addRow(QStringLiteral("Stored passwords"), m_store_name);
 	}
 
-	m_store_detail = bssh_wrapped_note(QString(), this);
+	m_store_detail = qtkit_note(QString(), this);
 	if (on_this_page(SECTION_PASSWORDS, m_store_detail)) form->addRow(m_store_detail);
 
 	/*
@@ -1115,7 +1115,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 * shortcuts-only page would otherwise carry an empty form and the
 	 * spacing that goes with it.
 	 */
-	bssh_attach_notes(form);
+	qtkit_attach_notes(form);
 	if (form->rowCount() > 0) body->addLayout(form);
 	else delete form;
 
@@ -1155,7 +1155,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 			body->addWidget(chords_heading);
 		}
 
-		QLabel *chords_note = bssh_wrapped_note(
+		QLabel *chords_note = qtkit_note(
 		        QStringLiteral("These never reach the remote shell."), this);
 		body->addWidget(chords_note);
 
@@ -1242,7 +1242,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 		}
 		body->addLayout(chords);
 
-		QLabel *chords_reset_note = bssh_wrapped_note(
+		QLabel *chords_reset_note = qtkit_note(
 		        QStringLiteral("Clear a chord to give it back to the remote shell. "
 		                        "Whatever this app keeps, the shell never sees."),
 		        this);
@@ -1262,7 +1262,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 			body->addWidget(remap_heading);
 		}
 
-		QLabel *remap_note = bssh_wrapped_note(
+		QLabel *remap_note = qtkit_note(
 		        QStringLiteral("Send a different key for one you press -- a "
 		                        "special key such as Escape, an arrow, or a "
 		                        "function or navigation key. Leave a row blank to "
@@ -1661,7 +1661,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 * control the pointer is over. Last, because it walks the form
 	 * and the form has to exist.
 	 */
-	bssh_dont_steal_the_wheel(this);
+	qtkit_wheel_to_page(this);
 }
 
 void bssh_app_settings_view::commit(const std::function<void(bssh_app_settings &)> &write) {

@@ -161,7 +161,7 @@ expect = "moving_a_pane_where_it_does_not_fit_folds_no_other"
 [[sabotage]]
 name = "a note floats between two controls"
 file = "src/ui/app_settings_view.cpp"
-find = "\tbssh_attach_notes(form);\n"
+find = "\tqtkit_attach_notes(form);\n"
 replace = ""
 expect = "a_note_sits_with_the_control_it_explains"
 

@@ -11,7 +11,6 @@
 #include <QLabel>
 #include <QMessageBox>
 
-#include "ui/wrapped_note.h"
 #include <QLineEdit>
 #include <QScreen>
 #include <QTimer>
@@ -23,6 +22,7 @@
 #include "platform/secret_store.h"
 #include "softkeys/keyboard.h"
 #include "softkeys/keyboard_switch.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 bssh_password_prompt::bssh_password_prompt(const QString &target, bool allow_remember,
                                             QWidget *parent)
@@ -41,12 +41,12 @@ bssh_password_prompt::bssh_password_prompt(const QString &target, bool allow_rem
 	 * nabbe@10.0.2.2:2299:" plus a field is wider than a phone, and the
 	 * parts that ran off the edge were the checkbox and the buttons.
 	 */
-	m_prompt = bssh_wrapped_note(QStringLiteral("Password for %1").arg(target), this);
+	m_prompt = qtkit_note(QStringLiteral("Password for %1").arg(target), this);
 	m_prompt->setObjectName(QStringLiteral("password-prompt"));
 	m_prompt->setTextFormat(Qt::PlainText);
 	outer->addWidget(m_prompt);
 
-	m_note = bssh_wrapped_note(QString(), this);
+	m_note = qtkit_note(QString(), this);
 	m_note->setTextFormat(Qt::PlainText);
 	m_note->setObjectName(QStringLiteral("password-note"));
 	m_note->hide();

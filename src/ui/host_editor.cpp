@@ -9,8 +9,6 @@
 #include <QFormLayout>
 #include <QLabel>
 
-#include "ui/scroll_guard.h"
-#include "ui/wrapped_note.h"
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSpinBox>
@@ -32,6 +30,8 @@
 #include "model/profile_store.h"
 
 #include "term/font_catalog.h"
+#include "qtkit/qtkit_wheel.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 static const int BSSH_BUTTON_HEIGHT_DP = 56;
 
@@ -253,7 +253,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 
 		/* What it guards goes under it, where it can wrap: a checkbox
 		 * does not, and the whole sentence was wider than a phone. */
-		body->addWidget(bssh_wrapped_note(
+		body->addWidget(qtkit_note(
 		        QStringLiteral("Before the saved password or one of BeerSSH's own keys is used."),
 		        this));
 	}
@@ -275,7 +275,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	m_resume_session->setAccessibleName(resume_label->text());
 	m_resume_session->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 	body->addWidget(m_resume_session);
-	body->addWidget(bssh_wrapped_note(
+	body->addWidget(qtkit_note(
 	        QStringLiteral("Where the host has beerssh-session, a dropped connection comes back "
 	                        "to the same shell. Elsewhere it makes no difference."),
 	        this));
@@ -284,7 +284,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	m_old_algorithms->setObjectName(QStringLiteral("old_algorithms"));
 	m_old_algorithms->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 	body->addWidget(m_old_algorithms);
-	body->addWidget(bssh_wrapped_note(
+	body->addWidget(qtkit_note(
 	        QStringLiteral("For equipment that speaks nothing newer. They are weak, and used "
 	                        "only where the server has nothing better."),
 	        this));
@@ -294,7 +294,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	m_forward_agent->setObjectName(QStringLiteral("forward_agent"));
 	m_forward_agent->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 	body->addWidget(m_forward_agent);
-	body->addWidget(bssh_wrapped_note(
+	body->addWidget(qtkit_note(
 	        QStringLiteral("A shell there may use this host's SSH keys, for git or ssh "
 	                        "onwards. Whoever is root there can use them too, while "
 	                        "connected."),
@@ -306,7 +306,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	m_keep_scrollback->setObjectName(QStringLiteral("keep_scrollback"));
 	m_keep_scrollback->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
 	body->addWidget(m_keep_scrollback);
-	body->addWidget(bssh_wrapped_note(
+	body->addWidget(qtkit_note(
 	        QStringLiteral("Saved unencrypted in your settings folder, readable only by "
 	                        "you -- including anything that was on screen, a password "
 	                        "typed at the wrong prompt too."),
@@ -342,7 +342,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	 * only way back to following the preset is deleting the host and
 	 * adding it again.
 	 */
-	m_font_scope = new QLabel(this);
+	m_font_scope = qtkit_note(QString(), this);
 
 	/*
 	 * By NAME, so a test can ask this page what its badge says rather
@@ -350,7 +350,6 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	 * contract; an object name is.
 	 */
 	m_font_scope->setObjectName(QStringLiteral("host_font_scope"));
-	bssh_wrap_note(m_font_scope);
 	body->addWidget(m_font_scope);
 
 	m_font_revert = new QPushButton(QStringLiteral("Use the preset's font and colours"), this);
@@ -398,7 +397,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	bssh_watch_form_width(m_host_fields->form(), this);
 
 	body->addStretch(1);
-	bssh_attach_notes(body);
+	qtkit_attach_notes(body);
 
 	m_save = new QPushButton(QStringLiteral("Add host"), this);
 	QPushButton *cancel = new QPushButton(QStringLiteral("Cancel"), this);
@@ -450,7 +449,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	 * control the pointer is over. Last, because it walks the form
 	 * and the form has to exist.
 	 */
-	bssh_dont_steal_the_wheel(this);
+	qtkit_wheel_to_page(this);
 
 }
 

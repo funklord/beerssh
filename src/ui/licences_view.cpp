@@ -93,7 +93,7 @@ bssh_licences_view::bssh_licences_view(QWidget *parent)
 	        this);
 	identity->setTextFormat(Qt::RichText);
 	/*
-	 * setWordWrap directly, and NOT bssh_wrapped_note, which is the only
+	 * setWordWrap directly, and NOT qtkit_note, which is the only
 	 * place in the tree that does. Deliberate, and measured, because a
 	 * sweep for exactly this bypass found it and had to be talked out of
 	 * "fixing" it.

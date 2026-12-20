@@ -16,7 +16,7 @@
 
 #include "platform/platform.h"
 #include "ui/touch_metrics.h"
-#include "ui/wrapped_note.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 namespace {
 
@@ -65,7 +65,7 @@ bssh_colour_editor::bssh_colour_editor(const bssh_colour_scheme_t &scheme,
 	QLabel *heading = new QLabel(QStringLiteral("<b>The sixteen</b>"), this);
 	outer->addWidget(heading);
 
-	QLabel *note = bssh_wrapped_note(
+	QLabel *note = qtkit_note(
 	        (touch ? QString() : QStringLiteral("Normal on the top row, bright below. "))
 	                + QStringLiteral("Programs choose from these by number, so changing one "
 	                                 "changes what every program on every host means by "
@@ -113,7 +113,7 @@ bssh_colour_editor::bssh_colour_editor(const bssh_colour_scheme_t &scheme,
 	                                  this);
 	outer->addWidget(own_heading);
 
-	QLabel *own_note = bssh_wrapped_note(
+	QLabel *own_note = qtkit_note(
 	        QStringLiteral("The two colours the remote never chooses, and the cursor. "
 	                        "These are what the shipped schemes differ on."),
 	        this);

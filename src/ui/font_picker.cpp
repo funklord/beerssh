@@ -14,7 +14,6 @@
 #include <QLabel>
 #include <QResizeEvent>
 
-#include "ui/wrapped_note.h"
 #include <QSpinBox>
 #include <QVBoxLayout>
 
@@ -24,6 +23,7 @@
 #include "model/app_settings.h"
 #include "term/colour_scheme.h"
 #include "term/font_catalog.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 /*
  * Everything a selectable font is REQUIRED to have (sec 9.1): the
@@ -288,17 +288,16 @@ bssh_font_picker::bssh_font_picker(QWidget *parent)
 	 * explains). Seen when this picker joined the settings page, whose
 	 * notes are measured.
 	 */
-	m_note = new QLabel(this);
-	bssh_wrap_note(m_note);
+	m_note = qtkit_note(QString(), this);
 
 	form->addRow(QStringLiteral("Font"), m_family);
 	form->addRow(m_note);
 	form->addRow(QStringLiteral("Size"), m_size);
 	form->addRow(QStringLiteral("Colours"), m_scheme);
-	bssh_attach_notes(form);
+	qtkit_attach_notes(form);
 	outer->addLayout(form);
 
-	m_preview = new QLabel(QString::fromUtf8(BSSH_PREVIEW_TEXT), this);
+	m_preview = new qtkit_wrapping_label(QString::fromUtf8(BSSH_PREVIEW_TEXT), this);
 	m_preview->setFrameShape(QFrame::StyledPanel);
 	m_preview->setMargin(8);
 	m_preview->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
@@ -314,7 +313,6 @@ bssh_font_picker::bssh_font_picker(QWidget *parent)
 	 * Wrapping costs a second line at a narrow width and keeps every
 	 * glyph visible, which clipping would not.
 	 */
-	bssh_wrap_note(m_preview);
 	/*
 	 * The terminal's colours, not the dialog's: a font is being judged for
 	 * how it reads as terminal output, and light-on-dark is a different

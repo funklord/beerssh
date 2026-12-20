@@ -26,7 +26,7 @@
 #include "ssh/key_material.h"
 #include "ui/password_prompt.h"
 #include "ui/touch_metrics.h"
-#include "ui/wrapped_note.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 namespace {
 
@@ -48,7 +48,7 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
     : QWidget(parent),
       m_unlock(std::move(unlock)),
       m_list(new QListWidget(this)),
-      m_said(bssh_wrapped_note(QString(), this)),
+      m_said(qtkit_note(QString(), this)),
       m_copy(new QPushButton(QStringLiteral("Copy Public Key"), this)),
       m_remove(new QPushButton(QStringLiteral("Delete..."), this)),
       m_server(new QPushButton(QStringLiteral("Add to Server"), this)),
@@ -59,7 +59,7 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 
 	QVBoxLayout *outer = new QVBoxLayout(this);
 	if (touch) outer->addWidget(new QLabel(QStringLiteral("<b>SSH keys</b>"), this));
-	outer->addWidget(bssh_wrapped_note(
+	outer->addWidget(qtkit_note(
 	        QStringLiteral("A key logs you in without a password, on a server that has its "
 	                       "public half in ~/.ssh/authorized_keys. The private half stays in "
 	                       "this device's credential store."),

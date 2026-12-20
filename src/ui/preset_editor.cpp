@@ -10,8 +10,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 
-#include "ui/scroll_guard.h"
-#include "ui/wrapped_note.h"
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
@@ -55,6 +53,8 @@ void warn_not_written(QWidget *parent, const QString &title,
 } /* namespace */
 #include "ui/form_wrap.h"
 #include "softkeys/key_row_layout.h"
+#include "qtkit/qtkit_wheel.h"
+#include "qtkit/qtkit_wrapping_label.h"
 
 /*
  * Scrollback is in lines and the range is deliberately wide: 200 is a
@@ -194,8 +194,7 @@ bssh_preset_editor::bssh_preset_editor(bssh_profile_store *store, layout_t layou
 	 * typing into it is what stops the edit from being a surprise at all
 	 * (sec 10.1).
 	 */
-	m_usage = new QLabel(this);
-	bssh_wrap_note(m_usage);
+	m_usage = qtkit_note(QString(), this);
 	fields->addWidget(m_usage);
 
 	fields->addStretch(1);
@@ -257,7 +256,7 @@ bssh_preset_editor::bssh_preset_editor(bssh_profile_store *store, layout_t layou
 	 * control the pointer is over. Last, because it walks the form
 	 * and the form has to exist.
 	 */
-		bssh_dont_steal_the_wheel(this);
+		qtkit_wheel_to_page(this);
 		m_font->set_touch_sized(true);
 	}
 
