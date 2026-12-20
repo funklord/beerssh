@@ -677,6 +677,39 @@ void pty_session_test::the_program_is_told_the_size_in_pixels() {
 	QVERIFY2(QTest::qWaitFor([&] { return heard.contains("(30, 100, 900, 540)"); }, 10000), heard.constData());
 }
 
+/*
+ * kitty's own `kitten notify` (OSC 99) against the emulator, with the
+ * support the app declares where the platform shows plain notifications:
+ * a title, a body, and an answer kitten accepts.
+ */
+void pty_session_test::kittens_notify_is_shown_here() {
+	const QString kitten = QStandardPaths::findExecutable(QStringLiteral("kitten"));
+	if (kitten.isEmpty()) QSKIP("kitty's kitten is not installed here, so it cannot be asked");
+	bssh_emulator emulator(80, 24);
+	emulator.set_kitty_notification_support("p=title,body,?:o=always,unfocused,invisible");
+	QList<bssh_kitty_notification_t> shown;
+	QObject::connect(&emulator, &bssh_emulator::kitty_notification_requested, &emulator,
+	                 [&](const bssh_kitty_notification_t &one) { shown.append(one); });
+	bssh_pty_session session;
+	session.set_term(QStringLiteral("xterm-kitty"));
+	session.set_command({ kitten, QStringLiteral("notify"), QStringLiteral("Built"),
+	                      QStringLiteral("All 1425 passed, on the NAS") });
+	QByteArray seen;
+	QObject::connect(&session, &bssh_ssh_session::bytes_received, &emulator, [&](const QByteArray &bytes) {
+		seen.append(bytes);
+		emulator.feed(bytes);
+	});
+	QObject::connect(&emulator, &bssh_emulator::output_ready, &session, [&] { session.send(emulator.take_output()); });
+	QSignalSpy ended(&session, &bssh_ssh_session::shell_exited);
+	session.connect_to_host(QString(), 0, QString());
+	session.open_shell(80, 24);
+	QVERIFY2(QTest::qWaitFor([&] { return ended.count() > 0; }, 20000), seen.right(600).toPercentEncoding(" ;=:/,").constData());
+	QVERIFY2(ended.first().first().toInt() == 0, seen.right(600).toPercentEncoding(" ;=:/,").constData());
+	QCOMPARE(shown.size(), 1);
+	QCOMPARE(shown.first().title, QStringLiteral("Built"));
+	QCOMPARE(shown.first().body, QStringLiteral("All 1425 passed, on the NAS"));
+}
+
 void pty_session_test::kitty_itself_decodes_what_the_router_sends() {
 	/*
 	 * A second witness for the kitty keyboard protocol (sec 7.1, tier 2).
