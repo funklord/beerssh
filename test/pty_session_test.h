@@ -23,6 +23,7 @@ private slots:
 	void kittens_icat_draws_its_picture_here();
 	void the_program_is_told_the_size_in_pixels();
 	void kittens_notify_is_shown_here();
+	void kittens_clipboard_copies_where_the_host_may();
 	void a_shell_starts_and_echoes_what_it_is_given();
 	void a_shell_knows_the_terminal_it_is_in();
 	void a_server_is_told_the_locale_and_the_colours();

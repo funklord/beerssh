@@ -710,6 +710,40 @@ void pty_session_test::kittens_notify_is_shown_here() {
 	QCOMPARE(shown.first().body, QStringLiteral("All 1425 passed, on the NAS"));
 }
 
+/*
+ * kitty's own `kitten clipboard` setting the clipboard, the half of OSC 52 a
+ * host may be allowed (sec 7.1). Whether the write is made is the window's,
+ * per host; here, that the request arrives whole.
+ */
+void pty_session_test::kittens_clipboard_copies_where_the_host_may() {
+	const QString kitten = QStandardPaths::findExecutable(QStringLiteral("kitten"));
+	if (kitten.isEmpty()) QSKIP("kitty's kitten is not installed here, so it cannot be asked");
+	{
+		bssh_emulator emulator(80, 24);
+		emulator.set_clipboard_writable(true);
+		QStringList copied;
+		QObject::connect(&emulator, &bssh_emulator::clipboard_write_requested, &emulator,
+		                 [&](const QString &text) { copied.append(text); });
+		bssh_pty_session session;
+		session.set_term(QStringLiteral("xterm-kitty"));
+		session.set_command({ QStringLiteral("sh"), QStringLiteral("-c"),
+		                      QStringLiteral("printf 'copied \\303\\244 by kitten' | \"$0\" clipboard"), kitten });
+		QByteArray seen;
+		QObject::connect(&session, &bssh_ssh_session::bytes_received, &emulator, [&](const QByteArray &bytes) {
+			seen.append(bytes);
+			emulator.feed(bytes);
+		});
+		QObject::connect(&emulator, &bssh_emulator::output_ready, &session,
+		                 [&] { session.send(emulator.take_output()); });
+		QSignalSpy ended(&session, &bssh_ssh_session::shell_exited);
+		session.connect_to_host(QString(), 0, QString());
+		session.open_shell(80, 24);
+		QVERIFY2(QTest::qWaitFor([&] { return ended.count() > 0; }, 20000), seen.right(600).toPercentEncoding(" ;=:/,").constData());
+		QVERIFY2(QTest::qWaitFor([&] { return copied.size() == 1; }, 2000), seen.right(600).toPercentEncoding(" ;=:/,").constData());
+		QCOMPARE(copied.first(), QString::fromUtf8("copied \xc3\xa4 by kitten"));
+	}
+}
+
 void pty_session_test::kitty_itself_decodes_what_the_router_sends() {
 	/*
 	 * A second witness for the kitty keyboard protocol (sec 7.1, tier 2).
