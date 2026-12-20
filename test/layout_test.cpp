@@ -68,6 +68,7 @@
 #include "softkeys/keyboard.h"
 #include "softkeys/keyboard_layout.h"
 #include "softkeys/resize_grip.h"
+#include "ui/transfer_question.h"
 #include "ui/reader_menu.h"
 #include "ui/input_selector.h"
 #include "ui/pane_corner.h"
@@ -2570,6 +2571,15 @@ void layout_test::every_touch_surface_fits_a_phone()
 		const QString no_row;
 		bssh_key_row_editor row(no_row);
 		check_dialog_fits(QStringLiteral("custom key row"), &row);
+
+		/* A program's file transfer, with a path longer than a phone is wide. */
+		bssh_tty_transfer::request_t request;
+		request.id = QStringLiteral("t");
+		request.paths = { QStringLiteral("/storage/emulated/0/Android/data/se.vibes.beerssh/files/Download/"
+		                                 "a-report-with-a-long-name-2026-12-21.txt") };
+		QDialog *transfer = bssh_transfer_question(nullptr, QStringLiteral("A program here"), request);
+		check_dialog_fits(QStringLiteral("file transfer"), transfer);
+		delete transfer;
 	}
 	{
 		bssh_app_settings_view settings;

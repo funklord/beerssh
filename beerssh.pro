@@ -87,6 +87,7 @@ SOURCES += \
     src/model/multiplexer.cpp \
     src/model/ordered_list.cpp \
     src/model/tty_transfer.cpp \
+    src/ui/transfer_question.cpp \
     src/model/tty_drag.cpp \
     src/ui/multiplexer_drawer.cpp \
     src/model/ssh_config.cpp \
@@ -209,6 +210,7 @@ HEADERS += \
     src/model/multiplexer.h \
     src/model/ordered_list.h \
     src/model/tty_transfer.h \
+    src/ui/transfer_question.h \
     src/model/tty_drag.h \
     src/ui/multiplexer_drawer.h \
     src/model/ssh_config.h \

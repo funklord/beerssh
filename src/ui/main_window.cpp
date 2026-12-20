@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <climits>
 #include "qtkit/qtkit_find_bar.h"
+#include "ui/transfer_question.h"
 #include "ui/interface_scale.h"
 #include "ui/touch_metrics.h"
 #include "softkeys/metrics.h"
@@ -9686,49 +9687,14 @@ void bssh_main_window::offer_session_helper(bssh_session *session) {
 }
 
 void bssh_main_window::ask_about_transfer(bssh_session *session, const bssh_tty_transfer::request_t &request) {
-	QDialog *dialog = new QDialog(this);
-	dialog->setAttribute(Qt::WA_DeleteOnClose);
-	dialog->setObjectName(QStringLiteral("transfer_question"));
-	dialog->setWindowTitle(request.fetching ? tr("Files Wanted") : tr("Files Offered"));
-	QVBoxLayout *column = new QVBoxLayout(dialog);
-
 	const QString who = session->profile().local ? tr("A program here") : session->profile().target();
-	const int files = int(request.paths.size()) + request.more;
-	QLabel *what = qtkit_note(request.fetching
-	        ? tr("%1 wants to read %n file(s) or folder(s) on this device, with all that is in them:", nullptr, files).arg(who)
-	        : tr("%1 wants to put %n file(s) or folder(s) on this device:", nullptr, files).arg(who), dialog);
-	what->setTextFormat(Qt::PlainText);
-	column->addWidget(what);
-
-	QListWidget *list = new QListWidget(dialog);
-	list->setObjectName(QStringLiteral("transfer_files"));
-	list->setAccessibleName(tr("Files"));
-	list->setSelectionMode(QAbstractItemView::NoSelection);
-	list->setWordWrap(true);
-	for (const QString &path : request.paths)
-		list->addItem(request.replaced.contains(path) ? tr("%1 (replaces the one there)").arg(path) : path);
-	if (request.more > 0) list->addItem(tr("and %n more", nullptr, request.more));
-	column->addWidget(list, 1);
-
-	QDialogButtonBox *buttons = new QDialogButtonBox(dialog);
-	QPushButton *allow = buttons->addButton(request.fetching ? tr("Let It Read Them") : tr("Put Them Here"),
-	                                        QDialogButtonBox::AcceptRole);
-	allow->setObjectName(QStringLiteral("transfer_allow"));
-	QPushButton *refuse = buttons->addButton(tr("Refuse"), QDialogButtonBox::RejectRole);
-	refuse->setObjectName(QStringLiteral("transfer_refuse"));
-	/* Enter was on its way to the shell when this came up, perhaps. */
-	refuse->setDefault(true);
-	column->addWidget(buttons);
-	connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-	connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-
+	QDialog *dialog = bssh_transfer_question(this, who, request);
 	m_transfer_questions.insert(request.id, dialog);
 	const QPointer<bssh_session> held(session);
 	connect(dialog, &QDialog::finished, this, [this, held, id = request.id](int result) {
 		m_transfer_questions.remove(id);
 		if (held) held->program_transfer()->answer(id, result == QDialog::Accepted);
 	});
-	dialog->resize(480, 300);
 	dialog->open();
 }
 
