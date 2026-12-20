@@ -137,6 +137,31 @@ void command_line_test::a_grid_is_counted_in_terminals() {
 	QVERIFY(!parse({ QStringLiteral("--grid"), QStringLiteral("9x2") }).error.isEmpty());
 }
 
+void command_line_test::an_ordered_windows_list_is_named_and_changed() {
+	const bssh_command_line_t line = parse({ QStringLiteral("--ordered"), QStringLiteral("wall"),
+	                                         QStringLiteral("--add"), QStringLiteral("tmux:mail"),
+	                                         QStringLiteral("me@box") });
+	QVERIFY2(line.error.isEmpty(), qPrintable(line.error));
+	QCOMPARE(line.ordered, QStringLiteral("wall"));
+	QCOMPARE(line.ordered_add, QStringLiteral("tmux:mail"));
+	QCOMPARE(line.target, QStringLiteral("me@box"));
+	/* The host is the terminal's, and no session of this window's. */
+	QVERIFY(!line.opens_a_session());
+
+	/* Each of these would otherwise be dropped without a word. */
+	const QList<QStringList> refused = {
+		{ QStringLiteral("--add"), QStringLiteral("x") },
+		{ QStringLiteral("--list") },
+		{ QStringLiteral("--ordered"), QString() },
+		{ QStringLiteral("--ordered"), QStringLiteral("w"), QStringLiteral("--add"), QStringLiteral("two words") },
+		{ QStringLiteral("--ordered"), QStringLiteral("w"), QStringLiteral("--add"), QString() },
+		{ QStringLiteral("--ordered"), QStringLiteral("w"), QStringLiteral("--add"), QStringLiteral("x"),
+		  QStringLiteral("--list") },
+	};
+	for (const QStringList &arguments : refused)
+		QVERIFY2(!parse(arguments).error.isEmpty(), qPrintable(arguments.join(QLatin1Char(' '))));
+}
+
 void command_line_test::an_ini_path_is_a_document_and_not_a_host() {
 	const bssh_command_line_t line = parse({ QStringLiteral("/tmp/servers.ini") });
 

@@ -261,3 +261,28 @@ QStringList bssh_mux_switch_command(const bssh_mux_session_t &session, bool loca
 	if (local) return { QStringLiteral("/bin/sh"), QStringLiteral("-c"), script };
 	return { QStringLiteral("sh -c ") + quoted(script) };
 }
+
+QStringList bssh_mux_named_command(const QString &name, bool screen, bool tmux, bool local) {
+	/* Not from inside the one BeerSSH itself was started in: screen refuses. */
+	QStringList script{ QStringLiteral("unset STY TMUX TMUX_PANE"), QStringLiteral("n=") + quoted(name) };
+	if (screen) {
+		script << QStringLiteral(
+		        "i=$(screen -ls 2>/dev/null | n=\"$n\" awk '/^\\t/ && !/Dead/ "
+		        "{ d = index($1, \".\"); if (substr($1, d + 1) == ENVIRON[\"n\"]) { print $1; exit } }')")
+		       << QStringLiteral("[ -z \"$i\" ] || exec screen -U -x \"$i\"");
+	}
+	if (tmux) {
+		script << QStringLiteral("! tmux has-session -t \"=$n\" 2>/dev/null || exec tmux -u attach -t \"=$n\"");
+	}
+	if (screen) script << QStringLiteral("! command -v screen >/dev/null || exec screen -U -S \"$n\"");
+	if (tmux) script << QStringLiteral("! command -v tmux >/dev/null || exec tmux -u new-session -s \"$n\"");
+	script << QStringLiteral("echo \"%1\"; exit %2")
+	                  .arg(screen && tmux ? QStringLiteral("Neither screen nor tmux is installed here.")
+	                       : screen       ? QStringLiteral("screen is not installed here.")
+	                                      : QStringLiteral("tmux is not installed here."))
+	                  .arg(BSSH_MUX_NONE_HERE);
+
+	const QString text = script.join(QStringLiteral("; "));
+	if (local) return { QStringLiteral("/bin/sh"), QStringLiteral("-c"), text };
+	return { QStringLiteral("sh -c ") + quoted(text) };
+}

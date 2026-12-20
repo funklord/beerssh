@@ -35,6 +35,13 @@ struct bssh_arrangement_t {
 		/* Every terminal the window holds, in its order: the tabs. */
 		QStringList terminals;
 
+		/*
+		 * An ordered window (sec 8.1a): its name, and beside `terminals`
+		 * the entry of its list each one is. Empty for any other window.
+		 */
+		QString ordered;
+		QStringList ordered_keys;
+
 		/* The one with the focus, or empty. */
 		QString current;
 	};

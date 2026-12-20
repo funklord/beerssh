@@ -2327,3 +2327,33 @@ void session_registry_test::program_notifications_follow_the_setting() {
 	QScopedPointer<bssh_session> off(ask("off"));
 	QCOMPARE(notified.count(), 2);
 }
+
+/*
+ * `--load bastion -e htop -T Load`, and then the host edited: a window puts
+ * the host's row on each of its sessions again, which took the command, the
+ * title and --hold away, and the next reconnect ran a plain shell.
+ */
+void session_registry_test::a_host_edited_keeps_what_its_session_was_launched_with() {
+	bssh_profile_t row;
+	row.id = 7;
+	row.name = QStringLiteral("bastion");
+	row.host = QStringLiteral("old.example");
+	bssh_profile_t launched = row;
+	launched.command = QStringList{ QStringLiteral("htop") };
+	launched.hold = true;
+	bssh_session plain(launched);
+	launched.name = QStringLiteral("Load");
+	launched.name_given = true;
+	bssh_session titled(launched);
+
+	row.name = QStringLiteral("gate");
+	row.host = QStringLiteral("new.example");
+	for (bssh_session *each : { &plain, &titled }) {
+		each->set_profile(row);
+		QCOMPARE(each->profile().host, QStringLiteral("new.example"));
+		QCOMPARE(each->profile().command, launched.command);
+		QVERIFY(each->profile().hold);
+	}
+	QCOMPARE(plain.profile().name, QStringLiteral("gate"));
+	QCOMPARE(titled.profile().name, QStringLiteral("Load"));
+}

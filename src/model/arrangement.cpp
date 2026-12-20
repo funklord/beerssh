@@ -29,6 +29,10 @@ QString bssh_arrangement_t::to_text() const {
 			object.insert(QStringLiteral("workspace"), window.workspace);
 		}
 		object.insert(QStringLiteral("terminals"), QJsonArray::fromStringList(window.terminals));
+		if (!window.ordered.isEmpty()) {
+			object.insert(QStringLiteral("ordered"), window.ordered);
+			object.insert(QStringLiteral("ordered_keys"), QJsonArray::fromStringList(window.ordered_keys));
+		}
 		if (!window.current.isEmpty()) object.insert(QStringLiteral("current"), window.current);
 		list.append(object);
 	}
@@ -79,8 +83,11 @@ bssh_arrangement_t bssh_arrangement_t::from_text(const QString &text, QString *w
 			if (!text.isEmpty() && !window.terminals.contains(text)) window.terminals.append(text);
 		}
 		window.current = object.value(QStringLiteral("current")).toString();
-		/* A window with nothing in it is nothing to build. */
-		if (!window.terminals.isEmpty()) out.windows.append(window);
+		window.ordered = object.value(QStringLiteral("ordered")).toString();
+		for (const QJsonValue &key : object.value(QStringLiteral("ordered_keys")).toArray())
+			window.ordered_keys.append(key.toString());
+		/* A window with nothing in it is nothing to build, but for a named one. */
+		if (!window.terminals.isEmpty() || !window.ordered.isEmpty()) out.windows.append(window);
 	}
 	return out;
 }

@@ -1,0 +1,80 @@
+# Sabotages for the ordered window (project.md sec 8.1a): the list that
+# leads, the places computed from it, and what does and does not take a
+# terminal off it.
+
+[[sabotage]]
+name = "an added terminal does not go last"
+file = "src/ui/layout_manager.cpp"
+find = "put_in_order(session, int(order().size()));"
+replace = "put_in_order(session, 0);"
+expect = "an_ordered_list_fills_its_places_and_closes_up"
+
+[[sabotage]]
+name = "a narrow window folds the places away"
+file = "src/ui/layout_manager.cpp"
+find = "\tif (is_ordered()) return m_places.width() * m_places.height();\n"
+replace = ""
+expect = "an_ordered_list_fills_its_places_and_closes_up"
+
+[[sabotage]]
+name = "the odd pixels are shared out among the places"
+file = "src/ui/pane_container.cpp"
+find = "return QRect(QPoint(at.column * (each.width() + GAP), at.row * (each.height() + GAP)), each);"
+replace = "return QRect(QPoint(at.column * (each.width() + GAP), at.row * (each.height() + GAP)), each + QSize(at.column == m_places.width() - 1 ? 9 : 0, 0));"
+expect = "a_terminal_keeps_its_size_as_the_list_closes_up"
+
+[[sabotage]]
+name = "an open window does not follow its list"
+file = "src/ui/ordered_window.cpp"
+find = "\tconnect(&m_list, &bssh_ordered_list::changed, this, &bssh_ordered_window::sync);\n"
+replace = ""
+expect = "an_ordered_window_follows_its_list"
+
+[[sabotage]]
+name = "a drag's order is not kept"
+file = "src/ui/ordered_window.cpp"
+find = "\tconst bool moved = order != was && order.size() == was.size();"
+replace = "\tconst bool moved = false;"
+expect = "an_ordered_window_follows_its_list"
+
+[[sabotage]]
+name = "a terminal dropped in is taken though the list has no name for it"
+file = "src/ui/main_window.cpp"
+find = "\tif (m_ordered && !m_shown.contains(session)) return BSSH_DROP_REFUSED;\n"
+replace = ""
+expect = "an_ordered_window_follows_its_list"
+
+[[sabotage]]
+name = "a host going down empties the window"
+file = "src/ui/ordered_window.cpp"
+find = "\tif (together > 1) {"
+replace = "\tif (together > 100) {"
+expect = "an_ended_terminal_leaves_and_a_lost_one_stays"
+
+[[sabotage]]
+name = "a host without screen or tmux loses the terminal that says so"
+file = "src/ui/ordered_window.cpp"
+find = "\tif (status == BSSH_MUX_NONE_HERE) {"
+replace = "\tif (status == -1) {"
+expect = "an_ended_terminal_leaves_and_a_lost_one_stays"
+
+[[sabotage]]
+name = "every connection to a host is made at once"
+file = "src/ui/ordered_window.cpp"
+find = "m_hosts_in.contains(host) ? AT_ONCE : 1;"
+replace = "INT_MAX;"
+expect = "an_ended_terminal_leaves_and_a_lost_one_stays"
+
+[[sabotage]]
+name = "a session is joined by the start of its name"
+file = "src/model/multiplexer.cpp"
+find = "if (substr($1, d + 1) == ENVIRON[\\\"n\\\"])"
+replace = "if (index(substr($1, d + 1), ENVIRON[\\\"n\\\"]) == 1)"
+expect = "a_named_session_is_joined_by_its_whole_name_or_started"
+
+[[sabotage]]
+name = "an edit to a host takes its launched command away"
+file = "src/model/session.cpp"
+find = "\tm_profile = m_profile.launched_as(profile);\n"
+replace = "\tm_profile = profile;\n"
+expect = "a_host_edited_keeps_what_its_session_was_launched_with"

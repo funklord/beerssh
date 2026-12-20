@@ -327,7 +327,7 @@ private:
 	 */
 	void build_panes(const QList<bssh_session *> &panes);
 	void add_split_children(const bssh_pane_node &node, QSplitter *into, const QString &path);
-	bssh_terminal_view *add_pane_view(bssh_session *session, QSplitter *parent,
+	bssh_terminal_view *add_pane_view(bssh_session *session, QWidget *parent,
 	                                  QWidget *replacing = nullptr);
 	bool swap_one_pane(const QList<bssh_session *> &panes);
 	void hold_sizes();
@@ -405,6 +405,8 @@ private:
 	bssh_layout_manager *m_layout;
 	QVBoxLayout *m_outer;
 	QSplitter *m_splitter;
+	/* An ordered window's places, in the splitter in place of splits. */
+	QPointer<QWidget> m_place_grid;
 
 	/*
 	 * A column can hold more sessions than fit the screen (sec 8.7), so

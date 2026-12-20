@@ -57,8 +57,8 @@ expect = "a_column_reorder_survives_a_new_session"
 [[sabotage]]
 name = "a pane's frame is left for the splitter to show"
 file = "src/ui/pane_container.cpp"
-find = "\telse parent->addWidget(frame);\n"
-replace = ""
+find = "\telse if (splitter) splitter->addWidget(frame);\n"
+replace = "\telse if (splitter) splitter->count();\n"
 expect = "panes_get_their_own_geometry"
 
 # Split Beside Current moves the session being looked at into the new pane,

@@ -110,4 +110,15 @@ QString bssh_mux_label(const bssh_mux_session_t &session);
 QString bssh_mux_switch_script(const bssh_mux_session_t &session);
 QStringList bssh_mux_switch_command(const bssh_mux_session_t &session, bool local);
 
+/*
+ * A terminal of an ordered window (sec 8.1a): the session of that name
+ * joined, or started where there is none, and nothing left behind when it
+ * ends or is detached -- the terminal ends with it. The name is matched
+ * whole: screen's own matching takes the start of one, so "work" would join
+ * "workshop". Of the kinds allowed, screen comes first. Ends with
+ * BSSH_MUX_NONE_HERE, having said so, where neither is installed.
+ */
+const int BSSH_MUX_NONE_HERE = 127;
+QStringList bssh_mux_named_command(const QString &name, bool screen, bool tmux, bool local);
+
 #endif /* BSSH_MULTIPLEXER_H */

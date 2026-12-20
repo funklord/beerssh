@@ -169,7 +169,7 @@ expect = "a_note_sits_with_the_control_it_explains"
 [[sabotage]]
 name = "a dragged divider springs back"
 file = "src/ui/pane_container.cpp"
-find = "\tif (!column) restore_divisions(m_layout->visible_tree());\n"
+find = "\tif (!column && !m_place_grid) restore_divisions(m_layout->visible_tree());\n"
 replace = ""
 expect = "a_dragged_divider_stays_where_it_was_put"
 

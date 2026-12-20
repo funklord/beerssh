@@ -1408,7 +1408,7 @@ void bssh_session::set_profile(const bssh_profile_t &profile) {
 	if (profile.id != m_profile.id) return;
 
 	const QString before = title();
-	m_profile = profile;
+	m_profile = m_profile.launched_as(profile);
 
 	/*
 	 * The title is derived from the profile (sec 8.3), so it can change
@@ -1900,6 +1900,8 @@ void read_profile(QDataStream &in, bssh_profile_t &profile) {
 	profile.font_zoom = font_zoom;
 	profile.preset_id = preset_id;
 	profile.overrides = QJsonDocument::fromJson(overrides).object();
+	/* Not carried, as the format is fixed: one with a command was launched. */
+	profile.name_given = !profile.command.isEmpty();
 }
 
 }  // namespace

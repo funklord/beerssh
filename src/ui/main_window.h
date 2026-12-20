@@ -43,6 +43,7 @@ class bssh_host_editor;
 class bssh_preset_editor;
 class bssh_host_list;
 class bssh_layout_manager;
+class bssh_ordered_window;
 class bssh_pane_container;
 class bssh_tab_drop;
 class bssh_pane_bar;
@@ -319,6 +320,18 @@ public:
 	 * as any layout does (sec 8.2).
 	 */
 	void open_grid(int cols, int rows);
+
+	/*
+	 * Makes this an ordered window (sec 8.1a): the list `name` in a grid of
+	 * `places`, or of the list's own where that is not valid. False when
+	 * another window is showing it, which comes to the front instead.
+	 */
+	bool open_ordered(const QString &name, const QSize &places, bool last_asked = false,
+	                  const QHash<QString, bssh_session *> &taken = {});
+	bssh_ordered_window *ordered() const { return m_ordered; }
+	/* Asks for a name and a grid, and opens a window of them. */
+	void open_ordered_window();
+	void open_ordered_window(const QString &name, const QSize &places);
 
 	/*
 	 * The settings of the saved host behind `session`, opened to change:
@@ -1176,6 +1189,7 @@ public:
 	static QString session_mime_type();
 	bssh_session *session_from_mime(const QMimeData *mime) const;
 	friend class bssh_workspace_drop;
+	friend class bssh_ordered_window;
 
 public:
 	/*
@@ -1300,6 +1314,7 @@ private:
 	QAction *m_tile_action = nullptr;
 	QTabBar *m_workspace_bar = nullptr;
 	void refresh_workspace_bar();
+	bssh_ordered_window *m_ordered = nullptr;
 	QWidget *m_terminal_page;
 	bssh_profile_store *m_profile_store;
 

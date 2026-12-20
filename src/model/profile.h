@@ -238,6 +238,27 @@ struct bssh_profile_t {
 	 */
 	bool hold;
 
+	/*
+	 * The name was given for this session -- -T, or an ordered window's
+	 * terminal -- rather than being the host's own. Never stored either.
+	 */
+	bool name_given = false;
+
+	/*
+	 * What was said of this session alone, put on `row`, its host as it is
+	 * in the store now. An edit to the host used to take these away, and the
+	 * next reconnect then ran a shell where --load X -e COMMAND had asked
+	 * for the command.
+	 */
+	bssh_profile_t launched_as(bssh_profile_t row) const {
+		row.command = command;
+		row.working_directory = working_directory;
+		row.hold = hold;
+		row.name_given = name_given;
+		if (name_given) row.name = name;
+		return row;
+	}
+
 	bssh_profile_t()
 	    : id(0), port(22), has_stored_password(false), fuzznet(false), require_biometric(false),
 	      font_zoom(0), keep_scrollback(false), keep_awake(false), old_algorithms(false), forward_agent(false), resume_choice(RESUME_FOLLOW_DEFAULT), preset_id(0), local(false),

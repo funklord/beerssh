@@ -25,6 +25,7 @@ private slots:
 	void geometry_is_counted_in_cells();
 	void geometry_that_is_not_a_grid_is_refused();
 	void a_grid_is_counted_in_terminals();
+	void an_ordered_windows_list_is_named_and_changed();
 	void an_ini_path_is_a_document_and_not_a_host();
 	void two_destinations_are_refused();
 	void load_and_a_destination_are_refused();

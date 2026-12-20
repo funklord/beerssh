@@ -86,6 +86,7 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "model/window_title.h"
 #include "model/settings_resolver.h"
 #include "ui/layout_manager.h"
+#include "ui/ordered_window.h"
 #include "ui/list_keys.h"
 #include "ui/reader_menu.h"
 #include "ui/find_bar.h"
@@ -1029,7 +1030,7 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		 * user driving the app, so that keeps going up to the front
 		 * door as it always has.
 		 */
-		if (!session->exited_cleanly()) return;
+		if (!session->exited_cleanly() || m_ordered) return;
 		if (m_shown.size() != 1 || m_shown.first() != session) return;
 		if (!opens_a_local_shell(bssh_platform::instance()
 		                          && bssh_platform::instance()->is_touch_primary())) {
@@ -1065,7 +1066,7 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		 * place, and with the tree as it was nothing else moves (sec 8.4,
 		 * *A swap between two programs*).
 		 */
-		if (m_layout) {
+		if (m_layout && !m_ordered) {
 			m_vacancy.id = session->handoff_id();
 			m_vacancy.left = session;
 			m_vacancy.tree = m_layout->tree();
@@ -1074,7 +1075,7 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		}
 
 		/* Not at once: an empty window is where a swap comes back to. */
-		if (m_shown.size() != 1) return;
+		if (m_shown.size() != 1 || m_ordered) return;
 		QTimer::singleShot(BSSH_SWAP_BACK_MS, this, [this] {
 			if (!m_shown.isEmpty()) return;
 			close();
@@ -1114,7 +1115,7 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		 * confirmation in closeEvent() is about live sessions and this
 		 * window has just lost its last.
 		 */
-		if (m_shown.isEmpty() && other_windows_exist()) close();
+		if (m_shown.isEmpty() && !m_ordered && other_windows_exist()) close();
 	});
 
 	/*
@@ -1765,6 +1766,13 @@ bssh_session *bssh_main_window::prepare_profile(const bssh_profile_t &profile) {
 }
 
 void bssh_main_window::open_profile(const bssh_profile_t &wanted) {
+	/* Every terminal of an ordered window has a name: asked for, on that host. */
+	if (m_ordered) {
+		hide_front_door();
+		m_pages->setCurrentWidget(m_terminal_page);
+		m_ordered->ask_for_name(wanted.id);
+		return;
+	}
 	bssh_profile_t profile = wanted;
 	if (!ask_who_to_be(profile)) return;
 	bssh_session *session = prepare_profile(profile);
@@ -1909,6 +1917,10 @@ void bssh_main_window::show_session(bssh_session *session) {
 }
 
 void bssh_main_window::split_beside_current() {
+	if (m_ordered) {
+		m_ordered->ask_for_name();
+		return;
+	}
 	if (!m_current || !m_layout) return;
 
 	/*
@@ -1968,7 +1980,7 @@ void bssh_main_window::split_beside_current() {
 }
 
 void bssh_main_window::show_as_tab(bssh_session *session) {
-	if (!session || !m_layout || !m_panes) return;
+	if (!session || !m_layout || !m_panes || m_ordered) return;
 
 	const QList<bssh_session *> panes = m_layout->visible_panes();
 	const int at = panes.indexOf(session);
@@ -2111,7 +2123,8 @@ void bssh_main_window::apply_tab_position(int position) {
 bool bssh_main_window::apply_arrangement() {
 	if (!m_layout) return false;
 
-	const bssh_layout_manager::arrangement_choice_t choice = chosen_arrangement();
+	bssh_layout_manager::arrangement_choice_t choice = chosen_arrangement();
+	if (m_ordered) choice = { bssh_layout_manager::TILED, 0 };
 	m_arranged_for = bssh_platform::instance() ? bssh_platform::instance()->screen_size()
 	                                           : QSize();
 
@@ -3300,6 +3313,7 @@ void bssh_main_window::toggle_maximised(bssh_session *front) {
 }
 
 bool bssh_main_window::can_tile_all() const {
+	if (m_ordered) return false;
 	return m_layout && m_panes && m_layout->arrangement() == bssh_layout_manager::TILED
 	       && m_layout->intent().size() >= 2;
 }
@@ -4103,6 +4117,14 @@ void bssh_main_window::wire_session(bssh_session *session) {
 }
 void bssh_main_window::adopt_session(bssh_session *session) {
 	if (!session || m_shown.contains(session)) return;
+	/* No entry of an ordered window's list: it gets a window of its own. */
+	if (m_ordered && !m_ordered->holds(session)) {
+		bssh_main_window *window = new bssh_main_window;
+		window->setAttribute(Qt::WA_DeleteOnClose);
+		window->show();
+		window->adopt_session(session);
+		return;
+	}
 	/* One size for each terminal at the end (bssh_size_hold). */
 	const bssh_size_hold_t hold;
 
@@ -4120,6 +4142,8 @@ int bssh_main_window::drop_zone_for(bssh_session *session, bssh_session *target,
                                      int edge) const {
 	if (!session) return BSSH_DROP_REFUSED;
 	if (!target || !m_layout || !m_layout->intent().contains(target)) return BSSH_DROP_CANCEL;
+	if (m_ordered && !m_shown.contains(session)) return BSSH_DROP_REFUSED;
+	if (m_ordered) return session == target ? BSSH_DROP_CANCEL : BSSH_DROP_PLACE;
 
 	/*
 	 * A pane's front on its OWN pane (sec 8.3's bar per pane): with tabs
@@ -4312,6 +4336,7 @@ void bssh_main_window::swap_sessions(bssh_session *session, bssh_session *target
 
 int bssh_main_window::arrival_zone_for(bssh_session *target, int edge) const {
 	typedef bssh_layout_manager layout;
+	if (m_ordered) return BSSH_DROP_REFUSED;
 	if (!target || !m_layout || !m_layout->intent().contains(target)) return BSSH_DROP_CANCEL;
 
 	/* drop_zone_for()'s rules for a session that is no tab here and no
@@ -4336,6 +4361,13 @@ void bssh_main_window::drop_session_on(bssh_session *session, bssh_session *targ
 
 	const int plan = drop_zone_for(session, target, edge);
 	if (plan < 0) return;
+	if (plan == BSSH_DROP_PLACE) {
+		const bssh_size_hold_t hold;
+		m_layout->place(session, target, bssh_layout_manager::EDGE_MIDDLE);
+		m_panes->focus_session(session);
+		update_status();
+		return;
+	}
 
 	/*
 	 * A band: the session joins the target's pane as a tab, and that
@@ -4403,7 +4435,7 @@ void bssh_main_window::drop_session_on(bssh_session *session, bssh_session *targ
 
 void bssh_main_window::drop_session_as_tab(bssh_session *session, bssh_session *front,
                                             int slot) {
-	if (!session || !m_layout || !m_panes) return;
+	if (!session || !m_layout || !m_panes || m_ordered) return;
 
 	/* From another window: this one takes it first, then places it. */
 	one_refresh_t once(m_panes);
@@ -4507,7 +4539,7 @@ void bssh_main_window::set_session_drag_active(bool active) {
 		for (bssh_terminal_view *view : m_panes->views())
 			if (view) view->show_tab_ring(false);
 	}
-	if (!active || !m_terminal_page || !m_panes || !m_layout) return;
+	if (!active || !m_terminal_page || !m_panes || !m_layout || m_ordered) return;
 
 	const int deep = fontMetrics().height() * 2;
 
@@ -4681,6 +4713,13 @@ void bssh_main_window::drop_session_on_workspace(bssh_session *session, int inde
 
 	/* One size for each terminal at the end (bssh_size_hold). */
 	const bssh_size_hold_t hold;
+	/* Its first place, the rest moving along. */
+	if (m_ordered) {
+		if (!m_shown.contains(session) || !m_layout->move_to_workspace(session, index)) return;
+		m_panes->focus_session(session);
+		update_status();
+		return;
+	}
 	show_workspace(index);
 	const QList<bssh_session *> panes = m_layout->visible_panes();
 	bssh_session *last = panes.isEmpty() ? nullptr : panes.last();
@@ -5273,7 +5312,9 @@ void bssh_main_window::take_from_another_process(const QString &path, const QStr
 		return;
 	}
 
-	const drop_spot_t spot = drop_spot_at(global, session);
+	drop_spot_t spot = drop_spot_at(global, session);
+	/* An ordered window takes only what its list names: a window of its own. */
+	if (spot.window && spot.window->m_ordered) spot = drop_spot_t();
 
 	/*
 	 * Dropped on the middle of a terminal here: a swap, and the terminal
@@ -5527,8 +5568,118 @@ void bssh_main_window::open_grid_window(int cols, int rows, int profile_id) {
 	window->show();
 }
 
+bool bssh_main_window::open_ordered(const QString &name, const QSize &places, bool last_asked,
+                                    const QHash<QString, bssh_session *> &taken) {
+	if (m_ordered || !m_layout || !m_panes || !m_page_layout) return false;
+	/* One size for each terminal at the end (bssh_size_hold). */
+	const bssh_size_hold_t hold;
+
+	m_ordered = new bssh_ordered_window(name, this, m_terminal_page);
+	apply_arrangement();
+	m_page_layout->insertWidget(0, m_ordered);
+	m_workspace_bar->setMovable(false);
+	m_pages->setCurrentWidget(m_terminal_page);
+	hide_front_door();
+
+	const QRect at = m_ordered->list()->state().geometry;
+	if (at.isValid()) {
+		resize(at.size());
+		/* Not onto a monitor that has since been unplugged. */
+		if (QGuiApplication::screenAt(at.center())) move(at.topLeft());
+	}
+	if (!m_ordered->start(places, last_asked, taken)) {
+		delete m_ordered;
+		m_ordered = nullptr;
+		m_workspace_bar->setMovable(true);
+		return false;
+	}
+	/* Its first time: an 80x24 in each place, or what the screen has room for. */
+	if (!at.isValid()) {
+		const QSize grid = m_layout->places();
+		resize(size_for_grid_of(grid.width(), grid.height(), QSize(80, 24)));
+	}
+	update_window_title();
+	if (m_shown.isEmpty()) m_ordered->ask_for_name();
+	return true;
+}
+
+void bssh_main_window::open_ordered_window() {
+	QDialog dialog(this);
+	dialog.setObjectName(QStringLiteral("ordered_dialog"));
+	dialog.setWindowTitle(tr("New Ordered Window"));
+	QFormLayout *form = new QFormLayout(&dialog);
+
+	/* One kept from before is opened again by its name. */
+	QComboBox *name = new QComboBox(&dialog);
+	name->setObjectName(QStringLiteral("ordered_window_name"));
+	name->setEditable(true);
+	name->addItems(bssh_ordered_list::names(m_profile_store->directory()));
+	name->setCurrentText(QString());
+	form->addRow(tr("Name"), name);
+
+	QSpinBox *across = new QSpinBox(&dialog);
+	across->setObjectName(QStringLiteral("ordered_columns"));
+	QSpinBox *down = new QSpinBox(&dialog);
+	down->setObjectName(QStringLiteral("ordered_rows"));
+	for (QSpinBox *each : { across, down }) {
+		each->setRange(1, bssh_ordered_list::BSSH_MAX_PLACES);
+		each->setValue(3);
+	}
+	form->addRow(tr("Side by side"), across);
+	form->addRow(tr("One above the other"), down);
+
+	QLabel *note = new QLabel(tr("Holds screen and tmux sessions by name, on as many workspaces as they "
+	                             "take. One removed goes on running, and the rest move up."), &dialog);
+	note->setWordWrap(true);
+	form->addRow(note);
+
+	QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+	QPushButton *open = buttons->button(QDialogButtonBox::Ok);
+	open->setText(tr("&Open"));
+	open->setEnabled(false);
+	connect(name, &QComboBox::editTextChanged, &dialog, [this, name, open, across, down](const QString &text) {
+		open->setEnabled(!text.trimmed().isEmpty());
+		if (name->findText(text, Qt::MatchExactly) < 0) return;
+		const QSize places = bssh_ordered_list(m_profile_store->directory(), text).state().places;
+		across->setValue(places.width());
+		down->setValue(places.height());
+	});
+	connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+	connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+	form->addRow(buttons);
+
+	if (dialog.exec() != QDialog::Accepted) return;
+	open_ordered_window(name->currentText().trimmed(), QSize(across->value(), down->value()));
+}
+
+void bssh_main_window::open_ordered_window(const QString &name, const QSize &places) {
+	if (name.isEmpty()) return;
+
+	/* In a process of its own where windows are, as New Window's are. */
+	if (bssh_handoff_point::instance()) {
+		QString why;
+		if (start_this_program({ QStringLiteral("--ordered"), name, QStringLiteral("--grid"),
+		                         QStringLiteral("%1x%2").arg(places.width()).arg(places.height()) }, &why))
+			return;
+		qWarning("window: %s, so it opens in this process", qPrintable(why));
+	}
+
+	bssh_main_window *window = new bssh_main_window;
+	window->setAttribute(Qt::WA_DeleteOnClose);
+	window->resize(size());
+	if (!window->open_ordered(name, places)) {
+		window->deleteLater();
+		return;
+	}
+	window->show();
+}
+
 void bssh_main_window::new_workspace() {
 	if (!m_layout) return;
+	if (m_ordered) {
+		m_ordered->ask_for_name();
+		return;
+	}
 	/* One size for each terminal at the end (bssh_size_hold). */
 	const bssh_size_hold_t hold;
 	m_layout->add_workspace();
@@ -5545,7 +5696,7 @@ void bssh_main_window::show_workspace(int index) {
 }
 
 void bssh_main_window::move_to_new_workspace(bssh_session *session) {
-	if (!session || !m_layout || !m_panes || m_layout->workspace_of(session) < 0) return;
+	if (!session || !m_layout || !m_panes || m_ordered || m_layout->workspace_of(session) < 0) return;
 	/* One size for each terminal at the end (bssh_size_hold). */
 	const bssh_size_hold_t hold;
 	/* And one build: the empty workspace on its own showed the rest for a
@@ -6471,7 +6622,7 @@ void bssh_main_window::on_registry_changed() {
 
 	if (m_shown.isEmpty()) {
 		detach_session();
-		m_pages->setCurrentIndex(0);
+		if (!m_ordered) m_pages->setCurrentIndex(0);
 	} else if (!m_current) {
 		/*
 		 * Something took the current session away and this window still
@@ -6521,6 +6672,12 @@ void bssh_main_window::note_arrangement_changed() {
 }
 
 void bssh_main_window::save_layout() {
+	/* Its list is what comes back, and is kept as it changes. */
+	if (m_ordered) {
+		m_ordered->keep_geometry();
+		return;
+	}
+
 	/*
 	 * Profile ids, not session ids: sessions do not survive a restart,
 	 * because plain SSH cannot resume a shell (sec 5.3). What can
@@ -6589,7 +6746,7 @@ bssh_arrangement_t bssh_main_window::describe_arrangement() {
 	bssh_arrangement_t arrangement;
 	for (const bssh_main_window *window : windows) {
 		const bssh_arrangement_t::window_t described = window->describe_window();
-		if (!described.terminals.isEmpty()) arrangement.windows.append(described);
+		if (!described.terminals.isEmpty() || !described.ordered.isEmpty()) arrangement.windows.append(described);
 	}
 	return arrangement;
 }
@@ -6603,6 +6760,11 @@ bssh_arrangement_t::window_t bssh_main_window::describe_window() const {
 	for (bssh_session *session : m_shown) {
 		const QString id = name(session);
 		if (!id.isEmpty()) out.terminals.append(id);
+	}
+	if (m_ordered) {
+		out.ordered = m_ordered->name();
+		for (bssh_session *session : m_shown)
+			if (!name(session).isEmpty()) out.ordered_keys.append(m_ordered->key_of(session));
 	}
 	out.current = name(m_current);
 	if (m_layout && m_layout->intent().size() > 1) out.shape = bssh_layout_manager::shape_text(m_layout->tree(), name);
@@ -6619,6 +6781,14 @@ bssh_arrangement_t::window_t bssh_main_window::describe_window() const {
 
 void bssh_main_window::arrange(const bssh_arrangement_t::window_t &window,
                                const QHash<QString, bssh_session *> &taken) {
+	if (!window.ordered.isEmpty()) {
+		QHash<QString, bssh_session *> entries;
+		for (int i = 0; i < window.terminals.size() && i < window.ordered_keys.size(); ++i)
+			if (bssh_session *session = taken.value(window.terminals.at(i)))
+				entries.insert(window.ordered_keys.at(i), session);
+		open_ordered(window.ordered, QSize(), false, entries);
+	}
+	/* Those it has no place for -- its list is another window's -- as tabs. */
 	for (const QString &name : window.terminals) {
 		bssh_session *session = taken.value(name);
 		if (session) adopt_session(session);
@@ -6634,13 +6804,15 @@ void bssh_main_window::arrange(const bssh_arrangement_t::window_t &window,
 		placed.append(session);
 		return session;
 	});
-	if (!shape.is_empty() && !shape.is_leaf()) {
+	if (!m_ordered && !shape.is_empty() && !shape.is_leaf()) {
 		m_layout->set_tree(shape);
 		sync_tree_with_shown();
 	}
 
 	/* Workspaces, which the shape alone would fold into the shown one. */
-	if (window.workspaces.size() > 1) {
+	if (m_ordered) {
+		show_workspace(window.workspace);
+	} else if (window.workspaces.size() > 1) {
 		QList<bssh_session *> spread;
 		std::vector<bssh_pane_node> trees;
 		for (const QString &text : window.workspaces)
@@ -6694,10 +6866,12 @@ int bssh_main_window::take_arranged_from(const QString &path, const QString &hol
 	bssh_arrangement_t::window_t mine = arrangement.windows.at(index);
 	if (holding.isEmpty()) {
 		for (int other = 1; other < arrangement.windows.size(); ++other) {
-			const QString first = arrangement.windows.at(other).terminals.first();
-			if (start_this_program({ QStringLiteral("--adopt-from"), path, QStringLiteral("--adopt-window"),
-			                         first }, &why))
-				continue;
+			const bssh_arrangement_t::window_t &its = arrangement.windows.at(other);
+			const QStringList arguments = its.terminals.isEmpty()
+			        ? QStringList{ QStringLiteral("--ordered"), its.ordered }
+			        : QStringList{ QStringLiteral("--adopt-from"), path, QStringLiteral("--adopt-window"),
+			                       its.terminals.first() };
+			if (start_this_program(arguments, &why)) continue;
 			/* No process for it: its terminals as tabs here, not left behind. */
 			qWarning("handoff: %s, so window %d comes here", qPrintable(why), other);
 			mine.terminals += arrangement.windows.at(other).terminals;
@@ -6727,6 +6901,16 @@ int bssh_main_window::take_arranged_from(const QString &path, const QString &hol
  * bounded by max_window_layouts, because the store keeps no more.
  */
 void bssh_main_window::restore_windows() {
+	/* The ordered windows with something in them (sec 8.1a), but those open. */
+	const QString kept = m_profile_store->directory();
+	for (const QString &name : bssh_ordered_list::names(kept)) {
+		const bssh_ordered_list list(kept, name);
+		if (list.state().entries.isEmpty() || list.is_claimed_elsewhere()) continue;
+		QString why;
+		if (!start_this_program({ QStringLiteral("--ordered"), name }, &why))
+			qWarning("window: %s, so the ordered window %s stays saved", qPrintable(why), qPrintable(name));
+	}
+
 	const QList<int> saved = m_profile_store->free_layouts();
 
 	int mine = -1;
@@ -7139,6 +7323,11 @@ void bssh_main_window::build_menu_bar() {
 	QAction *new_grid = file->addAction(QStringLiteral("New Window &Grid..."));
 	m_window_actions.append(new_grid);
 	connect(new_grid, &QAction::triggered, this, [this] { open_grid_window(); });
+
+	QAction *new_ordered = file->addAction(tr("New &Ordered Window..."));
+	new_ordered->setObjectName(QStringLiteral("menu_new_ordered_window"));
+	m_window_actions.append(new_ordered);
+	connect(new_ordered, &QAction::triggered, this, [this] { open_ordered_window(); });
 
 	file->addSeparator();
 
@@ -8776,7 +8965,8 @@ void bssh_main_window::update_window_title() {
 	 */
 	/* A program's OSC 9;4 progress in front, where a taskbar shows it. */
 	const QString progress = m_current ? m_current->progress_prefix() : QString();
-	setWindowTitle(progress + bssh_expand_window_title(m_window_title_format, m_current));
+	const QString whose = m_ordered ? m_ordered->name() + QStringLiteral(": ") : QString();
+	setWindowTitle(progress + whose + bssh_expand_window_title(m_window_title_format, m_current));
 }
 
 void bssh_main_window::update_status() {
@@ -9049,6 +9239,7 @@ void bssh_main_window::closeEvent(QCloseEvent *event) {
 	 * not the arrangement changing, and would save an empty one over it.
 	 */
 	save_layout();
+	if (m_ordered) m_ordered->window_closing();
 	m_closing = true;
 	if (m_layout_timer) m_layout_timer->stop();
 

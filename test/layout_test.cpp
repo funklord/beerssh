@@ -122,6 +122,7 @@
 #include "softkeys/key_row_layout.h"
 #include "term/colour_scheme.h"
 #include "ui/layout_manager.h"
+#include "ui/ordered_window.h"
 #include "ui/touch_metrics.h"
 #include "ui/input_selector.h"
 #include "ui/pane_bar.h"
@@ -19200,6 +19201,414 @@ void layout_test::an_emptied_workspace_closes() {
 	QCOMPARE(layout.workspace_count(), 1);
 	QCOMPARE(layout.intent(), QList<bssh_session *>({ a }));
 	QCOMPARE(layout.workspace_panes(0), QList<bssh_session *>({ a }));
+}
+
+/*
+ * An ordered window's list (sec 8.1a): a place is worked out from the number
+ * in the list, so one added goes last, one taken out is closed up after
+ * across the workspaces, and one moved takes the place it was dropped on.
+ */
+void layout_test::an_ordered_list_fills_its_places_and_closes_up() {
+	typedef bssh_layout_manager layout_t;
+	const QSize places(3, 2);
+	QCOMPARE(layout_t::place_of(0, places).workspace, 0);
+	const layout_t::place_t tenth = layout_t::place_of(10, places);
+	QCOMPARE(tenth.workspace, 1);
+	QCOMPARE(tenth.row, 1);
+	QCOMPARE(tenth.column, 1);
+
+	bssh_session_registry registry;
+	bssh_layout_manager layout;
+	/* Narrow, where any other window shows one pane: the places stay. */
+	layout.set_width(400);
+	layout.set_places(places);
+	QList<bssh_session *> all;
+	for (int i = 0; i < 8; ++i) {
+		bssh_session *each = registry.create(named(QString::number(i)));
+		QVERIFY(layout.add_tab(each, nullptr, 0));
+		all.append(each);
+		QCOMPARE(layout.order(), all);
+		/* The one added is shown, whichever workspace it fell in. */
+		QCOMPARE(layout.workspace_of(each), layout.current_workspace());
+	}
+	QCOMPARE(layout.workspace_count(), 2);
+	QCOMPARE(layout.workspace_panes(0), all.mid(0, 6));
+	QCOMPARE(layout.workspace_panes(1), all.mid(6));
+	layout.switch_workspace(0);
+	QCOMPARE(layout.visible_panes(), all.mid(0, 6));
+	QVERIFY(!layout.is_collapsed());
+
+	/* Out of the first workspace: the second's first moves up into it. */
+	layout.forget(all.takeAt(1));
+	QCOMPARE(layout.order(), all);
+	QCOMPARE(layout.current_workspace(), 0);
+	QCOMPARE(layout.workspace_panes(0), all.mid(0, 6));
+	QCOMPARE(layout.workspace_panes(1), all.mid(6));
+
+	/* Dropped on another, whatever the edge: there, the rest moved along. */
+	QVERIFY(layout.place(all.at(0), all.at(3), layout_t::EDGE_LEFT));
+	all.move(0, 3);
+	QCOMPARE(layout.order(), all);
+	QVERIFY(layout.place(all.at(6), all.at(2), layout_t::EDGE_MIDDLE));
+	all.move(6, 2);
+	QCOMPARE(layout.order(), all);
+
+	/* Onto another workspace's tab: the first place there. */
+	layout.add_tab(registry.create(named(QStringLiteral("8"))), nullptr, 0);
+	all = layout.order();
+	QVERIFY(layout.move_to_workspace(all.at(0), 1));
+	all.move(0, 6);
+	QCOMPARE(layout.order(), all);
+
+	/* The last workspace goes when it is empty, and the one before shows. */
+	layout.switch_workspace(1);
+	layout.forget(all.takeLast());
+	QCOMPARE(layout.workspace_count(), 2);
+	layout.forget(all.takeLast());
+	QCOMPARE(layout.workspace_count(), 1);
+	QCOMPARE(layout.current_workspace(), 0);
+	QCOMPARE(layout.order(), all);
+
+	/* Nothing here splits, tiles, or opens a workspace by hand. */
+	QVERIFY(!layout.tile(2));
+	layout.add_workspace();
+	QCOMPARE(layout.workspace_count(), 1);
+
+	/* Another grid: the same list, laid out again. */
+	layout.set_places(QSize(2, 1));
+	QCOMPARE(layout.order(), all);
+	QCOMPARE(layout.workspace_count(), 3);
+}
+
+/*
+ * Every place is the same size to the pixel, so a terminal that moves up
+ * when another goes keeps its columns and rows, and its program is told
+ * nothing. At sizes that do not divide, where a splitter would share the
+ * odd pixels out.
+ */
+void layout_test::a_terminal_keeps_its_size_as_the_list_closes_up() {
+	const forced_touch_t desktop(0);
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *made = nullptr;
+	bssh_ssh_session::set_factory([&made](QObject *parent) -> bssh_ssh_session * {
+		return made = new bssh_fake_ssh_session(parent);
+	});
+	QList<bssh_fake_ssh_session *> remotes;
+	bssh_main_window window;
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	const registry_left_as_found_t tidy(window.registry());
+	bssh_layout_manager *layout = window.layout_manager();
+	layout->set_places(QSize(3, 3));
+	QList<bssh_session *> all;
+	for (int i = 0; i < 11; ++i) {
+		all.append(window.registry()->create(named(QString::number(i))));
+		window.adopt_session(all.last());
+		all.last()->connect_to_host();
+		remotes.append(made);
+	}
+	QCOMPARE(layout->order(), all);
+	window.show_workspace(0);
+
+	for (int wider = 0; wider < 9; ++wider) {
+		window.resize(1201 + wider, 803 + wider);
+		QCoreApplication::processEvents();
+		QSize one;
+		for (bssh_session *each : layout->visible_panes()) {
+			bssh_terminal_view *view = window.panes()->view_for(each);
+			QVERIFY(view);
+			const QSize cells(view->cols(), view->rows());
+			if (!one.isValid()) one = cells;
+			QCOMPARE(cells, one);
+		}
+	}
+
+	const QPoint second = window.panes()->view_for(all.at(1))->mapTo(&window, QPoint(0, 0));
+	QTRY_VERIFY(!bssh_size_hold::instance()->held());
+	remotes.removeAt(1);
+	QList<qsizetype> told;
+	for (bssh_fake_ssh_session *each : remotes) told.append(each->sizes_told().size());
+	window.registry()->close(all.takeAt(1));
+	QCoreApplication::processEvents();
+	QTRY_COMPARE(layout->workspace_panes(0), all.mid(0, 9));
+	QCOMPARE(layout->workspace_panes(1), all.mid(9));
+	QTRY_COMPARE(window.panes()->view_for(all.at(1))->mapTo(&window, QPoint(0, 0)), second);
+	QTRY_VERIFY(!bssh_size_hold::instance()->held());
+	for (int i = 0; i < 8; ++i) QCOMPARE(remotes.at(i)->sizes_told().size(), told.at(i));
+	/* The one that came up from the second workspace takes a size there. */
+	QCOMPARE(remotes.at(8)->sizes_told().last(), remotes.at(0)->sizes_told().last());
+}
+
+void layout_test::an_ordered_list_is_kept_by_name() {
+	QTemporaryDir store;
+	const QString odd = QStringLiteral("wall/../of 9");
+	bssh_ordered_list list(store.path(), odd);
+	QVERIFY(!list.exists());
+	QCOMPARE(list.state().places, QSize(3, 3));
+
+	const auto entry = [](const char *text, const char *host = "") {
+		bssh_ordered_entry_t made;
+		QString why;
+		if (!bssh_ordered_entry_t::read_name(QString::fromLatin1(text), made, &why)) qWarning("%s", qPrintable(why));
+		made.target = QString::fromLatin1(host);
+		return made;
+	};
+	QVERIFY(list.change([&](bssh_ordered_state_t &state) {
+		state.add(entry("build"));
+		state.add(entry("tmux:mail", "me@box"));
+		state.add(entry("build", "box"));
+		/* There already: shown, and not twice. */
+		state.add(entry("screen:build"));
+		state.places = QSize(4, 2);
+		return true;
+	}));
+	QCOMPARE(bssh_ordered_list::names(store.path()), QStringList{ odd });
+
+	const bssh_ordered_state_t read = bssh_ordered_list(store.path(), odd).state();
+	QCOMPARE(read.entries.size(), 3);
+	QCOMPARE(read.places, QSize(4, 2));
+	QCOMPARE(read.entries.at(1).kind, bssh_ordered_entry_t::TMUX);
+	QCOMPARE(read.entries.at(1).target, QStringLiteral("me@box"));
+	QCOMPARE(read.entries.at(1).written_name(), QStringLiteral("tmux:mail"));
+	QCOMPARE(read.show_key, entry("build").key());
+	QCOMPARE(read.shows, 4);
+	QCOMPARE(read.named(QStringLiteral("build")).size(), 2);
+
+	/* Names no session can have, one of them another command. */
+	bssh_ordered_entry_t refused;
+	for (const char *bad : { "", "two words", "-x", "a\nb", "tmux:" })
+		QVERIFY2(!bssh_ordered_entry_t::read_name(QString::fromLatin1(bad), refused, nullptr), bad);
+
+	/* One window at a time, and the next when that has gone. */
+	bssh_ordered_list second(store.path(), odd);
+	QVERIFY(list.claim());
+	QVERIFY(!second.claim());
+	QVERIFY(second.is_claimed_elsewhere());
+	list.release();
+	QVERIFY(!second.is_claimed_elsewhere());
+	QVERIFY(second.claim());
+	second.forget();
+	QVERIFY(!list.exists());
+}
+
+namespace {
+
+/* An ordered window over transports that answer at once, and its list as a
+ * shell's command line reaches it. */
+struct ordered_fixture_t {
+	const forced_touch_t desktop{ 0 };
+	const bssh_factory_reset_t factory_reset;
+	QList<QPointer<bssh_fake_ssh_session>> made;
+	const registry_left_as_found_t tidy{ bssh_session_registry::shared() };
+	std::unique_ptr<bssh_main_window> window;
+	std::unique_ptr<bssh_ordered_list> shell;
+
+	ordered_fixture_t() {
+		bssh_ssh_session::set_factory([this](QObject *parent) -> bssh_ssh_session * {
+			made.append(new bssh_fake_ssh_session(parent));
+			return made.last();
+		});
+		shell = std::make_unique<bssh_ordered_list>(bssh_profile_store::shared()->directory(),
+		                                            QStringLiteral("test wall"));
+		shell->forget();
+	}
+	~ordered_fixture_t() {
+		window.reset();
+		shell->forget();
+	}
+	bool open(const QSize &places = QSize(2, 2)) {
+		window = std::make_unique<bssh_main_window>();
+		window->resize(1000, 700);
+		window->show();
+		return window->open_ordered(QStringLiteral("test wall"), places);
+	}
+	void add(const char *name, const char *host = "box.example") {
+		shell->change([&](bssh_ordered_state_t &state) {
+			bssh_ordered_entry_t entry;
+			bssh_ordered_entry_t::read_name(QString::fromLatin1(name), entry, nullptr);
+			entry.target = QString::fromLatin1(host);
+			state.add(entry);
+			return true;
+		});
+	}
+	void remove(const char *name) {
+		shell->change([&](bssh_ordered_state_t &state) {
+			return state.remove(state.named(QString::fromLatin1(name)).value(0).key());
+		});
+	}
+	/* The names the window shows, in its order, and those the list has. */
+	QString shown() const {
+		QStringList names;
+		for (bssh_session *each : window->layout_manager()->order()) names.append(each->profile().name);
+		return names.join(QLatin1Char(' '));
+	}
+	QString kept() const {
+		QStringList names;
+		for (const bssh_ordered_entry_t &each : shell->state().entries) names.append(each.name);
+		return names.join(QLatin1Char(' '));
+	}
+	bssh_session *session(const char *name) const {
+		for (bssh_session *each : window->layout_manager()->order())
+			if (each->profile().name == QLatin1String(name)) return each;
+		return nullptr;
+	}
+	bssh_fake_ssh_session *remote(const char *name) const {
+		bssh_session *found = session(name);
+		return found ? qobject_cast<bssh_fake_ssh_session *>(found->transport()) : nullptr;
+	}
+	/* Every remote asked lets its login in. */
+	void let_in() const {
+		/* As they are now: one let in has the next of its host made. */
+		const QList<QPointer<bssh_fake_ssh_session>> now = made;
+		for (const QPointer<bssh_fake_ssh_session> &each : now)
+			if (each && each->state() == bssh_ssh_session::AUTHENTICATING) each->simulate_key_auth_success();
+	}
+};
+
+} /* namespace */
+
+void layout_test::an_ordered_window_follows_its_list() {
+	ordered_fixture_t wall;
+	wall.add("one");
+	wall.add("two");
+	QVERIFY(wall.open());
+	QCOMPARE(wall.shown(), QStringLiteral("one two"));
+	QCOMPARE(wall.window->layout_manager()->places(), QSize(2, 2));
+	QVERIFY(wall.window->windowTitle().startsWith(QStringLiteral("test wall: ")));
+
+	/* A second asking for it comes to this one instead. */
+	{
+		bssh_main_window other;
+		QVERIFY(!other.open_ordered(QStringLiteral("test wall"), QSize()));
+		QVERIFY(!other.ordered());
+	}
+
+	/* Added from a shell: at the end, and shown on the workspace it is on. */
+	for (const char *name : { "three", "four", "five" }) wall.add(name);
+	QTRY_COMPARE(wall.shown(), QStringLiteral("one two three four five"));
+	bssh_layout_manager *layout = wall.window->layout_manager();
+	QCOMPARE(layout->workspace_count(), 2);
+	QCOMPARE(layout->current_workspace(), 1);
+	wall.add("two");
+	QTRY_COMPARE(layout->current_workspace(), 0);
+	QTRY_COMPARE(wall.window->panes()->focused_session(), wall.session("two"));
+	QCOMPARE(wall.shown(), QStringLiteral("one two three four five"));
+
+	/* Removed: the rest move up, over the workspaces, and are the same sessions. */
+	const QPointer<bssh_session> five = wall.session("five");
+	wall.remove("two");
+	QTRY_COMPARE(wall.shown(), QStringLiteral("one three four five"));
+	QCOMPARE(layout->workspace_count(), 1);
+	QCOMPARE(wall.session("five"), five.data());
+
+	/* Dragged to another's place: the list's new order. */
+	QCOMPARE(wall.window->drop_zone_for(five, wall.session("one"), bssh_layout_manager::EDGE_LEFT), BSSH_DROP_PLACE);
+	wall.window->drop_session_on(five, wall.session("one"), bssh_layout_manager::EDGE_LEFT);
+	QCOMPARE(wall.shown(), QStringLiteral("five one three four"));
+	QTRY_COMPARE(wall.kept(), QStringLiteral("five one three four"));
+
+	/* Closed by hand: taken off, as Remove does. */
+	wall.window->registry()->close(wall.session("one"));
+	QTRY_COMPARE(wall.kept(), QStringLiteral("five three four"));
+	QCOMPARE(wall.shown(), QStringLiteral("five three four"));
+
+	/* Nothing but what the list names comes in. */
+	bssh_session *stray = wall.window->registry()->create(named(QStringLiteral("stray")));
+	QCOMPARE(wall.window->drop_zone_for(stray, five, bssh_layout_manager::EDGE_LEFT), BSSH_DROP_REFUSED);
+	wall.window->registry()->close(stray);
+
+	/* Closed and opened again: as it was. */
+	wall.window->close();
+	QCOMPARE(wall.kept(), QStringLiteral("five three four"));
+	wall.window.reset();
+	QVERIFY(wall.open(QSize()));
+	QCOMPARE(wall.shown(), QStringLiteral("five three four"));
+	QCOMPARE(wall.window->layout_manager()->places(), QSize(2, 2));
+
+	/* Emptied, it stays open to be filled, and is not kept once closed. */
+	for (const char *name : { "five", "three", "four" }) wall.remove(name);
+	QTRY_VERIFY(wall.shown().isEmpty());
+	QVERIFY(wall.window->isVisible());
+	wall.window->close();
+	QVERIFY(!wall.shell->exists());
+}
+
+void layout_test::an_ordered_window_is_filled_from_its_bar() {
+	ordered_fixture_t wall;
+	QVERIFY(wall.open());
+	QLineEdit *name = wall.window->findChild<QLineEdit *>(QStringLiteral("ordered_name"));
+	QComboBox *host = wall.window->findChild<QComboBox *>(QStringLiteral("ordered_host"));
+	QToolButton *add = wall.window->findChild<QToolButton *>(QStringLiteral("ordered_add"));
+	QToolButton *remove = wall.window->findChild<QToolButton *>(QStringLiteral("ordered_remove"));
+	QLabel *note = wall.window->findChild<QLabel *>(QStringLiteral("ordered_note"));
+	QVERIFY(name && host && add && remove && note);
+	QVERIFY(!add->isEnabled());
+
+	host->setEditText(QStringLiteral("me@far.example"));
+	name->setText(QStringLiteral("tmux:mail"));
+	QTest::keyClick(name, Qt::Key_Return);
+	QCOMPARE(wall.shown(), QStringLiteral("mail"));
+	QCOMPARE(wall.session("mail")->profile().host, QStringLiteral("far.example"));
+	QCOMPARE(wall.session("mail")->profile().user, QStringLiteral("me"));
+	QVERIFY(name->text().isEmpty());
+
+	name->setText(QStringLiteral("two words"));
+	add->click();
+	QCOMPARE(wall.shown(), QStringLiteral("mail"));
+	QVERIFY(!note->text().isEmpty());
+
+	/* By its name alone, whichever host the field is on. */
+	host->setCurrentIndex(0);
+	name->setText(QStringLiteral("mail"));
+	remove->click();
+	QVERIFY(wall.shown().isEmpty());
+	QVERIFY(wall.kept().isEmpty());
+
+	/* A new workspace asks for a name here, as every terminal has one. */
+	wall.window->new_workspace();
+	QVERIFY(wall.shown().isEmpty());
+	QCOMPARE(wall.window->focusWidget(), name);
+}
+
+void layout_test::an_ended_terminal_leaves_and_a_lost_one_stays() {
+	ordered_fixture_t wall;
+	for (const char *name : { "a", "b", "c", "d" }) wall.add(name);
+	wall.add("e", "other.example");
+	QVERIFY(wall.open(QSize(3, 2)));
+
+	/* One connection to a host first, and more when that is in. */
+	const auto asked = [&wall] {
+		int count = 0;
+		for (const char *name : { "a", "b", "c", "d", "e" })
+			if (wall.session(name)->was_asked_to_connect()) ++count;
+		return count;
+	};
+	QCOMPARE(asked(), 2);
+	for (int i = 0; i < 5 && asked() < 5; ++i) wall.let_in();
+	QCOMPARE(asked(), 5);
+	wall.let_in();
+	QVERIFY(wall.remote("a")->command().join(QLatin1Char(' ')).contains(QStringLiteral("screen -U -S")));
+
+	/* The connection lost: it keeps its place, to reconnect into. */
+	wall.remote("b")->simulate_connection_lost();
+	QTest::qWait(bssh_ordered_window::TOGETHER_MS + 200);
+	QCOMPARE(wall.shown(), QStringLiteral("a b c d e"));
+
+	/* Ended, with any status: as if removed. */
+	wall.remote("a")->simulate_remote_exit(3);
+	QTRY_COMPARE(wall.shown(), QStringLiteral("b c d e"));
+	QCOMPARE(wall.kept(), QStringLiteral("b c d e"));
+
+	/* Several on one host in one moment, which is the host going down. */
+	wall.remote("c")->simulate_remote_exit(0);
+	wall.remote("d")->simulate_remote_exit(0);
+	QTest::qWait(2 * bssh_ordered_window::TOGETHER_MS + 200);
+	QCOMPARE(wall.kept(), QStringLiteral("b c d e"));
+
+	/* Nothing there to run it: what it said is left to be read. */
+	wall.remote("e")->simulate_remote_exit(BSSH_MUX_NONE_HERE);
+	QTest::qWait(bssh_ordered_window::TOGETHER_MS + 200);
+	QCOMPARE(wall.shown(), QStringLiteral("b c d e"));
 }
 
 /*

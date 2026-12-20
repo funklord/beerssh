@@ -942,6 +942,81 @@ void pty_session_test::the_tmux_listing_survives_a_c_locale() {
 	QCOMPARE(found.first().name, QStringLiteral("work"));
 }
 
+/*
+ * An ordered window's terminal (sec 8.1a) against the real screen and tmux,
+ * their sockets in a directory of the test's own: joined where the name is
+ * whole, started where it is not there, and the terminal ended with it.
+ */
+void pty_session_test::a_named_session_is_joined_by_its_whole_name_or_started() {
+	QTemporaryDir sockets;
+	QVERIFY(sockets.isValid());
+	const QByteArray screen_dir = qgetenv("SCREENDIR");
+	const QByteArray tmux_dir = qgetenv("TMUX_TMPDIR");
+	const QByteArray shell = qgetenv("SHELL");
+	qputenv("SCREENDIR", sockets.path().toLocal8Bit());
+	qputenv("TMUX_TMPDIR", sockets.path().toLocal8Bit());
+	qputenv("SHELL", "/bin/sh");
+	const auto back = qScopeGuard([&] {
+		for (const auto &each : { std::pair<const char *, QByteArray>("SCREENDIR", screen_dir),
+		                          { "TMUX_TMPDIR", tmux_dir }, { "SHELL", shell } }) {
+			if (each.second.isEmpty()) qunsetenv(each.first);
+			else qputenv(each.first, each.second);
+		}
+	});
+
+	int tried = 0;
+	for (const bool screen : { true, false }) {
+		if (QStandardPaths::findExecutable(screen ? QStringLiteral("screen") : QStringLiteral("tmux")).isEmpty())
+			continue;
+		++tried;
+		const auto open = [screen](const char *name) {
+			auto session = std::make_unique<bssh_pty_session>();
+			session->set_command(bssh_mux_named_command(QString::fromLatin1(name), screen, !screen, true));
+			session->connect_to_host(QString(), 0, QString());
+			session->open_shell(80, 24);
+			return session;
+		};
+		const auto running = [screen, &sockets] {
+			QProcess listing;
+			listing.start(QStringLiteral("/bin/sh"), { QStringLiteral("-c"), bssh_mux_listing_script() });
+			listing.waitForFinished(10000);
+			QStringList names;
+			for (const bssh_mux_session_t &each : bssh_mux_parse(listing.readAllStandardOutput()))
+				names.append(screen ? each.name.section(QLatin1Char('.'), 1) : each.name);
+			names.sort();
+			return names.join(QLatin1Char(' '));
+		};
+		const auto longer = open("workshop");
+		QTRY_COMPARE_WITH_TIMEOUT(running(), QStringLiteral("workshop"), 15000);
+		const auto first = open("work");
+		QTRY_COMPARE_WITH_TIMEOUT(running(), QStringLiteral("work workshop"), 15000);
+
+		/* The same again joins it: what one types, the other shows. */
+		const auto second = open("work");
+		QByteArray seen;
+		QObject::connect(second.get(), &bssh_ssh_session::bytes_received, this,
+		                 [&seen](const QByteArray &bytes) { seen += bytes; });
+		QTRY_VERIFY_WITH_TIMEOUT(!seen.isEmpty(), 15000);
+		QTest::qWait(300);
+		first->send("echo one$((1+1))three\r");
+		QTRY_VERIFY_WITH_TIMEOUT(seen.contains("one2three"), 15000);
+		QCOMPARE(running(), QStringLiteral("work workshop"));
+
+		/* The shell in it ended: both terminals end, and the other does not. */
+		QSignalSpy ended(first.get(), &bssh_ssh_session::shell_exited);
+		QSignalSpy ended_too(second.get(), &bssh_ssh_session::shell_exited);
+		QSignalSpy other(longer.get(), &bssh_ssh_session::shell_exited);
+		first->send("exit\r");
+		QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 15000);
+		QTRY_COMPARE_WITH_TIMEOUT(ended_too.count(), 1, 15000);
+		QCOMPARE(running(), QStringLiteral("workshop"));
+		QCOMPARE(other.count(), 0);
+		longer->send("exit\r");
+		QTRY_COMPARE_WITH_TIMEOUT(other.count(), 1, 15000);
+	}
+	if (tried == 0) QSKIP("neither screen nor tmux is installed");
+}
+
 void pty_session_test::the_working_directory_rules_hold() {
 	/* The foreground's directory over the shell's, where it can be read. */
 	bssh_working_directory_t found = bssh_parse_working_directory(

@@ -15,6 +15,7 @@ class session_registry_test : public QObject {
 	Q_OBJECT
 
 private slots:
+	void a_host_edited_keeps_what_its_session_was_launched_with();
 	void a_kitty_notification_answers_its_program();
 	void the_last_of_several_kitty_notifications_is_shown();
 	void a_trusted_hosts_programs_are_told_they_may_copy();

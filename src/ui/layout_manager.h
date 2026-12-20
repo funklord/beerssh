@@ -298,6 +298,35 @@ public:
 	/* The workspace at `from` put at `to`, the ones between closing up. The
 	 * one shown stays shown, so no pane is laid out again. */
 	void move_workspace(int from, int to);
+	/*
+	 * An ordered window (sec 8.1a; the holder, 2026-12-19): one list of
+	 * terminals over as many workspaces as it takes, each a grid of
+	 * `places` -- columns by rows. Where one goes is computed from its
+	 * number in the list and never stored, so one added goes last, one
+	 * taken out is closed up after, across the workspaces, and a last
+	 * workspace left empty goes. An empty size turns it off.
+	 *
+	 * Every call that changes the panes then changes the list: place() puts
+	 * a session where the target is and the rest move along, whatever the
+	 * edge; add_tab() appends; and no pane has tabs or splits of its own.
+	 * The places are the window's whatever its size, so nothing is folded
+	 * away into tabs (sec 8.2), and the empty ones at the end stay empty.
+	 */
+	struct place_t {
+		int workspace = 0;
+		int row = 0;
+		int column = 0;
+	};
+	static place_t place_of(int number, const QSize &places);
+	void set_places(const QSize &places);
+	QSize places() const { return m_places; }
+	bool is_ordered() const { return !m_places.isEmpty(); }
+	/* The list: every workspace's panes, the first's first. */
+	QList<bssh_session *> order() const;
+	/* The list as given, showing the workspace `show` is in, or as near the
+	 * one shown as there still is. Nothing unless ordered. */
+	void set_order(const QList<bssh_session *> &order, bssh_session *show = nullptr);
+
 	/* A session carried to another workspace, as a pane beside the rest. */
 	bool move_to_workspace(bssh_session *session, int index);
 	/* A workspace's whole shape, for saving it. */
@@ -461,6 +490,12 @@ private:
 		return m_others[size_t(index < m_current ? index : index - 1)];
 	}
 	void close_shown_workspace();
+
+	QSize m_places;
+	/* `session` at `number` in the list, wherever it was or if it was not. */
+	void put_in_order(bssh_session *session, int number);
+	/* The shown workspace's part of the list replaced by these. */
+	void set_shown_order(const QList<bssh_session *> &sessions);
 };
 
 #endif /* BSSH_LAYOUT_MANAGER_H */

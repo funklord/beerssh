@@ -242,6 +242,8 @@ int bssh_layout_manager::max_panes_for(size_class_t size_class) {
 }
 
 int bssh_layout_manager::max_panes() const {
+	if (is_ordered()) return m_places.width() * m_places.height();
+
 	/*
 	 * A column holds every session the window shows (sec 8.7): it stacks
 	 * them and scrolls, so there is nothing to truncate to a tab and the
@@ -257,7 +259,7 @@ int bssh_layout_manager::max_panes() const {
 }
 
 bool bssh_layout_manager::fit_applies() const {
-	return m_arrangement == TILED && size_class() == EXPANDED
+	return !is_ordered() && m_arrangement == TILED && size_class() == EXPANDED
 	       && m_room_area.isValid() && !m_room_area.isEmpty() && m_room_least.isValid();
 }
 
@@ -351,6 +353,11 @@ void bssh_layout_manager::set_width(int width_dp) {
 }
 
 void bssh_layout_manager::set_intent(const QList<bssh_session *> &sessions) {
+	if (is_ordered()) {
+		set_shown_order(sessions);
+		return;
+	}
+
 	/*
 	 * The list callers go on saying what they always said -- these
 	 * sessions, in this order -- and the tree keeps whatever shape it can
@@ -382,6 +389,11 @@ void bssh_layout_manager::set_intent(const QList<bssh_session *> &sessions) {
 bool bssh_layout_manager::place(bssh_session *session, bssh_session *target,
                                  drop_edge_t edge) {
 	if (!session || session == target || !m_intent.contains(target)) return false;
+
+	if (is_ordered()) {
+		put_in_order(session, int(order().indexOf(target)));
+		return true;
+	}
 
 	/* Whatever it does, the panes it does it among are all shown again. */
 	m_maximised = nullptr;
@@ -492,6 +504,13 @@ bool bssh_layout_manager::place(bssh_session *session, bssh_session *target,
 }
 
 void bssh_layout_manager::set_tree(const bssh_pane_node &tree) {
+	if (is_ordered()) {
+		QList<bssh_session *> all;
+		collect_all(tree, all);
+		set_shown_order(all);
+		return;
+	}
+
 	m_maximised = nullptr;
 	m_tree = tree;
 	normalize(m_tree);
@@ -516,6 +535,7 @@ void collect_leaf_nodes(const bssh_pane_node &node, std::vector<bssh_pane_node> 
 
 bool bssh_layout_manager::tile(int columns) {
 	if (m_arrangement != TILED) return false;
+	if (is_ordered()) return false;
 	std::vector<bssh_pane_node> leaves;
 	collect_leaf_nodes(m_tree, leaves);
 	const int count = int(leaves.size());
@@ -772,6 +792,12 @@ bool bssh_layout_manager::is_collapsed() const {
 }
 
 void bssh_layout_manager::forget(bssh_session *session) {
+	if (is_ordered()) {
+		QList<bssh_session *> rest = order();
+		if (rest.removeAll(session)) set_order(rest);
+		return;
+	}
+
 	if (!find_pane(m_tree, session)) {
 		/* In a workspace not shown: its shape closes round the gap there. */
 		const int index = workspace_of(session);
@@ -824,6 +850,14 @@ bssh_pane_node bssh_layout_manager::workspace_tree(int index) const {
 }
 
 void bssh_layout_manager::set_workspaces(const std::vector<bssh_pane_node> &trees, int shown) {
+	if (is_ordered()) {
+		QList<bssh_session *> all;
+		for (const bssh_pane_node &tree : trees) collect_all(tree, all);
+		set_order(all);
+		switch_workspace(qBound(0, shown, workspace_count() - 1));
+		return;
+	}
+
 	std::vector<workspace_t> all;
 	int chosen = 0;
 	for (size_t i = 0; i < trees.size(); ++i) {
@@ -860,6 +894,9 @@ int bssh_layout_manager::workspace_of(bssh_session *session) const {
 }
 
 void bssh_layout_manager::add_workspace() {
+	/* Workspaces come and go with the list there. */
+	if (is_ordered()) return;
+
 	workspace_t shown{ m_intent, m_tree, m_maximised };
 	m_others.insert(m_others.begin() + m_current, shown);
 	++m_current;
@@ -895,6 +932,7 @@ void bssh_layout_manager::switch_workspace(int index) {
 void bssh_layout_manager::move_workspace(int from, int to) {
 	const int count = workspace_count();
 	if (from == to || from < 0 || to < 0 || from >= count || to >= count) return;
+	if (is_ordered()) return;
 
 	if (from == m_current) {
 		/* m_others leaves the shown one out: only its number changes. */
@@ -908,6 +946,81 @@ void bssh_layout_manager::move_workspace(int from, int to) {
 		m_others.insert(m_others.begin() + (to < m_current ? to : to - 1), moved);
 	}
 	emit workspaces_changed();
+}
+
+bssh_layout_manager::place_t bssh_layout_manager::place_of(int number, const QSize &places) {
+	place_t place;
+	if (number < 0 || places.isEmpty()) return place;
+	const int each = places.width() * places.height();
+	place.workspace = number / each;
+	place.row = number % each / places.width();
+	place.column = number % places.width();
+	return place;
+}
+
+void bssh_layout_manager::set_places(const QSize &places) {
+	if (places == m_places) return;
+	const QList<bssh_session *> all = order();
+	bssh_session *const first = m_intent.value(0);
+	m_places = places;
+	if (is_ordered()) set_order(all, first);
+}
+
+QList<bssh_session *> bssh_layout_manager::order() const {
+	QList<bssh_session *> all;
+	for (int index = 0; index < workspace_count(); ++index) all += workspace_panes(index);
+	return all;
+}
+
+void bssh_layout_manager::set_order(const QList<bssh_session *> &order, bssh_session *show) {
+	if (!is_ordered()) return;
+
+	std::vector<workspace_t> all;
+	for (int number = 0; number < order.size(); ++number) {
+		const place_t place = place_of(number, m_places);
+		if (place.row == 0 && place.column == 0) {
+			all.push_back(workspace_t());
+			all.back().tree.orientation = Qt::Vertical;
+		}
+		workspace_t &there = all.back();
+		if (place.column == 0) {
+			there.tree.children.push_back(bssh_pane_node());
+			there.tree.children.back().orientation = Qt::Horizontal;
+		}
+		there.tree.children.back().children.push_back(leaf(order.at(number)));
+		there.intent.append(order.at(number));
+	}
+	if (all.empty()) all.push_back(workspace_t());
+	for (workspace_t &each : all) normalize(each.tree);
+
+	const int wanted = show ? place_of(int(order.indexOf(show)), m_places).workspace : m_current;
+	m_current = qBound(0, wanted, int(all.size()) - 1);
+	const workspace_t shown = all[size_t(m_current)];
+	all.erase(all.begin() + m_current);
+	m_others = all;
+	m_tree = shown.tree;
+	m_intent = shown.intent;
+	if (!m_intent.contains(m_maximised)) m_maximised = nullptr;
+	emit workspaces_changed();
+	emit layout_changed();
+}
+
+void bssh_layout_manager::put_in_order(bssh_session *session, int number) {
+	QList<bssh_session *> all = order();
+	all.removeAll(session);
+	all.insert(qBound(0, number, int(all.size())), session);
+	set_order(all, session);
+}
+
+void bssh_layout_manager::set_shown_order(const QList<bssh_session *> &sessions) {
+	QList<bssh_session *> before;
+	QList<bssh_session *> after;
+	for (int index = 0; index < workspace_count(); ++index) {
+		if (index == m_current) continue;
+		for (bssh_session *each : workspace_panes(index))
+			if (!sessions.contains(each)) (index < m_current ? before : after).append(each);
+	}
+	set_order(before + sessions + after, sessions.value(0));
 }
 
 void bssh_layout_manager::close_shown_workspace() {
@@ -927,6 +1040,11 @@ void bssh_layout_manager::close_shown_workspace() {
 bool bssh_layout_manager::move_to_workspace(bssh_session *session, int index) {
 	const int from = workspace_of(session);
 	if (from < 0 || index < 0 || index >= workspace_count() || index == from) return false;
+
+	if (is_ordered()) {
+		put_in_order(session, index * m_places.width() * m_places.height());
+		return true;
+	}
 
 	/* Taken out where it is, leaving that shape closed round it. */
 	if (from == m_current) {
@@ -995,6 +1113,11 @@ QList<bssh_session *> bssh_layout_manager::bar_tabs(bssh_session *front) const {
 }
 
 bool bssh_layout_manager::add_tab(bssh_session *session, bssh_session *member, int slot) {
+	if (is_ordered()) {
+		if (!session) return false;
+		if (!order().contains(session)) put_in_order(session, int(order().size()));
+		return true;
+	}
 	if (!session || !find_pane(m_tree, member)) return false;
 
 	/* Carried here from a workspace not shown, which it leaves. */
@@ -1027,6 +1150,7 @@ bool bssh_layout_manager::add_tab(bssh_session *session, bssh_session *member, i
 }
 
 bool bssh_layout_manager::bring_to_front(bssh_session *session) {
+	if (is_ordered() && workspace_of(session) >= 0) switch_workspace(workspace_of(session));
 	bssh_pane_node *pane = find_pane(m_tree, session);
 	if (!pane) return false;
 

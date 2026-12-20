@@ -5,6 +5,7 @@
 #include "term/term_features.h"
 
 #include "model/document_path.h"
+#include "model/ordered_list.h"
 
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -122,6 +123,22 @@ const QList<bssh_option_t> &bssh_command_line_options() {
 			"ROWS one above the other, in one window. --geometry is then "
 			"each terminal's size. What does not fit on the screen "
 			"becomes tabs." },
+		{ "ordered", "", "name",
+			"Open the ordered window of that name: screen and tmux "
+			"sessions in a fixed grid, --grid or 3x3, on as many "
+			"workspaces as they take. It keeps its list, and is brought "
+			"forward if it is open." },
+		{ "add", "", "session",
+			"With --ordered: put the screen or tmux session of this name "
+			"at the end, or show it if it is there. It is started if "
+			"there is none. On the destination or --load host given, or "
+			"else here. tmux:name and screen:name say which it is." },
+		{ "remove", "", "session",
+			"With --ordered: take the terminal of that session out. The "
+			"session goes on running, and those after it move up." },
+		{ "list", "", "",
+			"With --ordered: print its sessions in their order, one to a "
+			"line, with the host of each after a tab." },
 		{ "load", "", "session",
 			"Open a saved session by name, as PuTTY's -load does. The "
 			"name is the one the host list shows. Run --load=? to list "
@@ -774,6 +791,36 @@ bssh_command_line_t bssh_parse_command_line(const QStringList &arguments) {
 				                     .arg(argument);
 				return line;
 			}
+		}
+	}
+
+	line.ordered = parser.value(QStringLiteral("ordered"));
+	line.ordered_add = parser.value(QStringLiteral("add"));
+	line.ordered_remove = parser.value(QStringLiteral("remove"));
+	line.ordered_list = parser.isSet(QStringLiteral("list"));
+	const int asked = int(parser.isSet(QStringLiteral("add"))) + int(parser.isSet(QStringLiteral("remove")))
+	                  + int(line.ordered_list);
+	if (parser.isSet(QStringLiteral("ordered")) && line.ordered.trimmed().isEmpty()) {
+		line.error = QStringLiteral("--ordered wants the window's name");
+		return line;
+	}
+	if (asked > 0 && line.ordered.isEmpty()) {
+		line.error = QStringLiteral("--add, --remove and --list are an ordered window's: "
+		                             "say which with --ordered");
+		return line;
+	}
+	if (asked > 1) {
+		line.error = QStringLiteral("only one of --add, --remove and --list at a time");
+		return line;
+	}
+	for (const char *name : { "add", "remove" }) {
+		const QString option = QString::fromLatin1(name);
+		if (!parser.isSet(option)) continue;
+		bssh_ordered_entry_t entry;
+		QString why;
+		if (!bssh_ordered_entry_t::read_name(parser.value(option), entry, &why)) {
+			line.error = QStringLiteral("--%1: %2").arg(option, why);
+			return line;
 		}
 	}
 

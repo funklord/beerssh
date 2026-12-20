@@ -123,6 +123,17 @@ struct bssh_command_line_t {
 	 */
 	QString term_features;
 
+	/*
+	 * An ordered window (sec 8.1a) by its name, and what to do to its list:
+	 * add or remove one session, on the destination or --load host given,
+	 * or print it. With none of those the window is opened, or comes to
+	 * the front; --grid is its places.
+	 */
+	QString ordered;
+	QString ordered_add;
+	QString ordered_remove;
+	bool ordered_list = false;
+
 	/* CI's headless smoke test (sec 12.4). */
 	bool self_test;
 
@@ -197,6 +208,7 @@ struct bssh_command_line_t {
 	 * tab from last time.
 	 */
 	bool opens_a_session() const {
+		if (!ordered.isEmpty()) return false;
 		return !target.isEmpty() || !saved_session.isEmpty() || !command.isEmpty()
 		       || !working_directory.isEmpty() || !title.isEmpty() || hold;
 	}

@@ -31,6 +31,7 @@
 #include "hang_watchdog.h"
 #include "ui/back_key.h"
 #include "ui/main_window.h"
+#include "ui/ordered_window.h"
 #include "ui/store_view.h"
 #include "ui/theme.h"
 
@@ -75,6 +76,69 @@ bssh_profile_t saved_session_named(const QString &name, QString *error) {
 
 	*error = QStringLiteral("no saved session called \"%1\"").arg(name);
 	return bssh_profile_t();
+}
+
+/*
+ * --add, --remove and --list on an ordered window's list. True when that was
+ * all there was to do, with the program's exit status; false when a window
+ * is to be opened for it.
+ */
+bool ordered_window_answered(const bssh_command_line_t &line, QTextStream &out, QTextStream &err, int *status) {
+	bssh_profile_store store;
+	bssh_ordered_list list(store.directory(), line.ordered);
+	const auto host_of = [&store](const bssh_ordered_entry_t &entry) {
+		if (entry.profile_id == 0) return entry.target;
+		const QString name = store.profile(entry.profile_id).name;
+		return name.isEmpty() ? QStringLiteral("(a host deleted since)") : name;
+	};
+
+	if (line.ordered_list) {
+		for (const bssh_ordered_entry_t &entry : list.state().entries)
+			out << entry.written_name() << (entry.is_local() ? QString() : QLatin1Char('\t') + host_of(entry))
+			    << Qt::endl;
+		return true;
+	}
+	const bool adding = !line.ordered_add.isEmpty();
+	if (!adding && line.ordered_remove.isEmpty()) return false;
+
+	*status = 1;
+	bssh_ordered_entry_t entry;
+	QString why;
+	bssh_ordered_entry_t::read_name(adding ? line.ordered_add : line.ordered_remove, entry, &why);
+	entry.target = line.target;
+	if (!line.saved_session.isEmpty()) {
+		entry.profile_id = saved_session_named(line.saved_session, &why).id;
+		if (entry.profile_id == 0) {
+			err << "beerssh: " << why << Qt::endl;
+			return true;
+		}
+	}
+
+	if (adding) {
+		if (!list.change([&entry](bssh_ordered_state_t &state) { state.add(entry); return true; }, &why)) {
+			err << "beerssh: the list could not be written: " << why << Qt::endl;
+			return true;
+		}
+		/* An open window shows it; otherwise one is opened on it. */
+		*status = 0;
+		return list.is_claimed_elsewhere();
+	}
+
+	/* By its name alone where only one host has it. */
+	const bssh_ordered_state_t state = list.state();
+	const QList<bssh_ordered_entry_t> named = state.named(entry.name);
+	const bool host_given = !entry.is_local();
+	QString key = entry.key();
+	if (!host_given && state.index_of(key) < 0 && named.size() == 1) key = named.first().key();
+	if (state.index_of(key) < 0) {
+		err << "beerssh: " << (named.isEmpty() || host_given
+		        ? QStringLiteral("no \"%1\" in the ordered window \"%2\"").arg(entry.name, line.ordered)
+		        : QStringLiteral("\"%1\" is there on several hosts; say which").arg(entry.name)) << Qt::endl;
+		return true;
+	}
+	if (list.change([&key](bssh_ordered_state_t &now) { return now.remove(key); }, &why)) *status = 0;
+	else err << "beerssh: the list could not be written: " << why << Qt::endl;
+	return true;
 }
 
 } /* namespace */
@@ -185,6 +249,18 @@ int main(int argc, char *argv[]) {
 		err << "beerssh: no store view named \"" << line.store_view << "\"; there are "
 		     << bssh_store_view_names().join(QStringLiteral(", ")) << Qt::endl;
 		return 2;
+	}
+
+	/*
+	 * An ordered window's list changed or printed (sec 8.1a): a change to a
+	 * file, which an open window follows, so it needs no display and works
+	 * from an SSH login. Only one that has to be opened goes on from here.
+	 */
+	if (!line.ordered.isEmpty()) {
+		QCoreApplication::setOrganizationDomain(QStringLiteral("vibes.se"));
+		QCoreApplication::setApplicationName(QStringLiteral("beerssh"));
+		int status = 0;
+		if (ordered_window_answered(line, out, err, &status)) return status;
 	}
 
 	int qt_argc = 1;
@@ -323,7 +399,9 @@ int main(int argc, char *argv[]) {
 	 */
 	bssh_profile_t launch;
 
-	if (!line.saved_session.isEmpty()) {
+	if (!line.ordered.isEmpty()) {
+		/* Its list says what it opens. */
+	} else if (!line.saved_session.isEmpty()) {
 		QString reason;
 		launch = saved_session_named(line.saved_session, &reason);
 		if (!launch.is_valid()) {
@@ -343,13 +421,16 @@ int main(int argc, char *argv[]) {
 	}
 
 	/* A grid of nothing named is a grid of local shells. */
-	if (!launch.is_valid() && line.grid_cols > 0) launch = bssh_profile_t::local_shell();
+	if (!launch.is_valid() && line.grid_cols > 0 && line.ordered.isEmpty()) launch = bssh_profile_t::local_shell();
 
 	if (launch.is_valid()) {
 		launch.command = line.command;
 		launch.working_directory = line.working_directory;
 		launch.hold = line.hold;
-		if (!line.title.isEmpty()) launch.name = line.title;
+		if (!line.title.isEmpty()) {
+			launch.name = line.title;
+			launch.name_given = true;
+		}
 	}
 
 	/*
@@ -433,7 +514,7 @@ int main(int argc, char *argv[]) {
 #endif
 
 	if (!line.self_test && !launch.is_valid() && line.store_view.isEmpty() &&
-	    line.adopt_from.isEmpty() && line.restore_window < 0) {
+	    line.adopt_from.isEmpty() && line.restore_window < 0 && line.ordered.isEmpty()) {
 #ifdef Q_OS_ANDROID
 		window.restore_layout();
 #else
@@ -448,7 +529,15 @@ int main(int argc, char *argv[]) {
 	 * 80x24 has to mean the same terminal in a large font as in a small
 	 * one, which is the whole reason xterm counts this way.
 	 */
-	if (line.grid_cols > 0 && !line.self_test) {
+	if (!line.ordered.isEmpty() && !line.self_test) {
+		const QSize places = line.grid_cols > 0 ? QSize(line.grid_cols, line.grid_rows) : QSize();
+		/* Open already, and asked to come to the front. */
+		if (!window.open_ordered(line.ordered, places, !line.ordered_add.isEmpty())) return 0;
+		if (line.cols > 0 && line.rows > 0) {
+			const QSize grid = window.layout_manager()->places();
+			window.resize(window.size_for_grid_of(grid.width(), grid.height(), QSize(line.cols, line.rows)));
+		}
+	} else if (line.grid_cols > 0 && !line.self_test) {
 		/* --geometry is each terminal's size then, 80x24 when not given. */
 		window.open_grid(line.grid_cols, line.grid_rows);
 		const QSize each = line.cols > 0 && line.rows > 0 ? QSize(line.cols, line.rows)
@@ -542,7 +631,12 @@ int main(int argc, char *argv[]) {
 			}
 			return entries;
 		});
-		handoff->set_arranger([] { return bssh_main_window::describe_arrangement().to_text(); });
+		handoff->set_arranger([] {
+			const QString text = bssh_main_window::describe_arrangement().to_text();
+			/* Only a new version asks: it takes the ordered windows' lists too. */
+			bssh_ordered_window::let_go_all();
+			return text;
+		});
 		QString why;
 		if (!handoff->listen(&why)) qWarning("handoff: %s", qPrintable(why));
 		QObject::connect(handoff, &bssh_handoff_point::session_given,

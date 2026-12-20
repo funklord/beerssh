@@ -11,6 +11,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QHBoxLayout>
+#include <QPainter>
 #include <QPointer>
 #include <QSplitter>
 #include <QSplitterHandle>
@@ -37,6 +38,57 @@
 #include "ui/pane_snap.h"
 #include "ui/divider_links.h"
 #include "ui/terminal_view.h"
+
+namespace {
+
+/*
+ * An ordered window's places (sec 8.1a): a grid whose every place is the
+ * same size to the pixel, so a terminal moved from one to another keeps
+ * its columns and rows and its program is told nothing. Splitters share the
+ * odd pixels out, and one pixel can be a column. What does not divide is
+ * left at the right and the bottom, and the empty places are outlined.
+ */
+class bssh_place_grid : public QWidget {
+public:
+	static constexpr int GAP = 4;
+
+	bssh_place_grid(const QSize &places, QWidget *parent) : QWidget(parent), m_places(places) {
+		setObjectName(QStringLiteral("place-grid"));
+	}
+
+	/* Its terminals: the places filled, in order. */
+	void set_frames(const QList<QWidget *> &frames) {
+		m_frames = frames;
+		lay_out();
+	}
+
+	QRect place(int number) const {
+		const bssh_layout_manager::place_t at = bssh_layout_manager::place_of(number, m_places);
+		const QSize each((width() - GAP * (m_places.width() - 1)) / m_places.width(),
+		                 (height() - GAP * (m_places.height() - 1)) / m_places.height());
+		return QRect(QPoint(at.column * (each.width() + GAP), at.row * (each.height() + GAP)), each);
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *) override { lay_out(); }
+
+	void paintEvent(QPaintEvent *) override {
+		QPainter painter(this);
+		painter.setPen(palette().color(QPalette::Mid));
+		for (int i = int(m_frames.size()); i < m_places.width() * m_places.height(); ++i)
+			painter.drawRect(place(i).adjusted(0, 0, -1, -1));
+	}
+
+private:
+	void lay_out() {
+		for (int i = 0; i < m_frames.size(); ++i) m_frames.at(i)->setGeometry(place(i));
+	}
+
+	QSize m_places;
+	QList<QWidget *> m_frames;
+};
+
+} /* namespace */
 
 /*
  * Every pointer member starts null. showEvent() calls
@@ -145,6 +197,15 @@ void bssh_pane_container::build_panes(const QList<bssh_session *> &panes) {
 	const bssh_pane_node tree = m_layout->visible_tree();
 	const bool column = m_layout->arrangement() == bssh_layout_manager::COLUMN;
 
+	if (m_layout->is_ordered() && !column && !m_layout->maximised()) {
+		auto *grid = new bssh_place_grid(m_layout->places(), m_splitter);
+		m_splitter->addWidget(grid);
+		for (bssh_session *session : panes) add_pane_view(session, grid);
+		grid->set_frames(m_frames);
+		m_place_grid = grid;
+		return;
+	}
+
 	if (column || tree.is_empty() || tree.is_leaf()) {
 		for (bssh_session *session : panes) add_pane_view(session, m_splitter);
 		return;
@@ -237,7 +298,7 @@ void bssh_pane_container::configure_splitter(QSplitter *splitter) {
 }
 
 bssh_terminal_view *bssh_pane_container::add_pane_view(bssh_session *session,
-                                                    QSplitter *parent, QWidget *replacing) {
+                                                    QWidget *parent, QWidget *replacing) {
 	/*
 	 * A frame per pane, its bar on the set edge and the view taking the
 	 * rest (sec 8.3's bar per pane). The splitter holds frames, so a
@@ -305,8 +366,10 @@ bssh_terminal_view *bssh_pane_container::add_pane_view(bssh_session *session,
 	 * frame -- the view did it for itself, measuring its font -- so the
 	 * first pane of a rebuild came up hidden and zero wide.
 	 */
-	if (replacing) parent->replaceWidget(parent->indexOf(replacing), frame);
-	else parent->addWidget(frame);
+	auto *splitter = qobject_cast<QSplitter *>(parent);
+	if (splitter && replacing) splitter->replaceWidget(splitter->indexOf(replacing), frame);
+	else if (splitter) splitter->addWidget(frame);
+	else frame->show();
 	m_frames.append(frame);
 	m_frame_tabs.insert(frame, m_layout ? m_layout->tabs(session) : QList<bssh_session *>{ session });
 	m_bars.append(bar);
@@ -1024,6 +1087,7 @@ void bssh_pane_container::rebuild() {
 	 * and the views inside are already gone above.
 	 */
 	qDeleteAll(m_splitter->findChildren<QSplitter *>(QString(), Qt::FindDirectChildrenOnly));
+	delete m_place_grid;
 
 	/*
 	 * Which sessions are ON SCREEN, which is this container's answer to
@@ -1054,7 +1118,7 @@ void bssh_pane_container::rebuild() {
 
 	hold_sizes();
 	build_panes(panes);
-	if (!column) restore_divisions(m_layout->visible_tree());
+	if (!column && !m_place_grid) restore_divisions(m_layout->visible_tree());
 	m_built_shape = visible_shape(panes);
 	m_built_edge = m_bar_edge;
 	m_built_column = column;

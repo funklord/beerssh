@@ -78,6 +78,8 @@ int bssh_drop_edge_at(const QPoint &at, const QSize &pane);
  */
 const int BSSH_DROP_CANCEL = -2;
 const int BSSH_DROP_REFUSED = -3;
+/* An ordered window's (sec 8.1a): this pane's place, the rest moving along. */
+const int BSSH_DROP_PLACE = 20;
 
 /*
  * A thin band along each edge of a pane that shows no tab bar: a terminal

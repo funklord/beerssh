@@ -47,6 +47,8 @@
 #                        Xvfb, and see it come up
 #   make check-windows -- a start brings every saved window back, and New
 #                        Window is a new shell; real programs on Xvfb
+#   make check-ordered -- an ordered window changed from a shell, taken over
+#                        and brought back, with real screens on Xvfb
 #   make check-xterm  -- the same random sequences to xterm and the emulator,
 #                        every cell and the cursor compared (sec 7)
 #   make check-x11-drag -- a pane dropped on another BeerSSH is refused on
@@ -1539,6 +1541,9 @@ check-x11-drag: $(BSSH_BIN)
 check-windows: $(BSSH_BIN)
 	./tool/check-windows.sh
 
+check-ordered: $(BSSH_BIN)
+	./tool/check-ordered.sh
+
 # sec 7's emulation against xterm. Needs xterm and Xvfb; six sets of a minute.
 check-xterm: $(TEST_BIN)
 	python3 tool/check-xterm.py
@@ -2629,7 +2634,7 @@ distclean: veryclean
 help:
 	@sed -n '/^# TARGETS/,/^#$$/p' $(firstword $(MAKEFILE_LIST)) | sed 's/^# \{0,1\}//'
 
-.PHONY: deb-clean desktop-clean all doc run media media-check test libssh-source bench style sabotage check-ci check-ssh check-handoff check-keepalive check-windows check-xterm fonts fonts-list check-fonts android-fonts terminfo android-terminfo check-build-tree uninstall \
+.PHONY: deb-clean desktop-clean all doc run media media-check test libssh-source bench style sabotage check-ci check-ssh check-handoff check-keepalive check-windows check-ordered check-xterm fonts fonts-list check-fonts android-fonts terminfo android-terminfo check-build-tree uninstall \
         deb \
         android android-check android-aab android-run install clean veryclean \
         distclean help check style-tool style-source style-docs hooks version-check

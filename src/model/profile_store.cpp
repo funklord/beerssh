@@ -8,6 +8,7 @@
 #include "platform/secret_store.h"
 #include "model/app_settings.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -166,6 +167,8 @@ bool bssh_profile_store::open(const QString &directory) {
  * stamps refresh() compares.
  */
 void bssh_profile_store::watch() {
+	/* Read once by a command line that prints and stops: nobody to tell. */
+	if (!QCoreApplication::instance()) return;
 	if (!m_watcher) {
 		m_watcher = new QFileSystemWatcher(this);
 		auto changed_on_disk = [this] {

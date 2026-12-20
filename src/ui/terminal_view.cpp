@@ -2406,6 +2406,15 @@ void bssh_terminal_view::paint_over(QPainter &painter) {
 			painter.drawText(strip, Qt::AlignCenter, label);
 		}
 		painter.restore();
+	} else if (m_drop_edge == BSSH_DROP_PLACE) {
+		/* The whole pane, and said: no split and no swap, but a place in a row. */
+		QColor fill(palette().color(QPalette::Highlight));
+		fill.setAlphaF(0.55);
+		painter.fillRect(rect(), fill);
+		painter.save();
+		painter.setPen(palette().color(QPalette::HighlightedText));
+		painter.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, tr("To this place, the rest moving along"));
+		painter.restore();
 	} else if (m_drop_edge >= 0) {
 		QRect zone = rect();
 		switch (m_drop_edge) {

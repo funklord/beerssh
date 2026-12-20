@@ -397,6 +397,12 @@ private slots:
 	void tile_all_chooses_a_grid_for_the_room();
 	void tile_all_lays_the_panes_out_as_a_grid();
 	void workspaces_keep_their_shapes_apart();
+	void an_ordered_list_fills_its_places_and_closes_up();
+	void a_terminal_keeps_its_size_as_the_list_closes_up();
+	void an_ordered_list_is_kept_by_name();
+	void an_ordered_window_follows_its_list();
+	void an_ordered_window_is_filled_from_its_bar();
+	void an_ended_terminal_leaves_and_a_lost_one_stays();
 	void an_emptied_workspace_closes();
 	void a_window_switches_its_workspaces();
 	void workspaces_are_dragged_into_another_order();

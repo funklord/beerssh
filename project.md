@@ -9049,6 +9049,67 @@ frequent** where Android's are discrete, so debounce: recompute the layout class
 on a short timer, not on every pixel, or a window drag becomes a storm of
 `window-change` messages to every session.
 
+### 8.1a The ordered window — **[DECIDED by the holder 2026-12-19, BUILT 2026-12-20]** {#ordered-window}
+Status:  settled 2026-12-20
+Decides: ordered-window
+
+A window that holds any number of named `screen` or `tmux` sessions in a
+fixed grid and keeps itself in order: the holder has 3x3 of them on every
+workspace and arranged them by hand. One is added by name, at the end; one
+is removed by name, and every terminal after it moves up to fill the hole,
+across the workspaces. Not called a grid: `--grid`, Tile All and
+`grid_columns()` mean something else here.
+
+**What the holder decided** (2026-12-19): screen first, tmux too; Remove
+detaches and the session lives on; each entry is on a host of its own; a
+terminal that ends leaves as if removed; dragging reorders the list and does
+nothing else, so no tabs, side drops or splits; desktop only.
+
+- **The list is the state, and a place is computed from it.** Number n of an
+  RxC window is workspace n/(RxC), row (n mod RxC)/C, column n mod C
+  (`bssh_layout_manager::place_of`). Nothing about places is stored, so
+  nothing about them can be wrong. `set_places()` puts the layout in this
+  mode: each call that changes panes changes the list instead, and the fit
+  rule of sec 8.2 is off, since folding a place into a tab would renumber
+  the ones after it.
+- **Every place is the same size to the pixel** (`bssh_place_grid`). A
+  splitter shares the odd pixels out, one pixel can be a column, and then a
+  terminal moving up would resize its program. The odd ones are left at the
+  right and the bottom. Places at the end with no terminal stay empty and
+  outlined: nine places stay nine.
+- **The list is a file, and the file leads** (`model/ordered_list.h`,
+  `ordered/<name>.json` beside the host list). `beerssh --ordered NAME --add
+  X [host]`, `--remove X` and `--list` change or print it, and an open window
+  follows; nothing has to find the window's process, so it works from an SSH
+  login with no display. The window's own changes -- its bar, a drag, a
+  terminal that ended -- are written there too. Rejected: a verb on the
+  hand-off socket, which would need the window open and a second path for
+  when it is not. Adding a name already there shows it.
+- **Joining** is by the whole name: `screen -x work` joins `workshop`, so the
+  session is looked up first (`bssh_mux_named_command`). A name with no
+  session is started, in screen, or tmux where that is all there is --
+  **assumed, not asked**: after a server restarts, the window then comes back
+  with its names and empty shells rather than with nine errors.
+- **Ended is the session or shell being over.** A connection lost is not: the
+  terminal keeps its place and reconnects, or a network drop would empty the
+  window. Two or more ending on one host within a second is that host going
+  down and not somebody typing `exit`: they keep their places too. One ended
+  because neither program is installed stays, saying so.
+- **One connection to a host first, and four at a time once it is in.**
+  OpenSSH's sshd refuses logins at random past ten unfinished ones
+  (`MaxStartups`), and twenty-seven at once would ask for a password as many
+  times.
+- **It comes back**: a plain start opens every ordered window with something
+  in it that is not open, each a process, as it does saved windows. A new
+  version takes one over live (`bssh_arrangement_t::ordered`); the old
+  program lets go of the list as the arrangement is asked for, or each
+  terminal leaving it would have been taken off the list.
+- **Nothing unnamed comes in**: New Tab, Split and New Workspace ask for a
+  name, and a terminal from another window is refused, or gets a window of
+  its own.
+
+`make check-ordered` drives a real window from a shell with real screens.
+
 ### 8.2 Collapse & restore (the part that must not lose work)
 
 **[BUILT 2026-12-11] No change of Android's settings ends a session, and a

@@ -173,6 +173,7 @@ SOURCES += \
     ../src/model/document_path.cpp \
     ../src/model/preset.cpp \
     ../src/model/multiplexer.cpp \
+    ../src/model/ordered_list.cpp \
     ../src/ui/multiplexer_drawer.cpp \
     ../src/model/ssh_config.cpp \
     ../src/model/profile_store.cpp \
@@ -209,6 +210,7 @@ SOURCES += \
     ../src/ui/host_list.cpp \
     ../src/ui/terminals_panel.cpp \
     ../src/ui/layout_manager.cpp \
+    ../src/ui/ordered_window.cpp \
     ../src/ui/pane_bar.cpp \
     ../src/ui/pane_container.cpp \
     ../src/ui/divider_links.cpp \
@@ -344,6 +346,7 @@ HEADERS += \
     ../src/model/document_path.h \
     ../src/model/preset.h \
     ../src/model/multiplexer.h \
+    ../src/model/ordered_list.h \
     ../src/ui/multiplexer_drawer.h \
     ../src/model/ssh_config.h \
     ../src/model/profile_store.h \
@@ -380,6 +383,7 @@ HEADERS += \
     ../src/ui/host_list.h \
     ../src/ui/terminals_panel.h \
     ../src/ui/layout_manager.h \
+    ../src/ui/ordered_window.h \
     ../src/ui/pane_bar.h \
     ../src/ui/pane_container.h \
     ../src/ui/divider_links.h \
