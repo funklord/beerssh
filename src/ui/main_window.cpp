@@ -805,6 +805,9 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	 */
 	m_find_bar = new qtkit_find_bar(m_terminal_page);
 	layout->addWidget(m_find_bar, 0);
+	/* Its buttons are a thumb's on a touch screen, as ours were (sec 6.2). */
+	bssh_apply_touch_heights(m_find_bar,
+	                         bssh_platform::instance() && bssh_platform::instance()->is_touch_primary());
 	connect(m_find_bar, &qtkit_find_bar::search, this, [this](const QString &query, bool forward, bool anew) {
 		if (anew) run_find(query);
 		else step_find(forward ? 1 : -1);
