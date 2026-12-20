@@ -1,3 +1,22 @@
+beerssh (1.02-025) unstable; urgency=high
+
+  * Security: output with seventeen or more parameters in one control
+    sequence wrote over the program's memory. Anything that can print in a
+    terminal, a server or a file shown with cat, could end BeerSSH with every
+    terminal in it, or worse. The kept shell's helper on servers as well.
+    Every version until now has the fault.
+  * New: an ordered window holds screen and tmux sessions by name, in a fixed
+    grid over as many workspaces as they take. File, New Ordered Window, or
+    beerssh --ordered NAME. One added goes last; one removed or ended is
+    closed up after, and goes on running where it was removed.
+  * Editing a saved host no longer takes away the command, title or --hold a
+    session on it was started with.
+  * Android: menus can be chosen from with a screen reader on.
+  * A long key or path in a note is broken over lines, and the wheel changes
+    no control on a settings page too short to scroll.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Sun, 20 Dec 2026 19:10:30 +0100
+
 beerssh (1.02-024) unstable; urgency=medium
 
   * Android: the Menu key opens the terminal's menu. It did nothing, and
