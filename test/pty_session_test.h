@@ -20,6 +20,8 @@ private slots:
 	void a_screen_from_another_build_moves_the_session_without_it();
 	void a_session_mid_resize_still_moves();
 	void kitty_itself_decodes_what_the_router_sends();
+	void kittens_icat_draws_its_picture_here();
+	void the_program_is_told_the_size_in_pixels();
 	void a_shell_starts_and_echoes_what_it_is_given();
 	void a_shell_knows_the_terminal_it_is_in();
 	void a_server_is_told_the_locale_and_the_colours();

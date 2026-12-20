@@ -4211,8 +4211,18 @@ bool bssh_emulator::decoding_picture() const {
 }
 
 void bssh_emulator::set_cell_pixels(int width, int height) {
+	if (m_private->cell_width == qMax(1, width) && m_private->cell_height == qMax(1, height)) return;
 	m_private->cell_width = qMax(1, width);
 	m_private->cell_height = qMax(1, height);
+	emit cell_pixels_changed();
+}
+
+int bssh_emulator::cell_pixel_width() const {
+	return m_private->cell_width;
+}
+
+int bssh_emulator::cell_pixel_height() const {
+	return m_private->cell_height;
 }
 
 QString bssh_emulator::link_uri(quint16 id) const {

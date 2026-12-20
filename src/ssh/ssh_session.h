@@ -153,6 +153,15 @@ public:
 	 */
 	virtual void set_raw_channel(bool raw) { Q_UNUSED(raw); }
 	virtual void resize(int cols, int rows) = 0;
+	/*
+	 * A cell's size in pixels, told with the next size: a program reads the
+	 * window's pixels to fit a picture to the cells, and kitten icat refuses
+	 * a terminal that says none.
+	 */
+	void set_cell_pixels(int width, int height) {
+		m_cell_width = qMax(0, width);
+		m_cell_height = qMax(0, height);
+	}
 
 	virtual void send(const QByteArray &bytes) = 0;
 
@@ -527,6 +536,8 @@ signals:
 
 protected:
 	void set_state(state_t state);
+	int m_cell_width = 0;
+	int m_cell_height = 0;
 
 	/* Null unless a test installed a factory; create() consults it first. */
 	static bssh_ssh_session *create_from_factory(QObject *parent);

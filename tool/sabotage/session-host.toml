@@ -228,8 +228,8 @@ expect = "a_host_with_the_program_gets_a_kept_session"
 [[sabotage]]
 name = "a resize is not framed"
 file = "src/model/session.cpp"
-find = "\tif (m_resume == RESUME_ACTIVE) {\n\t\tuint8_t frame[16];\n\t\tm_transport->send(QByteArray(reinterpret_cast<const char *>(frame),\n\t\t                             int(bssh_wire_put_resize("
-replace = "\tif (false) {\n\t\tuint8_t frame[16];\n\t\tm_transport->send(QByteArray(reinterpret_cast<const char *>(frame),\n\t\t                             int(bssh_wire_put_resize("
+find = "\tif (m_resume == RESUME_ACTIVE) {\n\t\tuint8_t frame[16];\n\t\tsend_cell_pixels();\n\t\tm_transport->send(QByteArray(reinterpret_cast<const char *>(frame),\n\t\t                             int(bssh_wire_put_resize("
+replace = "\tif (false) {\n\t\tuint8_t frame[16];\n\t\tsend_cell_pixels();\n\t\tm_transport->send(QByteArray(reinterpret_cast<const char *>(frame),\n\t\t                             int(bssh_wire_put_resize("
 expect = "a_host_with_the_program_gets_a_kept_session"
 
 # The same shell, still inside its editor, with its modes wiped.

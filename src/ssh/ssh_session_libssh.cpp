@@ -226,8 +226,8 @@ public:
 public slots:
 	void do_connect(const QString &host, quint16 port, const QString &user);
 	void do_authenticate_password(const QString &password);
-	void do_open_shell(int cols, int rows);
-	void do_resize(int cols, int rows);
+	void do_open_shell(int cols, int rows, int width, int height);
+	void do_resize(int cols, int rows, int width, int height);
 	void do_send(const QByteArray &bytes);
 	void do_disconnect();
 	void do_accept_host_key();
@@ -393,6 +393,8 @@ private:
 
 	/* The grid the shell was opened or last resized to, for a restart. */
 	int m_cols = 80;
+	int m_pixel_width = 0;
+	int m_pixel_height = 0;
 	int m_rows = 24;
 	QByteArray m_side_output;
 	QElapsedTimer m_side_started;
@@ -1276,8 +1278,10 @@ void bssh_libssh_worker::do_answer_jump(const QStringList &answers) {
 	}
 }
 
-void bssh_libssh_worker::do_open_shell(int cols, int rows) {
+void bssh_libssh_worker::do_open_shell(int cols, int rows, int width, int height) {
 	m_cols = cols;
+	m_pixel_width = width;
+	m_pixel_height = height;
 	m_rows = rows;
 	if (!m_session) {
 		fail(QStringLiteral("not connected"));
@@ -1307,8 +1311,8 @@ void bssh_libssh_worker::do_open_shell(int cols, int rows) {
 	 * on either platform (sec 3, core principle 1). The remote allocates
 	 * it; this side only ever says how big the grid is.
 	 */
-	if (!m_raw_channel && ssh_channel_request_pty_size(m_channel, m_term.toUtf8().constData(),
-	                                                    cols, rows) != SSH_OK) {
+	if (!m_raw_channel && ssh_channel_request_pty_pixels(m_channel, m_term.toUtf8().constData(), cols, rows, width,
+	                                                      height) != SSH_OK) {
 		fail(session_error());
 		return;
 	}
@@ -1369,7 +1373,7 @@ void bssh_libssh_worker::do_restart_shell(const QStringList &command) {
 	m_channel = nullptr;
 
 	do_set_command(command);
-	do_open_shell(m_cols, m_rows);
+	do_open_shell(m_cols, m_rows, m_pixel_width, m_pixel_height);
 }
 
 void bssh_libssh_worker::do_run_on_the_side(const QString &command, int deadline_ms) {
@@ -2419,8 +2423,10 @@ void bssh_libssh_worker::drain() {
 	}
 }
 
-void bssh_libssh_worker::do_resize(int cols, int rows) {
+void bssh_libssh_worker::do_resize(int cols, int rows, int width, int height) {
 	m_cols = cols;
+	m_pixel_width = width;
+	m_pixel_height = height;
 	m_rows = rows;
 	if (!m_channel || m_raw_channel) return;
 
@@ -2435,7 +2441,7 @@ void bssh_libssh_worker::do_resize(int cols, int rows) {
 	 * answered -- so this is the same condition the read pump treats as
 	 * fatal, and it is treated the same way.
 	 */
-	if (ssh_channel_change_pty_size(m_channel, cols, rows) != SSH_OK) {
+	if (ssh_channel_change_pty_pixels(m_channel, cols, rows, width, height) != SSH_OK) {
 		fail(session_error());
 	}
 }
@@ -2915,14 +2921,16 @@ void bssh_ssh_session_libssh::answer_jump(const QStringList &answers) {
 }
 
 void bssh_ssh_session_libssh::open_shell(int cols, int rows) {
-	QMetaObject::invokeMethod(m_worker, [this, cols, rows] {
-		m_worker->do_open_shell(cols, rows);
+	const int width = qMin(65535, cols * m_cell_width), height = qMin(65535, rows * m_cell_height);
+	QMetaObject::invokeMethod(m_worker, [this, cols, rows, width, height] {
+		m_worker->do_open_shell(cols, rows, width, height);
 	}, Qt::QueuedConnection);
 }
 
 void bssh_ssh_session_libssh::resize(int cols, int rows) {
-	QMetaObject::invokeMethod(m_worker, [this, cols, rows] {
-		m_worker->do_resize(cols, rows);
+	const int width = qMin(65535, cols * m_cell_width), height = qMin(65535, rows * m_cell_height);
+	QMetaObject::invokeMethod(m_worker, [this, cols, rows, width, height] {
+		m_worker->do_resize(cols, rows, width, height);
 	}, Qt::QueuedConnection);
 }
 

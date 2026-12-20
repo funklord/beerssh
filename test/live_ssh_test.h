@@ -37,6 +37,7 @@ private slots:
 	void the_hosts_own_keys_are_forwarded_with_no_agent_here();
 	void a_named_key_authenticates();
 	void a_shell_there_has_the_locale_and_the_colours();
+	void a_shell_there_is_told_the_size_in_pixels();
 	void a_certificate_lets_in_a_key_the_server_does_not_know();
 	void the_same_key_works_through_a_tilde();
 	void without_the_key_it_does_not_get_in();

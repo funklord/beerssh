@@ -1,0 +1,110 @@
+Subject: [PATCH] channels: say the terminal's size in pixels
+
+A program on the far side reads the window size in pixels to fit a
+picture to the cells: kitten icat refuses a terminal that says 0. The
+pty-req and window-change messages carry it; libssh always sent 0.
+
+Add ssh_channel_request_pty_pixels(_modes) and
+ssh_channel_change_pty_pixels, which the existing calls use with 0.
+
+--- a/include/libssh/libssh.h
++++ b/include/libssh/libssh.h
+@@ -455,6 +455,9 @@
+ LIBSSH_API int ssh_blocking_flush(ssh_session session, int timeout);
+ LIBSSH_API ssh_channel ssh_channel_accept_x11(ssh_channel channel, int timeout_ms);
+ LIBSSH_API int ssh_channel_change_pty_size(ssh_channel channel,int cols,int rows);
++LIBSSH_API int ssh_channel_change_pty_pixels(ssh_channel channel, int cols, int rows, int width, int height);
++LIBSSH_API int ssh_channel_request_pty_pixels(ssh_channel channel, const char *term, int cols, int rows, int width, int height);
++LIBSSH_API int ssh_channel_request_pty_pixels_modes(ssh_channel channel, const char *term, int cols, int rows, int width, int height, const unsigned char *modes, size_t modes_len);
+ LIBSSH_API int ssh_channel_close(ssh_channel channel);
+ #define SSH_CHANNEL_FREE(x)      \
+     do {                         \
+--- a/src/channels.c
++++ b/src/channels.c
+@@ -1986,6 +1986,16 @@
+ int ssh_channel_request_pty_size_modes(ssh_channel channel, const char *terminal,
+     int col, int row, const unsigned char* modes, size_t modes_len)
+ {
++    return ssh_channel_request_pty_pixels_modes(channel, terminal, col, row, 0, 0, modes, modes_len);
++}
++
++/**
++ * @brief Request a PTY of a size in pixels as well, which a program on it
++ * reads to fit a picture to the cells.
++ */
++int ssh_channel_request_pty_pixels_modes(ssh_channel channel, const char *terminal,
++    int col, int row, int width, int height, const unsigned char* modes, size_t modes_len)
++{
+   ssh_session session = NULL;
+   ssh_buffer buffer = NULL;
+   int rc = SSH_ERROR;
+@@ -2018,8 +2028,8 @@
+                        terminal,
+                        col,
+                        row,
+-                       0, /* pix */
+-                       0, /* pix */
++                       width,
++                       height,
+                        (uint32_t)modes_len,
+                        (size_t)modes_len,
+                        modes);
+@@ -2039,18 +2049,26 @@
+ int ssh_channel_request_pty_size(ssh_channel channel, const char *terminal,
+     int col, int row)
+ {
++    return ssh_channel_request_pty_pixels(channel, terminal, col, row, 0, 0);
++}
++
++int ssh_channel_request_pty_pixels(ssh_channel channel, const char *terminal,
++    int col, int row, int width, int height)
++{
+     /* use modes from the current TTY */
+     unsigned char modes_buf[SSH_TTY_MODES_MAX_BUFSIZE];
+     int rc = encode_current_tty_opts(modes_buf, sizeof(modes_buf));
+     if (rc < 0) {
+         return rc;
+     }
+-    return ssh_channel_request_pty_size_modes(channel,
+-                                              terminal,
+-                                              col,
+-                                              row,
+-                                              modes_buf,
+-                                              (size_t)rc);
++    return ssh_channel_request_pty_pixels_modes(channel,
++                                                terminal,
++                                                col,
++                                                row,
++                                                width,
++                                                height,
++                                                modes_buf,
++                                                (size_t)rc);
+ }
+ 
+ /**
+@@ -2087,6 +2105,14 @@
+  */
+ int ssh_channel_change_pty_size(ssh_channel channel, int cols, int rows)
+ {
++  return ssh_channel_change_pty_pixels(channel, cols, rows, 0, 0);
++}
++
++/**
++ * @brief Change the size of the terminal, in pixels as well.
++ */
++int ssh_channel_change_pty_pixels(ssh_channel channel, int cols, int rows, int width, int height)
++{
+   ssh_session session = channel->session;
+   ssh_buffer buffer = NULL;
+   int rc = SSH_ERROR;
+@@ -2101,8 +2127,8 @@
+                        "dddd",
+                        cols,
+                        rows,
+-                       0, /* pix */
+-                       0 /* pix */);
++                       width,
++                       height);
+   if (rc != SSH_OK) {
+     ssh_set_error_oom(session);
+     goto error;

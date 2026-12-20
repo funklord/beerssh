@@ -35,6 +35,7 @@ enum {
 	BSSH_WIRE_KEYFRAME = 14,
 	BSSH_WIRE_HISTORY = 15,
 	BSSH_WIRE_REPAINT = 16,
+	BSSH_WIRE_PIXELS = 17,
 };
 
 /*
@@ -79,6 +80,8 @@ size_t bssh_wire_put_output(uint8_t *out, size_t capacity, uint64_t offset, cons
 size_t bssh_wire_put_attach(uint8_t *out, size_t capacity, uint64_t offset, uint16_t columns,
                             uint16_t rows);
 size_t bssh_wire_put_resize(uint8_t *out, size_t capacity, uint16_t columns, uint16_t rows);
+/* A cell's size in pixels, which a helper older than it skips. */
+size_t bssh_wire_put_pixels(uint8_t *out, size_t capacity, uint16_t width, uint16_t height);
 size_t bssh_wire_put_exited(uint8_t *out, size_t capacity, int32_t status);
 size_t bssh_wire_put_hello(uint8_t *out, size_t capacity);
 size_t bssh_wire_put_keyframe(uint8_t *out, size_t capacity, uint64_t from, int lost);
@@ -97,6 +100,8 @@ int bssh_wire_read_output(const bssh_wire_frame_t *frame, uint64_t *offset, cons
 int bssh_wire_read_attach(const bssh_wire_frame_t *frame, uint64_t *offset, uint16_t *columns,
                           uint16_t *rows);
 int bssh_wire_read_resize(const bssh_wire_frame_t *frame, uint16_t *columns, uint16_t *rows);
+/* A pixels frame's body is a resize's. */
+#define bssh_wire_read_pixels bssh_wire_read_resize
 int bssh_wire_read_exited(const bssh_wire_frame_t *frame, int32_t *status);
 int bssh_wire_read_mode(const bssh_wire_frame_t *frame, uint8_t *mode);
 int bssh_wire_read_keyframe(const bssh_wire_frame_t *frame, uint64_t *from, int *lost);

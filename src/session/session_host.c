@@ -35,6 +35,8 @@
 typedef struct host {
 	bssh_output_log_t log;
 	int pty;              /* -1 once the program has gone */
+	uint16_t cell_width;  /* a cell in pixels, from the last pixels frame; 0 unknown */
+	uint16_t cell_height;
 	int listener;
 	int client;           /* -1 while detached */
 	pid_t child;
@@ -173,6 +175,8 @@ static void set_size(host_t *host, uint16_t columns, uint16_t rows) {
 	memset(&size, 0, sizeof(size));
 	size.ws_col = columns;
 	size.ws_row = rows;
+	size.ws_xpixel = (unsigned short)(columns * host->cell_width > 65535 ? 65535 : columns * host->cell_width);
+	size.ws_ypixel = (unsigned short)(rows * host->cell_height > 65535 ? 65535 : rows * host->cell_height);
 	ioctl(host->pty, TIOCSWINSZ, &size);
 
 	/* A keyframe on its way goes on from the line it was at, whose number is
@@ -255,6 +259,12 @@ static int handle_frame(host_t *host, const bssh_wire_frame_t *frame) {
 	case BSSH_WIRE_RESIZE:
 		if (bssh_wire_read_resize(frame, &columns, &rows)) return -1;
 		set_size(host, columns, rows);
+		return 0;
+	case BSSH_WIRE_PIXELS:
+		/* Kept as a cell's size, for the next resize or attach to use. */
+		if (bssh_wire_read_pixels(frame, &columns, &rows)) return -1;
+		host->cell_width = columns;
+		host->cell_height = rows;
 		return 0;
 	case BSSH_WIRE_MODE:
 		if (bssh_wire_read_mode(frame, &mode)) return -1;

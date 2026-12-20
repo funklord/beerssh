@@ -190,6 +190,8 @@ void bssh_pty_session::open_shell(int cols, int rows) {
 	std::memset(&size, 0, sizeof(size));
 	size.ws_col = ushort(cols > 0 ? cols : 80);
 	size.ws_row = ushort(rows > 0 ? rows : 24);
+	size.ws_xpixel = ushort(qMin(65535, size.ws_col * m_cell_width));
+	size.ws_ypixel = ushort(qMin(65535, size.ws_row * m_cell_height));
 
 	/*
 	 * Everything the child needs, converted BEFORE the fork.
@@ -460,6 +462,8 @@ void bssh_pty_session::resize(int cols, int rows) {
 	std::memset(&size, 0, sizeof(size));
 	size.ws_col = ushort(cols);
 	size.ws_row = ushort(rows);
+	size.ws_xpixel = ushort(qMin(65535, cols * m_cell_width));
+	size.ws_ypixel = ushort(qMin(65535, rows * m_cell_height));
 
 	/*
 	 * The local equivalent of a window-change message (sec 7): the kernel

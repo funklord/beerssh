@@ -207,6 +207,8 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	m_program_transfer->set_home(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
 #endif
 
+	/* A new cell size is a new size in pixels, for a program fitting a picture. */
+	connect(m_emulator, &bssh_emulator::cell_pixels_changed, this, &bssh_session::send_size);
 	m_program_drag = new bssh_tty_drag(this);
 	connect(m_emulator, &bssh_emulator::drag_command_received, m_program_drag, &bssh_tty_drag::take);
 	connect(m_program_drag, &bssh_tty_drag::reply, this, &bssh_session::send_out);
@@ -948,6 +950,7 @@ void bssh_session::open_remote_shell() {
 	 */
 	if (!m_mux_command.isEmpty() && m_profile.command.isEmpty())
 		m_transport->set_command(m_mux_command);
+	if (m_emulator) m_transport->set_cell_pixels(m_emulator->cell_pixel_width(), m_emulator->cell_pixel_height());
 	m_transport->open_shell(m_cols, m_rows);
 	m_sent_cols = m_cols;
 	m_sent_rows = m_rows;
@@ -1201,6 +1204,7 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 	m_transport->set_raw_channel(true);
 	m_transport->set_command({ resume_program(), QStringLiteral("attach"),
 	                           QString::fromLatin1(m_resume_name) });
+	if (m_emulator) m_transport->set_cell_pixels(m_emulator->cell_pixel_width(), m_emulator->cell_pixel_height());
 	m_transport->open_shell(m_cols, m_rows);
 	m_sent_cols = m_cols;
 	m_sent_rows = m_rows;
@@ -1220,6 +1224,7 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 	 * byte, or the screen and the lines missed -- depends on it.
 	 */
 	send_output_mode();
+	send_cell_pixels();
 	m_transport->send(QByteArray(reinterpret_cast<const char *>(frame),
 	                             int(bssh_wire_put_attach(frame, sizeof(frame), m_resume_client->next,
 	                                                      uint16_t(m_cols), uint16_t(m_rows)))));
@@ -1749,14 +1754,33 @@ void bssh_session::hold_size(bool held) {
  */
 Q_LOGGING_CATEGORY(bssh_size_log, "bssh.size", QtWarningMsg)
 
+/*
+ * A kept shell's helper is told a cell's size in pixels ahead of each size,
+ * for the program's window size: kitten icat refuses a terminal that says
+ * none. A helper older than the frame skips it, as it skips any it does not
+ * know, and its programs read 0 as before.
+ */
+void bssh_session::send_cell_pixels() {
+	if (!m_transport || !m_emulator) return;
+	uint8_t frame[16];
+	m_transport->send(QByteArray(reinterpret_cast<const char *>(frame),
+	                             int(bssh_wire_put_pixels(frame, sizeof(frame),
+	                                                      uint16_t(qBound(0, m_emulator->cell_pixel_width(), 65535)),
+	                                                      uint16_t(qBound(0, m_emulator->cell_pixel_height(), 65535))))));
+}
+
 void bssh_session::send_size() {
 	if (m_size_holds || !m_transport) return;
-	if (m_cols == m_sent_cols && m_rows == m_sent_rows) return;
+	const QSize cell(m_emulator ? m_emulator->cell_pixel_width() : 0, m_emulator ? m_emulator->cell_pixel_height() : 0);
+	if (m_cols == m_sent_cols && m_rows == m_sent_rows && cell == m_sent_cell) return;
 	m_sent_cols = m_cols;
 	m_sent_rows = m_rows;
+	m_sent_cell = cell;
+	m_transport->set_cell_pixels(cell.width(), cell.height());
 	qCDebug(bssh_size_log, "%s told %dx%d", qPrintable(m_profile.name), m_cols, m_rows);
 	if (m_resume == RESUME_ACTIVE) {
 		uint8_t frame[16];
+		send_cell_pixels();
 		m_transport->send(QByteArray(reinterpret_cast<const char *>(frame),
 		                             int(bssh_wire_put_resize(frame, sizeof(frame), uint16_t(m_cols),
 		                                                      uint16_t(m_rows)))));

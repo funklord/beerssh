@@ -1,6 +1,7 @@
 #ifndef BSSH_SESSION_H
 #define BSSH_SESSION_H
 
+#include <QSize>
 #include <QDateTime>
 #include <QElapsedTimer>
 #include <QJsonObject>
@@ -796,10 +797,12 @@ private:
 	/* What the remote was last told, and the holds on telling it. */
 	int m_sent_cols = 0;
 	int m_sent_rows = 0;
+	QSize m_sent_cell;
 	int m_size_holds = 0;
 	/* Holding for bssh_size_hold, one of m_size_holds. */
 	bool m_process_held = false;
 	void send_size();
+	void send_cell_pixels();
 
 	/* Out through the transport, counted. */
 	void send_out(const QByteArray &bytes);

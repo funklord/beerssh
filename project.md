@@ -8558,6 +8558,28 @@ producing one of them.
 | **iTerm2** | OSC 1337 | base64 PNG/JPEG | **Done** |
 | **sixel** | DCS `q` | a 1974 pixel encoding with its own palette handling | **Done** — decoded by `libsixel` |
 
+**kitten icat, checked by itself (2026-12-20), and refused until then.**
+Our image tests were written from the specification, so kitty's own `kitten
+icat` was run against the emulator on a pty, as kitten transfer and
+show-key are (`kittens_icat_draws_its_picture_here`, all three of its
+transfer modes, skipped where kitty is not installed). It stopped before
+any picture: "Terminal does not support reporting screen sizes in pixels".
+It reads the window's size in pixels (TIOCGWINSZ), and BeerSSH said 0 on
+every path, so icat had never worked here. Now the session passes the
+cell's size from the view with every size it tells: the local pty sets
+`ws_xpixel`/`ws_ypixel`, and SSH says it in the pty request and in each
+window change, which libssh could not (it always sent 0; `libssh-patch/0007`
+adds the calls). A change of cell size alone, by zoom or font, is a new
+size. A kept shell's helper is told a cell's size by a frame of its own,
+kind 17 `pixels`, sent before each attach and resize, with a resize's
+body: a helper older than it skips it, as it skips every kind it does not
+know, and its programs read 0 as before, so no format changed under
+anybody. `the_program_is_told_the_size_in_pixels` reads it through Python,
+for machines without kitty; `the_shell_is_told_the_size_in_pixels` in a
+kept shell; `a_shell_there_is_told_the_size_in_pixels` over a real sshd
+(`make check-ssh`). `tool/sabotage/size-in-pixels.toml`, three edits, all
+caught.
+
 Decoding is never ours: `QImage` reads PNG and JPEG and
 `QByteArray::fromBase64` does the transport, so kitty and iTerm2 needed no
 image decoder written here at all, and sixel — whose payload is not a

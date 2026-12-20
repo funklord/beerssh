@@ -352,6 +352,44 @@ void live_ssh_test::a_shell_there_has_the_locale_and_the_colours()
 }
 
 /*
+ * The window's size in pixels reaches a shell over SSH, in the pty request
+ * and again in a window change when the cell's size changes (libssh-patch
+ * 0007): kitten icat on a server refuses a terminal that says none.
+ */
+void live_ssh_test::a_shell_there_is_told_the_size_in_pixels()
+{
+	if (!server_available()) return;
+	if (!ordinary_phase()) QSKIP("this belongs to the plain phase");
+	if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty()) QSKIP("no python3 to read the size");
+	bssh_profile_t profile;
+	profile.host = QStringLiteral("127.0.0.1");
+	profile.port = test_port();
+	profile.user = qEnvironmentVariable("USER");
+	profile.identity_file = test_key();
+	profile.resume_choice = bssh_profile_t::RESUME_NEVER;
+	bssh_session session(profile);
+	session.emulator()->set_cell_pixels(10, 20);
+	session.resize(100, 20);
+	connect(&session, &bssh_session::host_key_unknown, &session, [&session] { session.accept_host_key(); });
+	session.connect_to_host();
+	const auto size_said = [&session](const QString &wanted) {
+		for (int tries = 0; tries < 10; ++tries) {
+			session.emulator()->send_paste(QStringLiteral(
+			        "python3 -c \"import fcntl,struct,termios; print('px', struct.unpack('HHHH', "
+			        "fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8))))\""));
+			session.emulator()->send_char(U'\r', 0);
+			if (QTest::qWaitFor([&] { return session.emulator()->screen().to_text().contains(wanted); }, 2000))
+				return true;
+		}
+		return false;
+	};
+	QVERIFY2(size_said(QStringLiteral("px (20, 100, 1000, 400)")), qPrintable(session.emulator()->screen().to_text()));
+	session.emulator()->set_cell_pixels(9, 18);
+	QVERIFY2(size_said(QStringLiteral("px (20, 100, 900, 360)")), qPrintable(session.emulator()->screen().to_text()));
+	session.disconnect_from_host();
+}
+
+/*
  * The key alone is refused, by the server that takes it signed: as one of
  * BeerSSH's own, and as a file with its certificate beside it, locked too.
  */

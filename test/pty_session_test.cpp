@@ -1,4 +1,5 @@
 #include <QScopeGuard>
+#include <QImage>
 #include <QSignalSpy>
 #include <QtTest>
 #include <QTemporaryDir>
@@ -585,6 +586,95 @@ void pty_session_test::backspace_crosses_a_wrapped_line() {
 	                             .arg(left)));
 
 	session.disconnect_from_host();
+}
+
+/*
+ * A second witness for the kitty graphics protocol, as kitten transfer is for
+ * file transfer: what the image tests send was written from the
+ * specification here, so a misreading would be on both sides and pass. kitty's
+ * own `kitten icat` asks the terminal what it can do and sends a picture, in
+ * each of its ways of sending one, and the picture has to arrive whole, the
+ * size it is.
+ */
+void pty_session_test::kittens_icat_draws_its_picture_here() {
+	const QString kitten = QStandardPaths::findExecutable(QStringLiteral("kitten"));
+	if (kitten.isEmpty()) QSKIP("kitty's kitten is not installed here, so it cannot be asked");
+
+	QTemporaryDir dir;
+	QImage picture(40, 20, QImage::Format_RGB32);
+	picture.fill(QColor(200, 30, 40));
+	for (int x = 0; x < 20; ++x)
+		for (int y = 0; y < 20; ++y) picture.setPixelColor(x, y, QColor(10, 160, 60));
+	const QString file = dir.filePath(QStringLiteral("picture.png"));
+	QVERIFY(picture.save(file));
+
+	for (const char *mode : { "detect", "stream", "file" }) {
+		bssh_emulator emulator(80, 24);
+		emulator.set_cell_pixels(10, 20);
+		/* A program here may name a file for the terminal to read. */
+		emulator.set_local_media(true);
+		bssh_pty_session session;
+		session.set_term(QStringLiteral("xterm-kitty"));
+		/* As bssh_session does: the window's size in pixels goes with its cells. */
+		session.set_cell_pixels(emulator.cell_pixel_width(), emulator.cell_pixel_height());
+		session.set_command({ kitten, QStringLiteral("icat"), QStringLiteral("--transfer-mode=") + QLatin1String(mode),
+		                      QStringLiteral("--align=left"), file });
+		QByteArray seen;
+		QObject::connect(&session, &bssh_ssh_session::bytes_received, &emulator, [&](const QByteArray &bytes) {
+			seen.append(bytes);
+			emulator.feed(bytes);
+		});
+		QObject::connect(&emulator, &bssh_emulator::output_ready, &session,
+		                 [&] { session.send(emulator.take_output()); });
+		QSignalSpy ended(&session, &bssh_ssh_session::shell_exited);
+		session.connect_to_host(QString(), 0, QString());
+		session.open_shell(80, 24);
+
+		const bool done = QTest::qWaitFor([&] { return ended.count() > 0; }, 20000);
+		const QByteArray said = mode + QByteArray(": ") + seen.right(600).toPercentEncoding(" ;=:/,");
+		QVERIFY2(done, said.constData());
+		QVERIFY2(ended.first().first().toInt() == 0, said.constData());
+		/* Decoded off the drawing thread, so placed a moment after. */
+		QVERIFY2(QTest::qWaitFor([&] { return emulator.images().count() == 1; }, 5000), said.constData());
+		const bssh_image_placement_t &placed = emulator.images().placements().first();
+		const QImage shown = emulator.images().image(placed);
+		QCOMPARE(shown.size(), QSize(40, 20));
+		QCOMPARE(shown.pixelColor(5, 5).rgb(), QColor(10, 160, 60).rgb());
+		QCOMPARE(shown.pixelColor(35, 15).rgb(), QColor(200, 30, 40).rgb());
+		QCOMPARE(placed.cols, 4);
+		QCOMPARE(placed.rows, 1);
+	}
+}
+
+/*
+ * The window's size in pixels as the program reads it (TIOCGWINSZ), which
+ * kitten icat needs: at the start and after a resize. Python reads it here,
+ * where kitten may not be installed.
+ */
+void pty_session_test::the_program_is_told_the_size_in_pixels() {
+	const QString python = QStandardPaths::findExecutable(QStringLiteral("python3"));
+	if (python.isEmpty()) QSKIP("python3 is not installed here to read the size");
+	bssh_pty_session session;
+	session.set_term(QStringLiteral("xterm-256color"));
+	session.set_cell_pixels(10, 20);
+	session.set_command({ python, QStringLiteral("-c"),
+	                      QStringLiteral("import fcntl, struct, sys, termios, time\n"
+	                                     "def say():\n"
+	                                     "    print('size', struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, b'0' * 8)), flush=True)\n"
+	                                     "say()\n"
+	                                     "sys.stdin.readline()\n"
+	                                     "say()\n") });
+	QByteArray heard;
+	QObject::connect(&session, &bssh_ssh_session::bytes_received, &session,
+	                 [&](const QByteArray &bytes) { heard += bytes; });
+	session.connect_to_host(QString(), 0, QString());
+	session.open_shell(80, 24);
+	QVERIFY2(QTest::qWaitFor([&] { return heard.contains("(24, 80, 800, 480)"); }, 10000), heard.constData());
+
+	session.set_cell_pixels(9, 18);
+	session.resize(100, 30);
+	session.send("\n");
+	QVERIFY2(QTest::qWaitFor([&] { return heard.contains("(30, 100, 900, 540)"); }, 10000), heard.constData());
 }
 
 void pty_session_test::kitty_itself_decodes_what_the_router_sends() {

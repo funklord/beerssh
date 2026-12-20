@@ -34,6 +34,8 @@ varint_type bssh_varint {
 //  15 history  host: one line that scrolled off the top, by number
 //  16 repaint  host: part of the screen as a terminal draws it, standing for
 //              everything before an offset
+//  17 pixels   client: a cell's size in pixels, before a resize or an
+//              attach; its body is a resize's, width and height
 
 struct bssh_frame {
 	u8           kind;

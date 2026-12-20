@@ -1,0 +1,24 @@
+# Sabotages for the window's size in pixels as a program reads it (project.md
+# sec 7.1, *kitten icat, checked by itself*): the local pty at the start and
+# after a resize, and a kept shell's helper told a cell's size.
+
+[[sabotage]]
+name = "a new shell is told no pixels"
+file = "src/ssh/pty_session.cpp"
+find = "\tsize.ws_xpixel = ushort(qMin(65535, size.ws_col * m_cell_width));\n"
+replace = ""
+expect = "the_program_is_told_the_size_in_pixels"
+
+[[sabotage]]
+name = "a resize forgets the pixels"
+file = "src/ssh/pty_session.cpp"
+find = "\tsize.ws_ypixel = ushort(qMin(65535, rows * m_cell_height));\n"
+replace = ""
+expect = "the_program_is_told_the_size_in_pixels"
+
+[[sabotage]]
+name = "a kept shell's helper drops the cell's size"
+file = "src/session/session_host.c"
+find = "\t\thost->cell_width = columns;\n"
+replace = ""
+expect = "the_shell_is_told_the_size_in_pixels"

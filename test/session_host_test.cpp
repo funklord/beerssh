@@ -9,6 +9,7 @@
 #include "session/session_host.h"
 #include "session/wire.h"
 
+#include <QStandardPaths>
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QFile>
@@ -336,6 +337,29 @@ void session_host_test::a_shell_survives_losing_its_client() {
 	const QByteArray answer = "got:" + shell_pid + ":hello";
 	QVERIFY2(client.wait_for(answer.constData()), client.output.constData());
 	QVERIFY(!client.output.contains("<<JUMP>>"));
+}
+
+/*
+ * A cell's size in pixels, sent ahead of the attach and of a resize, is what
+ * the program reads as the window's size in pixels: kitten icat in a kept
+ * shell needs it. `stty size` cannot say pixels, so python does.
+ */
+void session_host_test::the_shell_is_told_the_size_in_pixels() {
+	if (QStandardPaths::findExecutable(QStringLiteral("python3")).isEmpty()) QSKIP("no python3 to read the size");
+	host_process_t host("stty -echo; while read go; do python3 -c \"import fcntl,struct,termios; "
+	                    "print('px', struct.unpack('HHHH', fcntl.ioctl(0, termios.TIOCGWINSZ, bytes(8))))\"; done");
+	client_t client;
+	QVERIFY(client.connect_to(host.path));
+	uint8_t frame[16];
+	client.send_raw(frame, bssh_wire_put_pixels(frame, sizeof(frame), 10, 20));
+	client.attach(0);
+	client.type("\n");
+	QVERIFY2(client.wait_for("px (24, 80, 800, 480)"), client.output.constData());
+
+	client.send_raw(frame, bssh_wire_put_pixels(frame, sizeof(frame), 9, 18));
+	client.send_raw(frame, bssh_wire_put_resize(frame, sizeof(frame), 100, 30));
+	client.type("\n");
+	QVERIFY2(client.wait_for("px (30, 100, 900, 540)"), client.output.constData());
 }
 
 void session_host_test::output_written_while_detached_arrives_on_return() {

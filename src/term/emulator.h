@@ -538,6 +538,8 @@ public:
 	 * tells it -- and must, or images land with a zero-cell footprint.
 	 */
 	void set_cell_pixels(int width, int height);
+	int cell_pixel_width() const;
+	int cell_pixel_height() const;
 
 	/*
 	 * The media APC (doc/terminal-standards.md, "Proposed: video and
@@ -751,6 +753,9 @@ signals:
 
 	/* An image arrived or was removed; the view repaints. */
 	void images_changed();
+
+	/* The view gave a new size of a cell in pixels, for the program to be told. */
+	void cell_pixels_changed();
 
 	/* A line entered or left the scrollback. */
 	void scrollback_changed();

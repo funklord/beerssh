@@ -98,6 +98,14 @@ size_t bssh_wire_put_resize(uint8_t *out, size_t capacity, uint16_t columns, uin
 	return bssh_wire_put(out, capacity, BSSH_WIRE_RESIZE, body, sizeof(body));
 }
 
+size_t bssh_wire_put_pixels(uint8_t *out, size_t capacity, uint16_t width, uint16_t height) {
+	uint8_t body[4];
+
+	put_u16(body, width);
+	put_u16(body + 2, height);
+	return bssh_wire_put(out, capacity, BSSH_WIRE_PIXELS, body, sizeof(body));
+}
+
 size_t bssh_wire_put_exited(uint8_t *out, size_t capacity, int32_t status) {
 	const uint32_t value = (uint32_t)status;
 	const uint8_t body[4] = { (uint8_t)(value >> 24), (uint8_t)(value >> 16), (uint8_t)(value >> 8),

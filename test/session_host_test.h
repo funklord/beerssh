@@ -18,6 +18,7 @@ private slots:
 	void a_length_past_the_limit_is_refused_at_once();
 	void a_varint_with_a_second_spelling_is_refused();
 	void a_shell_survives_losing_its_client();
+	void the_shell_is_told_the_size_in_pixels();
 	void output_written_while_detached_arrives_on_return();
 	void a_client_too_far_behind_is_told_what_was_lost();
 	void a_client_that_takes_keyframes_is_sent_the_screen_and_the_lines_it_missed();

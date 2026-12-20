@@ -104,8 +104,8 @@ expect = "a_live_client_far_behind_is_sent_the_screen_not_every_byte"
 [[sabotage]]
 name = "the session says its mode after the attach"
 file = "src/model/session.cpp"
-find = "\tsend_output_mode();\n\tm_transport->send(QByteArray(reinterpret_cast<const char *>(frame),\n\t                             int(bssh_wire_put_attach(frame, sizeof(frame), m_resume_client->next,\n\t                                                      uint16_t(m_cols), uint16_t(m_rows)))));\n"
-replace = "\tm_transport->send(QByteArray(reinterpret_cast<const char *>(frame),\n\t                             int(bssh_wire_put_attach(frame, sizeof(frame), m_resume_client->next,\n\t                                                      uint16_t(m_cols), uint16_t(m_rows)))));\n\tsend_output_mode();\n"
+find = "\tsend_output_mode();\n\tsend_cell_pixels();\n\tm_transport->send(QByteArray(reinterpret_cast<const char *>(frame),\n\t                             int(bssh_wire_put_attach(frame, sizeof(frame), m_resume_client->next,\n\t                                                      uint16_t(m_cols), uint16_t(m_rows)))));\n"
+replace = "\tsend_cell_pixels();\n\tm_transport->send(QByteArray(reinterpret_cast<const char *>(frame),\n\t                             int(bssh_wire_put_attach(frame, sizeof(frame), m_resume_client->next,\n\t                                                      uint16_t(m_cols), uint16_t(m_rows)))));\n\tsend_output_mode();\n"
 expect = "a_kept_session_puts_the_lines_it_missed_into_its_scrollback"
 
 # A terminal resized while its link was down, then given a keyframe
