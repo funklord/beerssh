@@ -1,3 +1,11 @@
+beerssh (1.02-028) unstable; urgency=medium
+
+  * On a phone, the question about a file transfer fits the screen: its
+    buttons were past the edge, so no transfer could be allowed there.
+  * The first BeerSSH and beersshd for Android that update themselves.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 14:37:57 +0100
+
 beerssh (1.02-027) unstable; urgency=medium
 
   * kitten icat draws its pictures: programs are told the window's size in
