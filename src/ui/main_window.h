@@ -49,6 +49,7 @@ class bssh_ordered_window;
 class bssh_pane_container;
 class bssh_tab_drop;
 class bssh_pane_bar;
+class bssh_pointer_focus;
 class qtkit_find_bar;
 class sk_key_row;
 class sk_keyboard;
@@ -1365,6 +1366,7 @@ private:
 	 */
 	QPointer<bssh_terminal_view> m_terminal_view;
 	bssh_pane_container *m_panes;
+	bssh_pointer_focus *m_pointer_focus = nullptr;
 
 	/*
 	 * The window's one input mode (sec 8.7), shown in the focused pane's

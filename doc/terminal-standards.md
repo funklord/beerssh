@@ -99,7 +99,7 @@ qtty asks about first it does without when the answer is no.
 | X10 mouse (?9) | xterm | **yes** -- presses only, no modifiers (vterm-patch/0033) | **no** -- legacy CSI M reports not decoded |
 | Normal tracking (?1000) | xterm | **yes** -- gated by sgr-mouse feature | **no** -- uses 1002 instead |
 | Button-event tracking (?1002) | xterm | **yes** -- drag motion forwarded by view | **uses** -- set unconditionally on entry |
-| Any-event tracking (?1003) | xterm | **yes** | **no** -- bare motion deliberately not requested |
+| Any-event tracking (?1003) | xterm | **yes** | **uses** -- on top of ?1002, for highlights and tool tips; given up while the link is behind (project.md 8.857) |
 | UTF-8 coordinates (?1005) | xterm | **yes** | **no** -- not used |
 | SGR encoding (?1006) | xterm | **yes** | **uses** -- SGR decoding; DECRQM asked, but ?1006h sent regardless |
 | urxvt encoding (?1015) | urxvt | **yes** -- urxvt +32 fixed (vterm-patch/0025) | **no** -- not used |
@@ -134,7 +134,7 @@ qtty asks about first it does without when the answer is no.
 | DA1 primary device attributes (CSI c) | VT100 | **yes** -- ?1;2c, with 4 for sixel and 52 where the host may set the clipboard (OSC 52) | **uses** -- sent as reply fence; attribute 4 taken as sixel |
 | DA2 secondary device attributes (CSI > c) | VT220 | **yes** -- answers >0;100;0c | **no** -- not sent |
 | DA3 tertiary device attributes (CSI = c) | VT420 | **yes** -- unit ID answered as zeros, as xterm | **no** -- not sent |
-| DSR status (CSI 5 n) and CPR cursor position (CSI 6 n), DECXCPR (CSI ? 6 n) | VT100 | **yes** -- DECXCPR omits page parameter | **no** -- no CSI 5n/6n |
+| DSR status (CSI 5 n) and CPR cursor position (CSI 6 n), DECXCPR (CSI ? 6 n) | VT100 | **yes** -- DECXCPR omits page parameter | **uses** -- CSI 5 n after a frame, ten a second at most, to tell how far behind the terminal is; no 6n |
 | DECRQM mode query, ANSI and DEC (CSI ? Ps $ p) | VT300 | **yes** -- ANSI form added by vterm-patch/0024; off features say 0 | **uses** -- asks ?1006 ?1004 ?2004 ?2026; DECRPM parsed |
 | DECRQSS setting query (DCS $ q) | VT300 | **yes** -- SGR, DECSTBM, DECSLRM, DECSCUSR, DECSCA only | **no** -- not sent |
 | XTVERSION terminal name and version (CSI > q) | xterm | **yes** -- answers BeerSSH(version) (patch 0006) | **partial** -- sent only when $TMUX set, to confirm tmux |

@@ -24,3 +24,20 @@ file = "src/ui/terminal_view.cpp"
 find = "\tif (!m_focus_follows_mouse) return;"
 replace = "\treturn;"
 expect = "hovering_a_tiled_pane_moves_focus_to_it"
+
+# The enter event can be lost, and the look that makes up for it is a timer
+# nothing else would miss.
+[[sabotage]]
+name = "a missed enter is never made up for"
+file = "src/ui/pointer_focus.cpp"
+find = "\tm_timer.start();"
+replace = "\tm_timer.stop();"
+expect = "a_missed_enter_is_made_up_for_by_looking"
+
+# A pointer at rest must not take back what the keyboard chose.
+[[sabotage]]
+name = "a resting pointer takes the keyboard back"
+file = "src/ui/pointer_focus.cpp"
+find = "\tif ((at - m_at).manhattanLength() < QApplication::startDragDistance()) return;"
+replace = ""
+expect = "a_missed_enter_is_made_up_for_by_looking"

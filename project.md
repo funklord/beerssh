@@ -9795,6 +9795,15 @@ a tab dragged to the end of a two-tab bar would tear itself out mid-reorder.
   was focused when it opened, not the last one the pointer crossed on the
   way down to it (opening it again from another pane moves it there).
   `layout_test` `hover_leaves_a_text_field_and_the_find_bar_its_pane`.
+  **The enter event is not trusted alone (the holder, 2026-12-21: it "can
+  miss events and have the wrong terminal").** While a terminal has the
+  keyboard, `ui/pointer_focus.cpp` looks four times a second at where the
+  pointer is, and gives the keyboard to the pane under it. Only once the
+  pointer has moved, by more than a drag's threshold, since the focus last
+  did: one resting over another pane does not undo a pane chosen from the
+  keyboard. Not while a button is held or a menu is open, and never away from
+  a text field, a list or a dialog. On Wayland a program knows only the last
+  place it was told, so there it mends a refused enter and not a lost one.
   **Open, the holder's: a delay before a hovered pane takes focus.** The
   two limits cover a text field and the find bar. The menu bar was the
   other case, its Paste landing in whichever shell was crossed on the way

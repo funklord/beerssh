@@ -116,6 +116,7 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "ui/key_page.h"
 #include "model/key_ring.h"
 #include "model/preset.h"
+#include "ui/pointer_focus.h"
 #include "ui/preset_editor.h"
 #include "term/colour_scheme.h"
 #include "softkeys/key_row_layout.h"
@@ -2505,6 +2506,10 @@ void bssh_main_window::apply_device_settings() {
 	/* Drawn at the next paint of every view; repainted below. */
 	const bool box_was = bssh_terminal_view::draws_box_characters();
 	bssh_terminal_view::set_draw_box_characters(settings.draw_box_characters());
+
+	/* And where the enter event is lost, by looking (pointer_focus.h). */
+	if (!m_pointer_focus) m_pointer_focus = new bssh_pointer_focus(this);
+	m_pointer_focus->set_on(follows);
 
 	if (m_panes) {
 		for (bssh_terminal_view *view : m_panes->views()) {

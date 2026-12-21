@@ -16192,6 +16192,73 @@ void layout_test::hovering_a_tiled_pane_moves_focus_to_it() {
 	while (shared->count() > 0) shared->close(shared->at(0));
 }
 
+/* An enter event that never arrives, as the platform sometimes loses one. */
+class enter_eater : public QObject {
+public:
+	int eaten = 0;
+	bool eventFilter(QObject *, QEvent *event) override {
+		if (event->type() != QEvent::Enter) return false;
+		++eaten;
+		return true;
+	}
+};
+
+void layout_test::a_missed_enter_is_made_up_for_by_looking() {
+	bssh_session_registry *shared = bssh_session_registry::shared();
+	const bool original = bssh_app_settings().focus_follows_mouse();
+	bssh_app_settings().set_focus_follows_mouse(true);
+	const auto restore = qScopeGuard([original] { bssh_app_settings().set_focus_follows_mouse(original); });
+	{
+		bssh_main_window window;
+		window.resize(900, 600);
+		window.show();
+		QVERIFY(QTest::qWaitForWindowExposed(&window));
+		window.activateWindow();
+		QVERIFY(QTest::qWaitForWindowActive(&window));
+
+		bssh_session *left = window.registry()->create(named(QStringLiteral("left")));
+		window.adopt_session(left);
+		bssh_session *right = window.registry()->create(named(QStringLiteral("right")));
+		window.drop_session_on(right, window.panes()->focused_session(), bssh_layout_manager::EDGE_RIGHT);
+		QCoreApplication::processEvents();
+		bssh_terminal_view *left_view = window.panes()->view_for(left);
+		bssh_terminal_view *right_view = window.panes()->view_for(right);
+		QVERIFY(left_view && right_view);
+		enter_eater eater;
+		left_view->installEventFilter(&eater);
+		right_view->installEventFilter(&eater);
+
+		const QPoint middle = left_view->mapToGlobal(left_view->rect().center());
+		const QPoint over = right_view->mapToGlobal(right_view->rect().center());
+		QCursor::setPos(middle);
+		left_view->setFocus();
+		QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget *>(left_view));
+
+		/* Gone over to the other pane, and nobody said so. */
+		QCursor::setPos(over);
+		QTRY_COMPARE_WITH_TIMEOUT(window.panes()->focused_session(), right, 3000);
+		QCOMPARE(QApplication::focusWidget(), static_cast<QWidget *>(right_view));
+
+		/* A pane chosen from the keyboard stays chosen under a pointer that
+		 * rests over another, or is only nudged. */
+		left_view->setFocus();
+		QTest::qWait(700);
+		QCursor::setPos(over + QPoint(2, 2));
+		QTest::qWait(700);
+		QCOMPARE(window.panes()->focused_session(), left);
+
+		/* And with the setting off, nothing follows. */
+		bssh_app_settings().set_focus_follows_mouse(false);
+		window.apply_device_settings();
+		left_view = window.panes()->view_for(left);
+		left_view->setFocus();
+		QCursor::setPos(over + QPoint(60, 60));
+		QTest::qWait(700);
+		QCOMPARE(window.panes()->focused_session(), left);
+	}
+	while (shared->count() > 0) shared->close(shared->at(0));
+}
+
 void layout_test::hover_leaves_a_text_field_and_the_find_bar_its_pane() {
 	/*
 	 * With focus following the pointer, a window-level panel is reached

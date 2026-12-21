@@ -512,6 +512,7 @@ private slots:
 	void a_moved_session_asks_the_window_it_is_in();
 	void closing_a_window_leaves_the_other_windows_sessions_alone();
 	void hovering_a_tiled_pane_moves_focus_to_it();
+	void a_missed_enter_is_made_up_for_by_looking();
 	void a_tiled_session_leaves_the_tab_bar();
 	void a_drop_with_no_room_keeps_an_arrangement_it_cannot_join();
 	void a_pane_dropped_on_the_tab_bar_becomes_a_tab();
