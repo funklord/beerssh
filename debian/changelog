@@ -1,3 +1,10 @@
+beerssh (1.02-029) unstable; urgency=medium
+
+  * The terminal under the mouse has the keyboard, also where the desktop did
+    not say that the pointer had come over it: BeerSSH now looks for itself.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 21 Dec 2026 17:10:34 +0100
+
 beerssh (1.02-028) unstable; urgency=medium
 
   * On a phone, the question about a file transfer fits the screen: its
