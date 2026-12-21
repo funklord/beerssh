@@ -19,12 +19,12 @@ Refuses a versionCode that does not exceed the one OUTDIR already offers:
 Android will not install it as an update. And an APK with no updater in it.
 
 latest.txt is signed by the program's publishing key, ECDSA P-256 with
-SHA-256 over every byte before its last line; openssl asks for the key's
-passphrase on the terminal, which makes this the holder's step. Nothing in
-OUTDIR changes where the key cannot sign, or where its signature does not
-verify by the half the app carries. Older packages are left, since a phone
-may be downloading one; delete them by name. Copy OUTDIR's contents up,
-latest.txt last.
+SHA-256 over every byte before its last line. The key has no passphrase, so
+that a release needs nobody at a terminal. Nothing in OUTDIR changes where
+the key cannot sign, or where its signature does not verify by the half the
+app carries. Older packages are left, since a phone may be downloading one;
+delete them by name. ~/.claude/tool/android-publish
+puts OUTDIR's offer on the server, latest.txt last.
 
 After fuzzypickles' tool of the same name, whose offers are of the same form.
 """
@@ -63,14 +63,13 @@ def signed(text, private, public):
 	"""text with its last line added: the signature of all before it."""
 	if not os.path.isfile(private):
 		sys.exit("update_out: cannot sign: there is no %s.\n"
-		         "update_out:   The holder makes it, once: make android-publish-key" % private)
+		         "update_out:   make android-publish-key makes it, once" % private)
 	with tempfile.TemporaryDirectory() as work:
 		plain, sig = os.path.join(work, "plain"), os.path.join(work, "sig")
 		with open(plain, "wb") as f:
 			f.write(text)
 		if subprocess.run(["openssl", "dgst", "-sha256", "-sign", private, "-out", sig, plain]).returncode:
-			sys.exit("update_out: cannot sign with %s: no passphrase, or a wrong one. Nothing is offered.\n"
-			         "update_out:   The holder runs, in a terminal: make android-update-sign" % private)
+			sys.exit("update_out: cannot sign with %s. Nothing is offered." % private)
 		if subprocess.run(["openssl", "dgst", "-sha256", "-verify", public, "-signature", sig, plain],
 		                  stdout=subprocess.DEVNULL).returncode:
 			sys.exit("update_out: %s is not the other half of %s, which the app carries. Nothing is offered."

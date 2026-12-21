@@ -7880,7 +7880,10 @@ name and is on by default. kitty's documents were read from its source
   (`kitten_puts_and_fetches_a_tree`, which skips without kitty installed):
   a tree with a link, both ways, compared with `diff -r`. It found two faults
   no test of ours could: base64 with padding, which kitten refuses, and links
-  sent with their targets made absolute.
+  sent with their targets made absolute. On the API 36 emulator the question
+  was wider than the screen, its buttons past the edge: it is now
+  `ui/transfer_question.cpp`, the whole screen on touch, with paths cut in the
+  middle, and `every_touch_surface_fits_a_phone` holds it.
 - **Drag and drop** (`model/tty_drag.cpp`, the desktop half in
   `terminal_view.cpp`). Where a program has asked for drops they are its, and
   Shift drops the terminal's way (paste, or the files menu of sec 6.4), as
@@ -23293,7 +23296,11 @@ classes for both), and writes what the holder's server offers to
 APK named by its versionCode, a signed `latest.txt`, and an `index.html` to
 open on the phone the first time. `tool/update_out.py` reads the package from
 the APK and refuses a versionCode not above what the directory already
-offers. Copying up is the holder's, `latest.txt` last.
+offers. `~/.claude/tool/android-publish` puts it on the server, `latest.txt`
+last, and fetches it back; the session that releases does both, after trying
+the build on an emulator (the holder, 2026-12-21: a step of theirs in each
+release "defeats the purpose of the auto-update feature"). `index.html` stays
+behind: the first install goes by beersshd or adb.
 
 An updating build is a copy of the program's package source with the classes,
 the install permission, the URL (`http://vibes.se/<program>/update/`), the
@@ -23302,7 +23309,11 @@ publishing key's public half and a provider added
 host in the clear. The provider starts with the process and starts the
 checks: `latest.txt` a minute after the app starts and every six hours
 while it runs -- hours that count the phone's sleep since 2026-12-14, when one
-`Thread.sleep` of six came round in about eleven on the Fold. A higher
+`Thread.sleep` of six came round in about eleven on the Fold. An offer that
+cannot be fetched is asked for again after 15 minutes: Android 16 cuts the
+network of an app that has left the screen with no service in front, so one
+opened for less than a minute failed its check and waited the six hours
+(2026-12-21). A higher
 versionCode is downloaded on an unmetered network only and offered in a
 notification whose tap opens Android's installer. **Every other build -- the
 plain one, the Play bundle, whose policy forbids an app updating itself --
@@ -23327,10 +23338,10 @@ Both keys are each program's own, in `~/.android-keys` and in no tree:
   first updating build does not install over them: each has to be
   uninstalled once, which erases its hosts, keys and kept scrollback.** The
   holder has said to make that move in the first updating build.
-- `<program>-publish.pem` signs `latest.txt`. The holder makes it once
-  (`make android-publish-key`) and types its passphrase to publish, so
-  `make android-update` ends by asking, and `make android-update-sign` is that
-  step alone. Its public half is committed in `packaging/android-update/`;
+- `<program>-publish.pem` signs `latest.txt` (`make android-publish-key`). It
+  has had no passphrase since 2026-12-21, so that a release needs nobody at a
+  terminal; the server and the network, which it guards against, do not have
+  it. Its public half is committed in `packaging/android-update/`;
   until it is, an updating build is refused.
 
 `tool/test_update.py` has the app's own reader, compiled on the host, believe

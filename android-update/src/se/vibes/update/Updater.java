@@ -81,6 +81,15 @@ public final class Updater {
 	 * Slept in minutes, and the deadline read from elapsedRealtime.
 	 */
 	private static final long NAP_MS = 60L * 1000;
+	/*
+	 * Where latest.txt could not be fetched. Android 16 cuts the network of an
+	 * app that left the screen with no service in front, so an app opened for
+	 * less than a minute failed its first check, and six hours on it was as
+	 * likely to be away again (seen on the emulator, 2026-12-21). Past due, the
+	 * check comes within a nap of the app being back. Only for this small file:
+	 * a download that fails is tens of megabytes, and waits the six hours.
+	 */
+	private static final long RETRY_MS = 15L * 60 * 1000;
 	static final String APK_NAME = "update.apk";
 	static final String APK_TYPE = "application/vnd.android.package-archive";
 
@@ -123,10 +132,8 @@ public final class Updater {
 					}
 					due = SystemClock.elapsedRealtime() + CHECK_EVERY_MS;
 					try {
-						check(ctx, url, key);
+						if (!check(ctx, url, key)) due = SystemClock.elapsedRealtime() + RETRY_MS;
 					} catch (Exception e) {
-						/* An unreachable server is the common case on a
-						 * phone, and the next check is six hours away. */
 						Log.i(TAG, "no update from " + url + ": " + e + "; looked for again in six hours");
 					}
 				}
@@ -140,9 +147,17 @@ public final class Updater {
 		return new File(ctx.getFilesDir(), "update");
 	}
 
+	/* False where the server did not give its offer, to be asked again sooner. */
 	@SuppressWarnings("deprecation") /* signingInfo is empty for a file before Android 13 */
-	private static void check(Context ctx, String url, String key) throws Exception {
-		UpdateOffer offer = UpdateOffer.read(fetchSmall(new URL(url + "latest.txt")), key, ctx.getPackageName());
+	private static boolean check(Context ctx, String url, String key) throws Exception {
+		byte[] said;
+		try {
+			said = fetchSmall(new URL(url + "latest.txt"));
+		} catch (IOException e) {
+			Log.i(TAG, "no answer from " + url + ": " + e + "; asked again in 15 minutes");
+			return false;
+		}
+		UpdateOffer offer = UpdateOffer.read(said, key, ctx.getPackageName());
 		PackageInfo own = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), PackageManager.GET_SIGNATURES);
 		File d = dir(ctx);
 		File apk = new File(d, APK_NAME);
@@ -155,7 +170,7 @@ public final class Updater {
 			           + " installed: nothing newer");
 			apk.delete();
 			cancel(ctx);
-			return;
+			return true;
 		}
 		if (apk.length() != offer.size || !digest(apk).equals(offer.sha256)) {
 			/* One offered before and not the one named now goes, with its
@@ -165,7 +180,7 @@ public final class Updater {
 			ConnectivityManager cm = ctx.getSystemService(ConnectivityManager.class);
 			if (cm != null && cm.isActiveNetworkMetered()) {
 				Log.i(TAG, "version " + offer.version + " waits for an unmetered network");
-				return;
+				return true;
 			}
 			if (!d.isDirectory() && !d.mkdirs()) throw new IOException("cannot make " + d);
 			download(new URL(url + offer.apk), part, offer.size, offer.sha256);
@@ -176,10 +191,11 @@ public final class Updater {
 			apk.delete();
 			cancel(ctx);
 			Log.w(TAG, offer.apk + " is not offered, and deleted: " + wrong);
-			return;
+			return true;
 		}
 		Log.i(TAG, "version " + offer.version + " is here and checked");
 		notifyReady(ctx, offer.version);
+		return true;
 	}
 
 	/* Why a download is not this app's update, or null. */

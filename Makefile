@@ -2226,14 +2226,15 @@ android-sshd-aab android-sshd-screenshots android-sshd-store-screenshots:
 # built to update itself from its ANDROID_UPDATE_URL (android-update/), and
 # what the holder's server offers written to ANDROID_UPDATE_OUT by
 # tool/update_out.py: the APK, latest.txt, and the page that installs it from
-# the phone's browser the first time. Copy latest.txt up last. Raise
-# VERSION's build for each one put up.
+# the phone's browser the first time. ~/.claude/tool/android-publish puts it
+# up, once the build has been tried on an emulator over the one before it.
+# Raise VERSION's build for each one put up.
 #
 # Each program has two keys of its own, outside any tree, in ANDROID_KEYS:
 # <program>-release.jks signs the APK, as every later one must be signed too,
-# its password beside it in .pass; <program>-publish.pem signs latest.txt. That
-# one's passphrase is the holder's and written nowhere, so signing is the last
-# step and one for a terminal: android-update-sign is that step alone.
+# its password beside it in .pass; <program>-publish.pem signs latest.txt, and
+# has no passphrase, so that a release needs nobody at a terminal.
+# android-update-sign is the signing alone.
 ANDROID_KEYS ?= $(HOME)/.android-keys
 ANDROID_UPDATE_OUT ?= build-android-update
 ANDROID_UPDATE_SERVER ?= http://vibes.se
@@ -2262,9 +2263,8 @@ android-update-offer:
 		$$(ls -d $(ANDROID_SDK_ROOT)/build-tools/* | tail -1)/aapt2 $(ANDROID_UPDATE_OUT)/$(ANDROID_PROGRAM) \
 		$(ANDROID_PUBLISH_KEY) $(ANDROID_PUBLISH_PUBLIC)
 
-# The holder's, once for each program: asks for a passphrase, written
-# nowhere, and never replaces a key that is there. Losing it costs one
-# install by hand.
+# Once for each program: a key without a passphrase, never replacing one that
+# is there. Losing it costs one install by hand.
 android-publish-key:
 	$(MAKE) --no-print-directory android-publish-key-one
 	$(MAKE) --no-print-directory android-publish-key-one $(SSHD_ANDROID)
@@ -2272,10 +2272,8 @@ android-publish-key:
 android-publish-key-one:
 	@test ! -e "$(ANDROID_PUBLISH_KEY)" || { \
 		echo "android: $(ANDROID_PUBLISH_KEY) is there already, and is not replaced" >&2; exit 1; }
-	@echo "The key that signs what $(ANDROID_PROGRAM)'s phones are offered; its passphrase, twice:"
 	@umask 077; mkdir -p $(ANDROID_KEYS) && \
-	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out $(ANDROID_PUBLISH_KEY)
-	@echo "Once more, to take its public half out:"
+	openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out $(ANDROID_PUBLISH_KEY)
 	@mkdir -p $(dir $(ANDROID_PUBLISH_PUBLIC))
 	@openssl pkey -in $(ANDROID_PUBLISH_KEY) -pubout -out $(ANDROID_PUBLISH_PUBLIC)
 	@chmod 644 $(ANDROID_PUBLISH_PUBLIC); echo "android: $(ANDROID_PUBLISH_PUBLIC) goes into the tree: commit it"
@@ -2317,7 +2315,7 @@ android-update-source:
 	*) echo "android: an updating build belongs in a build directory ending in -update, not $(ANDROID_BUILD_DIR)" >&2; exit 1 ;; esac
 	@test -r "$(ANDROID_PUBLISH_PUBLIC)" || { \
 		echo "android: a self-updating build carries $(ANDROID_PUBLISH_PUBLIC), and there is none." >&2; \
-		echo "android:   The holder makes the key, once: make android-publish-key" >&2; exit 1; }
+		echo "android:   It is the public half of the publishing key: make android-publish-key" >&2; exit 1; }
 	@test -n "$(ANDROID_KEYSTORE)" -a -r "$(ANDROID_KEYSTORE)" || { \
 		echo "android: a self-updating build needs the key every later update is signed with too," >&2; \
 		echo "android:   and there is no $(or $(ANDROID_KEYSTORE),ANDROID_KEYSTORE). make android-release-key makes it." >&2; exit 1; }
