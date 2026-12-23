@@ -1587,9 +1587,24 @@ void sshd_test::a_reverse_link_serves_home_and_dials_again() {
 	const QString line = bssh_sshd_reverse::authorized_line_for(config.key_path, config.listen_port, &error);
 	QVERIFY2(!line.isEmpty(), qPrintable(error));
 	QVERIFY(line.startsWith(QStringLiteral("restrict,port-forwarding,permitlisten=\"localhost:%1\","
-	                                       "command=\"/bin/false\" ssh-ed25519 ").arg(config.listen_port)));
+	                                       "permitopen=\"127.0.0.1:1\",command=\"/bin/false\" ssh-ed25519 ")
+	                                .arg(config.listen_port)));
 	QVERIFY(write_file(m_config + QStringLiteral("/home_authorized_keys"), line.toUtf8() + "\n"));
 	if (!start_home(config.port, home_key)) QSKIP("OpenSSH's sshd would not run as this user here");
+
+	/*
+	 * And home says so: with this end's key, a connection opened from home
+	 * to home's own sshd is refused. Without permitopen it answered, since
+	 * port-forwarding after restrict allows both directions.
+	 */
+	QByteArray opened;
+	QStringList open_args = client_options(config.key_path);
+	open_args << QStringLiteral("-p") << QString::number(config.port) << QStringLiteral("-W")
+	          << QStringLiteral("127.0.0.1:%1").arg(config.port)
+	          << QStringLiteral("%1@127.0.0.1").arg(user_name());
+	client(QStringLiteral("ssh"), open_args, QByteArray(), &opened);
+	QVERIFY2(!opened.contains("SSH-2.0-"), opened.constData());
+	QVERIFY2(opened.contains("prohibited") || opened.contains("forwarding failed"), opened.constData());
 
 	bssh_sshd_reverse link;
 	QStringList log;
@@ -1618,6 +1633,49 @@ void sshd_test::a_reverse_link_serves_home_and_dials_again() {
 	QVERIFY(!link.up());
 	QMutexLocker lock(&log_mutex);
 	QVERIFY2(log.filter(QStringLiteral("Reverse link up")).size() == 2, qPrintable(log.join(u'\n')));
+}
+
+/* Descriptors this process holds now; -1 where that cannot be counted. */
+static int open_descriptors() {
+	const QDir fds(QStringLiteral("/proc/self/fd"));
+	return fds.exists() ? int(fds.entryList(QDir::NoDotAndDotDot | QDir::AllEntries | QDir::System).size()) : -1;
+}
+
+/*
+ * A link home refuses, dialling again and again as it does before the key
+ * line is put there, leaves no descriptor behind: libssh does not close a
+ * socket handed to it, and each refusal lost one.
+ */
+void sshd_test::a_refused_link_leaves_no_descriptor_behind() {
+	if (openssh_server().isEmpty()) QSKIP("OpenSSH's sshd is not installed");
+	if (open_descriptors() < 0) QSKIP("no /proc/self/fd to count descriptors in");
+	if (!start_server()) QSKIP("the OpenSSH client is not installed");
+	const QString home_key = m_config + QStringLiteral("/home_host");
+	QCOMPARE(client(QStringLiteral("ssh-keygen"), {QStringLiteral("-q"), QStringLiteral("-t"),
+	         QStringLiteral("ed25519"), QStringLiteral("-N"), QString(), QStringLiteral("-f"), home_key}), 0);
+	bssh_sshd_reverse_config_t config;
+	config.host = "127.0.0.1";
+	config.port = free_port();
+	config.user = user_name().toUtf8();
+	config.key_path = m_config + QStringLiteral("/reverse_key");
+	config.known_hosts_path = m_config + QStringLiteral("/reverse_known");
+	config.listen_port = free_port();
+	/* Home knows no key of this end's. */
+	QVERIFY(write_file(m_config + QStringLiteral("/home_authorized_keys"), QByteArray()));
+	if (!start_home(config.port, home_key)) QSKIP("OpenSSH's sshd would not run as this user here");
+
+	const int before = open_descriptors();
+	bssh_sshd_reverse link;
+	std::atomic<int> refused{0};
+	connect(&link, &bssh_sshd_reverse::logged, &link, [&](const QString &text) {
+		if (text.contains(QStringLiteral("refused this key"))) ++refused;
+	}, Qt::DirectConnection);
+	QString error;
+	QVERIFY2(link.start(config, m_server.get(), &error), qPrintable(error));
+	/* The first refusal, then one after 2 s and one after 4 more. */
+	QTRY_VERIFY_WITH_TIMEOUT(refused.load() >= 3, 20000);
+	link.stop();
+	QCOMPARE(open_descriptors(), before);
 }
 
 void sshd_test::a_reverse_link_refuses_home_with_another_key() {

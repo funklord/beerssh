@@ -63,6 +63,7 @@ private slots:
 	/* The reverse link (src/sshd/reverse.h), against OpenSSH's sshd as home. */
 	void a_reverse_link_serves_home_and_dials_again();
 	void a_reverse_link_refuses_home_with_another_key();
+	void a_refused_link_leaves_no_descriptor_behind();
 
 private:
 	bool start_server(long exchange_seconds = 30, const QByteArray &session_helper = QByteArray());

@@ -108,6 +108,8 @@ private:
 	std::atomic<bool> m_running{false};
 	std::atomic<bool> m_up{false};
 	std::mutex m_lifecycle;
+	std::mutex m_socket_mutex;
+	int m_socket = -1;   /* the connection to home while one stands, for stop() */
 };
 
 #endif /* BSSH_SSHD_REVERSE_H */

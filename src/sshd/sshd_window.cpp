@@ -236,7 +236,9 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	auto *reverse_form = new QFormLayout;
 	auto *home = new QLineEdit(settings.value(QStringLiteral("reverse_host")).toString());
 	home->setObjectName(QStringLiteral("sshd-reverse-host"));
-	home->setPlaceholderText(tr("vibes.se"));
+	/* A hint, not a name: on Android's style a placeholder reads as a value, and
+	 * a real host name there looked set when it was not. */
+	home->setPlaceholderText(tr("a server's name or address"));
 	connect(home, &QLineEdit::editingFinished, this, [this, home] {
 		QSettings().setValue(QStringLiteral("reverse_host"), home->text().trimmed());
 		refresh();

@@ -23619,8 +23619,17 @@ asked how beersshd could keep a way in up from outside the home network,
   key later is refused and the link stays down until that file's line is
   removed. Only that file is consulted: not `/etc/ssh`, not `~/.ssh/config`.
 - **The key's line for home is written to need nothing more than this**:
-  `restrict,port-forwarding,permitlisten="localhost:2201",command="/bin/false"`
-  before the public key -- no shell, no other forwarding, one port. The
+  `restrict,port-forwarding,permitlisten="localhost:2201",permitopen="127.0.0.1:1",command="/bin/false"`
+  before the public key -- no shell, no other forwarding, one port.
+  **`permitopen` was missing from 61cd6e8's line**, found by review the same
+  day and measured against OpenSSH 10.0: `port-forwarding` after `restrict`
+  allows both directions and `permitlisten` bounds only `-R`, so the key
+  could open a connection from home to anything home reaches (`ssh -W` to
+  home's own sshd answered with its greeting). `permitopen="none"` makes
+  sshd refuse the whole line, so it names tcpmux's port on home's loopback,
+  where nothing serves; `-W` is then "administratively prohibited" and `-R`
+  stands. A line already pasted at home from that build wants the option
+  added by hand. The
   desktop prints it at start, the app shows it with *Copy the key line*.
   `localhost` keeps home's port on home's loopback unless home's
   `GatewayPorts` says otherwise.
@@ -23634,6 +23643,18 @@ asked how beersshd could keep a way in up from outside the home network,
   machine at home `sftp -J home -P 2201 localhost`, or a BeerSSH host
   `localhost`, port 2201, with home as its jump host.
 
+- **Faults the same review found and fixed**: libssh does not close a socket
+  handed to it with `SSH_OPTIONS_FD`, so each dial leaked one, a refused link
+  redialling every minute about 1,400 a day (`a_refused_link_leaves_no_
+  descriptor_behind` counts them); `stop()` waited out libssh's 20 s
+  timeouts on a half-open connection, now ended by shutting the socket down;
+  a tunnel with nothing to wait for left in the poll set spun a core; and a
+  failed `adopt()` left its descriptor queued as well as returned.
+- **Known, and left**: every login through home is one peer, `via HOST`, to
+  the password throttle and the waiting-logins limit, so somebody else on
+  home's machine who can reach its loopback port can use those up for the
+  owner's logins through home too. No worse than anyone on the LAN.
+
 **Measured, 2026-12-23**, against OpenSSH's sshd at 127.0.0.1 run as this
 user: refused until the line was in home's file, then up by itself at the
 next redial; 60 MB down and 40 MB up through home's port in 2.3 s, both
@@ -23645,7 +23666,11 @@ home_it_serves_without_wifi` the app's start with no Wi-Fi;
 `tool/sabotage/reverse-link.toml` breaks each. **Not measured**: a link
 whose packets vanish rather than close (sec 12.3's `check-keepalive`
 container, whose options these are), a carrier's NAT, and the app on a
-phone at all.
+phone at all. **Since measured on the API 36 emulator** (arm64 build under
+translation) with Wi-Fi off: the app started serving on 127.0.0.1 alone,
+dialled a sshd on the emulator's host, kept its key, and an `sftp` at "home"
+through port 22201 listed the phone's storage; Wi-Fi coming back was listened
+on too, and the link stood. Not yet a real phone, nor a carrier's network.
 
 **Rejected:**
 - **fuzznet's relay** (its secs 621 to 624: hellos keep a NAT's mapping,

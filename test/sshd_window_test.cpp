@@ -548,7 +548,7 @@ void sshd_window_test::with_a_way_in_from_home_it_serves_without_wifi() {
 
 	/* The line for home is there before anything starts, and allows the one port. */
 	const QString line = child<QLineEdit>(window, "sshd-reverse-line")->text();
-	QVERIFY2(line.startsWith(QStringLiteral("restrict,port-forwarding,permitlisten=\"localhost:22201\",")),
+	QVERIFY2(line.startsWith(QStringLiteral("restrict,port-forwarding,permitlisten=\"localhost:22201\",permitopen=")),
 	         qPrintable(line));
 	QVERIFY(QFile::exists(platform.data_directory() + QStringLiteral("/reverse_ed25519_key")));
 

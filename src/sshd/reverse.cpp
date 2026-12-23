@@ -76,6 +76,15 @@ ssh_key prepare_key(const QString &path, QString *error) {
 	return key;
 }
 
+/*
+ * The line for home's authorized_keys. port-forwarding after restrict turns
+ * BOTH directions back on, and permitlisten bounds only -R: without a
+ * permitopen the key could open a connection from home to anything home
+ * reaches, its LAN and its own loopback services, measured against OpenSSH
+ * 10.0 (ssh -W to home's sshd answered). "none" is refused in a key line,
+ * which then lets nothing in at all, so it names a port nothing serves:
+ * tcpmux's, on home's loopback.
+ */
 QString line_for(ssh_key key, int listen_port) {
 	char name[256] = "";
 	if (::gethostname(name, sizeof name - 1) != 0) std::strcpy(name, "localhost");
@@ -83,7 +92,8 @@ QString line_for(ssh_key key, int listen_port) {
 	if (ssh_pki_export_pubkey_base64(key, &base64) != SSH_OK) return QString();
 	const QString type = QString::fromLatin1(ssh_key_type_to_char(ssh_key_type(key)));
 	const QString line = QStringLiteral(
-	        "restrict,port-forwarding,permitlisten=\"%1:%2\",command=\"/bin/false\" %3 %4 beersshd@%5")
+	        "restrict,port-forwarding,permitlisten=\"%1:%2\",permitopen=\"127.0.0.1:1\","
+	        "command=\"/bin/false\" %3 %4 beersshd@%5")
 	        .arg(QLatin1String(LISTEN_ADDRESS)).arg(listen_port)
 	        .arg(type, QString::fromLatin1(base64), QString::fromLocal8Bit(name));
 	ssh_string_free_char(base64);
@@ -315,6 +325,20 @@ void bssh_sshd_reverse::stop() {
 	m_stopping = true;
 	const char byte = 0;
 	(void)!::write(m_wake[1], &byte, 1);
+	/*
+	 * The exchange, the login and the listen block in libssh, up to their
+	 * timeout each, and the wake pipe is not among what they wait on; a
+	 * half-open connection after a network change held a stop (and the
+	 * main thread joining it) that long. Shutting the socket down returns
+	 * them at once. Under the lock close_socket() takes, so what is shut
+	 * down is never a descriptor already closed and given to something
+	 * else. The name lookup before the connect still blocks, for as long
+	 * as the resolver takes.
+	 */
+	{
+		std::lock_guard<std::mutex> lock(m_socket_mutex);
+		if (m_socket >= 0) ::shutdown(m_socket, SHUT_RDWR);
+	}
 	m_thread.join();
 	::close(m_wake[0]);
 	::close(m_wake[1]);
@@ -377,10 +401,26 @@ bool bssh_sshd_reverse::link_once(int *stood_seconds) {
 	socket_t socket = fd;
 	ssh_options_set(session, SSH_OPTIONS_FD, &socket);
 
+	/*
+	 * libssh does not close a socket it was handed (SSH_OPTIONS_FD): its
+	 * disconnect only forgets it. So it is closed here, after the session
+	 * is gone; left to libssh, each redial lost a descriptor, and a link
+	 * refused once a minute ran a phone out of them in a day.
+	 */
+	{
+		std::lock_guard<std::mutex> lock(m_socket_mutex);
+		m_socket = fd;
+	}
+	auto close_socket = [&] {
+		std::lock_guard<std::mutex> lock(m_socket_mutex);
+		m_socket = -1;
+		::close(fd);
+	};
 	auto give_up = [&](const QString &line) {
 		if (!m_stopping) emit logged(line);
 		ssh_disconnect(session);
 		ssh_free(session);
+		close_socket();
 		return false;
 	};
 
@@ -461,7 +501,14 @@ bool bssh_sshd_reverse::link_once(int *stood_seconds) {
 			short events = 0;
 			if (!tunnel.fd_eof && tunnel.to_channel.size() < BACKLOG) events |= POLLIN;
 			if (!tunnel.to_fd.isEmpty()) events |= POLLOUT;
-			fds.push_back({tunnel.fd, events, 0});
+			/*
+			 * Waiting on nothing from it -- its end closed, what it said
+			 * held by home's window -- it is left out: a socket whose peer
+			 * has closed reports POLLHUP whatever was asked, and in the
+			 * set it woke this loop at once, over and over, a core spun
+			 * until home's window opened.
+			 */
+			fds.push_back({events ? tunnel.fd : -1, events, 0});
 		}
 		const auto next_ignore = ignored_at + std::chrono::seconds(IGNORE_EVERY_S);
 		const long long until = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -552,5 +599,6 @@ bool bssh_sshd_reverse::link_once(int *stood_seconds) {
 	}
 	ssh_disconnect(session);
 	ssh_free(session);
+	close_socket();
 	return true;
 }

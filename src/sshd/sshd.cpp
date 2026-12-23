@@ -586,12 +586,13 @@ void bssh_sshd::accept_loop() {
 bool bssh_sshd::adopt(int fd, const QString &peer) {
 	std::lock_guard<std::mutex> lifecycle(m_lifecycle);
 	if (!running() || m_stopping) return false;
-	{
-		std::lock_guard<std::mutex> lock(m_mutex);
-		m_adopted.push_back({fd, peer});
-	}
+	std::lock_guard<std::mutex> lock(m_mutex);
+	m_adopted.push_back({fd, peer});
 	const char byte = 1;
-	return ::write(m_wake[1], &byte, 1) == 1;
+	if (::write(m_wake[1], &byte, 1) == 1) return true;
+	/* Not taken after all: the caller keeps it, and closes it once. */
+	m_adopted.pop_back();
+	return false;
 }
 
 void bssh_sshd::take_adopted(void *bind_handle) {

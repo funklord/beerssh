@@ -25,8 +25,8 @@ expect = "a_reverse_link_serves_home_and_dials_again"
 [[sabotage]]
 name = "home's line lets the key listen anywhere"
 file = "src/sshd/reverse.cpp"
-find = "\"restrict,port-forwarding,permitlisten=\\\"%1:%2\\\",command=\\\"/bin/false\\\" %3 %4 beersshd@%5\""
-replace = "\"restrict,port-forwarding,command=\\\"/bin/false\\\" %3 %4 beersshd@%5\""
+find = "\"restrict,port-forwarding,permitlisten=\\\"%1:%2\\\",permitopen=\\\"127.0.0.1:1\\\",\""
+replace = "\"restrict,port-forwarding,permitopen=\\\"127.0.0.1:1\\\",\""
 expect = "a_reverse_link_serves_home_and_dials_again"
 
 # A connection home forwards has to reach the server, not be dropped.
@@ -45,3 +45,20 @@ file = "src/sshd/sshd_keeper.cpp"
 find = "\tconst bool home_only = address.isNull() && reverse;"
 replace = "\tconst bool home_only = false;"
 expect = "with_a_way_in_from_home_it_serves_without_wifi"
+
+# Home's line has to bound -L too: port-forwarding after restrict allows
+# both directions, and the key would reach anything home does.
+[[sabotage]]
+name = "home's line lets the key open connections at home"
+file = "src/sshd/reverse.cpp"
+find = "permitopen=\\\"127.0.0.1:1\\\","
+replace = ""
+expect = "a_reverse_link_serves_home_and_dials_again"
+
+# libssh does not close a socket it was handed.
+[[sabotage]]
+name = "a finished link's socket is left open"
+file = "src/sshd/reverse.cpp"
+find = "\t\tm_socket = -1;\n\t\t::close(fd);"
+replace = "\t\tm_socket = -1;"
+expect = "a_refused_link_leaves_no_descriptor_behind"
