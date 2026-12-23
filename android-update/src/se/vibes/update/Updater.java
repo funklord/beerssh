@@ -297,9 +297,14 @@ public final class Updater {
 		        CHANNEL_ID, "Updates", NotificationManager.IMPORTANCE_DEFAULT);
 		channel.setDescription("A new version of " + name + " is ready to install.");
 		nm.createNotificationChannel(channel);
+		/* CLEAR_TASK too: with NEW_TASK alone, an installer whose
+		 * "App installed" screen was left open is brought back as it
+		 * was, and the new version is never offered (bbq-predictor,
+		 * API 36). */
 		Intent install = new Intent(Intent.ACTION_VIEW)
 		        .setDataAndType(Uri.parse("content://" + ctx.getPackageName() + ".update/" + APK_NAME), APK_TYPE)
-		        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+		        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
+		                  | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 		PendingIntent tap = PendingIntent.getActivity(
 		        ctx, 0, install, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 		Notification.Builder b = new Notification.Builder(ctx, CHANNEL_ID);
