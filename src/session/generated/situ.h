@@ -143,6 +143,11 @@ typedef struct situ_sealing {
 	uint32_t       text_len;
 	uint8_t       *tag;
 	uint32_t       tag_len;
+	/* The key itself, where the schema names one the caller holds --
+	 * `parameter u8 k[32] [secret]` with `key = k` -- at the width the
+	 * schema states; NULL where it names none (26.1512). */
+	const uint8_t *key;
+	uint32_t       key_len;
 } situ_sealing_t;
 
 typedef int (*situ_seal_fn)(void *ctx, const situ_sealing_t *sealing);
@@ -856,6 +861,172 @@ static inline int64_t situ_popcount_i64(int64_t value)
 		set++;
 	}
 	return set;
+}
+
+/* A whole number of up to 127 bits and a sign, in two's complement, for a
+ * `when` whose arithmetic 64 bits cannot hold: two `u64`s added, or one
+ * beside a negative number (26.1490). `__int128` is neither ISO C nor there
+ * on a 32-bit target. situc refuses a rule that could pass 127 bits. */
+typedef struct {
+	uint64_t high;
+	uint64_t low;
+} situ_int128_t;
+
+static inline situ_int128_t situ_int128_u64(uint64_t value)
+{
+	situ_int128_t out;
+
+	out.high = 0u;
+	out.low  = value;
+	return out;
+}
+
+static inline situ_int128_t situ_int128_i64(int64_t value)
+{
+	situ_int128_t out = situ_int128_u64((uint64_t)value);
+
+	out.high = value < 0 ? UINT64_MAX : 0u;
+	return out;
+}
+
+static inline uint64_t situ_int128_low(situ_int128_t a)
+{
+	return a.low;
+}
+
+static inline situ_int128_t situ_int128_add(situ_int128_t a, situ_int128_t b)
+{
+	a.low  += b.low;
+	a.high += b.high + (a.low < b.low ? 1u : 0u);
+	return a;
+}
+
+static inline situ_int128_t situ_int128_sub(situ_int128_t a, situ_int128_t b)
+{
+	a.high -= b.high + (a.low < b.low ? 1u : 0u);
+	a.low  -= b.low;
+	return a;
+}
+
+static inline situ_int128_t situ_int128_mul(situ_int128_t a, situ_int128_t b)
+{
+	const uint64_t a0 = a.low & 0xFFFFFFFFu, a1 = a.low >> 32;
+	const uint64_t b0 = b.low & 0xFFFFFFFFu, b1 = b.low >> 32;
+	const uint64_t mid  = a1 * b0 + ((a0 * b0) >> 32);
+	const uint64_t mid2 = a0 * b1 + (mid & 0xFFFFFFFFu);
+	situ_int128_t    out;
+
+	out.low  = a.low * b.low;
+	out.high = a1 * b1 + (mid >> 32) + (mid2 >> 32)
+	         + a.high * b.low + a.low * b.high;
+	return out;
+}
+
+static inline situ_int128_t situ_int128_and(situ_int128_t a, situ_int128_t b)
+{
+	a.high &= b.high;
+	a.low  &= b.low;
+	return a;
+}
+
+static inline situ_int128_t situ_int128_or(situ_int128_t a, situ_int128_t b)
+{
+	a.high |= b.high;
+	a.low  |= b.low;
+	return a;
+}
+
+static inline situ_int128_t situ_int128_xor(situ_int128_t a, situ_int128_t b)
+{
+	a.high ^= b.high;
+	a.low  ^= b.low;
+	return a;
+}
+
+/* By 64 or more is 0, as every reader answers a shift no rule may state. */
+static inline situ_int128_t situ_int128_shl(situ_int128_t a, uint64_t by)
+{
+	if (by > 63u) {
+		return situ_int128_u64(0u);
+	}
+	if (by != 0u) {
+		a.high = (a.high << by) | (a.low >> (64u - by));
+		a.low <<= by;
+	}
+	return a;
+}
+
+static inline situ_int128_t situ_int128_shr(situ_int128_t a, uint64_t by)
+{
+	const uint64_t sign = a.high >> 63 != 0u ? UINT64_MAX : 0u;
+
+	if (by > 63u) {
+		return situ_int128_u64(0u);
+	}
+	if (by != 0u) {
+		a.low  = (a.low >> by) | (a.high << (64u - by));
+		a.high = (a.high >> by) | (sign << (64u - by));
+	}
+	return a;
+}
+
+/* Below zero, zero or above it as `a` is below, at or above `b`. */
+static inline int situ_int128_cmp(situ_int128_t a, situ_int128_t b)
+{
+	const uint64_t sign = UINT64_C(1) << 63;
+
+	if (a.high != b.high) {
+		return (a.high ^ sign) < (b.high ^ sign) ? -1 : 1;
+	}
+	return a.low == b.low ? 0 : a.low < b.low ? -1 : 1;
+}
+
+/* The quotient, or the remainder into `*rest`, truncated toward zero as C's
+ * are; by zero both are zero. */
+static inline situ_int128_t situ_int128_divide(situ_int128_t a,
+                                               situ_int128_t b,
+                                               situ_int128_t *rest)
+{
+	const situ_int128_t zero  = situ_int128_u64(0u);
+	const int         minus = situ_int128_cmp(a, zero) < 0;
+	const int         other = situ_int128_cmp(b, zero) < 0;
+	situ_int128_t       out   = zero;
+	int               at;
+
+	*rest = zero;
+	a = minus ? situ_int128_sub(zero, a) : a;
+	b = other ? situ_int128_sub(zero, b) : b;
+	if (b.high == 0u && b.low == 0u) {
+		return zero;
+	}
+	for (at = 127; at >= 0; at--) {
+		const uint64_t word = at > 63 ? a.high : a.low;
+
+		*rest = situ_int128_shl(*rest, 1u);
+		rest->low |= (word >> (at & 63)) & 1u;
+		out = situ_int128_shl(out, 1u);
+		if (situ_int128_cmp(*rest, b) >= 0) {
+			*rest = situ_int128_sub(*rest, b);
+			out.low |= 1u;
+		}
+	}
+	*rest = minus ? situ_int128_sub(zero, *rest) : *rest;
+	return minus != other ? situ_int128_sub(zero, out) : out;
+}
+
+static inline situ_int128_t situ_int128_div(situ_int128_t a, situ_int128_t b)
+{
+	situ_int128_t rest;
+
+	return situ_int128_divide(a, b, &rest);
+}
+
+static inline situ_int128_t situ_int128_mod(situ_int128_t a, situ_int128_t b)
+{
+	situ_int128_t rest;
+
+	(void)situ_int128_divide(a, b, &rest);
+	return rest;
 }
 
 /* A computed length, with a negative result read as zero (14.2b).
@@ -3209,6 +3380,76 @@ void situ_zeroize(void *buf, uint32_t len);
 
 /* Human-readable name for a code, for tests and diagnostics. Never NULL. */
 const char *situ_err_str(situ_err_t err);
+
+/* An arena the caller supplies and frees whole (26.1510, plan H of
+ * 26.1464): what an arena decode copies out of a message comes from it,
+ * so there is no individual free to get wrong and nothing outlives the
+ * arena by accident. Nothing here allocates; `base` is the caller's. */
+typedef struct situ_arena {
+	uint8_t  *base;
+	uint32_t  cap;
+	uint32_t  used;
+} situ_arena_t;
+
+static inline void situ_arena_init(situ_arena_t *arena, uint8_t *base, uint32_t cap)
+{
+	arena->base = base;
+	arena->cap  = base != NULL ? cap : 0u;
+	arena->used = 0u;
+}
+
+/* `n` bytes from `from`, copied into the arena: where they now are, or
+ * NULL where the arena has not that much room left -- and then nothing
+ * was taken. */
+static inline const uint8_t *situ_arena_copy(situ_arena_t *arena, const uint8_t *from, uint32_t n)
+{
+	uint8_t *to;
+
+	if (arena->base == NULL || n > arena->cap - arena->used) {
+		return NULL;
+	}
+	to = arena->base + arena->used;
+	for (uint32_t i = 0u; i < n; i++) {
+		to[i] = from[i];
+	}
+	arena->used += n;
+	return to;
+}
+
+/* Room for `count` items of `size` bytes, aligned to `align` (a power of
+ * two), taken from the arena: where it is, or NULL where the arena has not
+ * that much room left or the product does not fit -- and then nothing was
+ * taken. For the array an arena decode fills with a run's elements
+ * (26.1513). */
+static inline void *situ_arena_take(situ_arena_t *arena, uint32_t count, uint32_t size, uint32_t align)
+{
+	uint64_t at;
+	uint64_t total = (uint64_t)count * (uint64_t)size;
+
+	if (arena->base == NULL || align == 0u || (align & (align - 1u)) != 0u) {
+		return NULL;
+	}
+	at = ((uint64_t)(uintptr_t)(arena->base + arena->used) + (align - 1u))
+	     & ~(uint64_t)(align - 1u);
+	at -= (uint64_t)(uintptr_t)arena->base;
+	if (at > arena->cap || total > (uint64_t)arena->cap - at) {
+		return NULL;
+	}
+	arena->used = (uint32_t)(at + total);
+	return arena->base + at;
+}
+
+/* A run an arena decode copied: where it is in the arena, and how long. */
+typedef struct situ_arena_bytes {
+	const uint8_t *ptr;
+	uint32_t       len;
+} situ_arena_bytes_t;
+
+/* Everything copied so far given back at once. */
+static inline void situ_arena_reset(situ_arena_t *arena)
+{
+	arena->used = 0u;
+}
 
 #ifdef __cplusplus
 }

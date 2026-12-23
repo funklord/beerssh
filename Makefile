@@ -1155,7 +1155,7 @@ $(BUILD_DIR)/session.flags: FORCE
 # (1.02 to 1.02-001, 2026-12-13) is not called stale. Each run overwrites what
 # the last one left, so it deletes nothing.
 SITUC ?= situc
-SITUC_MIN = 1.02
+SITUC_MIN = 1.18
 SCHEMA_DIR = $(TEST_BUILD_DIR)/schema
 .PHONY: schema
 schema:
