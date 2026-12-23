@@ -23027,8 +23027,21 @@ caught.
     server process writes in the data directory, `server.status`
     (replaced whole) and `server.log` (appended, cut back past 256 KB).
     The keys, password and port were files already. A status is believed
-    only while the pid it names is a live `:server` process; switched on
-    and no process is started again, at most every ten seconds. The
+    only while the pid it names is a live `:server` process, as Android's
+    `getRunningAppProcesses()` lists the app's own; switched on
+    and no process is started again, at most every ten seconds. **Not
+    /proc, which hides it -- found 2026-12-23 on the API 36 emulator:** a
+    release build's window said "Starting..." for as long as the server
+    ran, the fingerprint from the same file shown. Its processes are not
+    dumpable (their `/proc/<pid>` files owned by root), and /proc, mounted
+    `hidepid=invisible,gid=3009`, shows a process that is not dumpable only
+    to `readproc`, which an app is not in: as uid 10221 with the app's
+    groups, `/proc/<server pid>` was ENOENT; with 3009 added it read
+    `se.vibes.beersshd:server`. A debuggable build is dumpable, which is
+    why the debug builds seen before showed the status. Seen fixed the
+    same day there: a non-debuggable arm64 build, its :server's /proc
+    files owned by root, showed "Serving" and the fingerprint; the
+    :server killed, "Starting..." and then "Serving" from a new one. The
     desktop and the tests keep the server in the window's process, and
     the remote is tested there against a keeper reporting as the server
     process does.

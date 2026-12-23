@@ -263,3 +263,13 @@ file = "src/sshd/sshd_window.cpp"
 find = """new QCheckBox(tr("Let a login use Android's tools"))"""
 replace = 'new QCheckBox(tr("Answer logcat, dumpsys, getprop and install, and tunnel to adb"))'
 expect = "with_every_row_the_page_fits_a_phone"
+
+# The window asks /proc whether the server process lives, as it did until
+# 2026-12-23: on Android /proc hides a release build's :server from the
+# window, which then said "Starting..." for as long as the server ran.
+[[sabotage]]
+name = "the remote window asks /proc, not the platform, whether the server lives"
+file = "src/sshd/sshd_remote.cpp"
+find = "process = m_platform->server_process_alive(value.toLongLong());"
+replace = "process = m_platform->bssh_sshd_platform::server_process_alive(value.toLongLong());"
+expect = "the_server_process_is_believed_as_the_platform_says"

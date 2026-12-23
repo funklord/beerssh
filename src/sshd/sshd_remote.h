@@ -48,12 +48,6 @@ public:
 	 */
 	static void report_from(bssh_sshd_keeper *keeper, bssh_sshd_platform *platform);
 
-	/* Whether `pid` is a process of this app's server, by its command line. */
-	static bool server_alive(qint64 pid);
-
-	/* The process-name suffix server_alive() wants; the tests make it any process. */
-	static void set_process_suffix(const QByteArray &suffix);
-
 private:
 	void read_status();
 	void read_log();

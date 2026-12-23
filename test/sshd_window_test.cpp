@@ -19,6 +19,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <functional>
+#include <limits>
 #include <memory>
 #include <thread>
 
@@ -64,6 +66,11 @@ public:
 	void start_server_process() override { ++process_starts; }
 	void stop_server_process() override { ++process_stops; }
 
+	/* Android's answer where a test gives one; any live process otherwise. */
+	bool server_process_alive(qint64 pid) const override {
+		return alive ? alive(pid) : bssh_sshd_platform::server_process_alive(pid);
+	}
+
 	void set_serving(bool now, const QString &status) override {
 		serving = now;
 		last_status = status;
@@ -94,6 +101,7 @@ public:
 	bool boot = false;
 	QString helper;
 	QString node;
+	std::function<bool(qint64)> alive;
 
 private:
 	QString m_root;
@@ -410,7 +418,7 @@ void sshd_window_test::switched_on_lasts_and_serves_again_when_it_can() {
  * 19.6): Start and Stop go to the process, and what is shown comes from
  * the two files that process writes. Here the "process" is a keeper in
  * this one, reporting the way the :server process does, and the process
- * check is told any live process will do.
+ * check is the platform's default: any live process will do.
  */
 void sshd_window_test::the_remote_window_shows_what_the_server_process_reports() {
 	/* Android's alone (sshd/main_android.cpp), and it asks /proc whether the process lives. */
@@ -418,7 +426,6 @@ void sshd_window_test::the_remote_window_shows_what_the_server_process_reports()
 		QSKIP("the remote window is Android's and reads /proc, which this system lacks");
 	QTemporaryDir dir;
 	fake_platform platform(dir.path());
-	bssh_sshd_remote::set_process_suffix(QByteArray());
 	QSettings().setValue(QStringLiteral("port"), free_port());
 
 	auto *remote = new bssh_sshd_remote(&platform);
@@ -451,8 +458,6 @@ void sshd_window_test::the_remote_window_shows_what_the_server_process_reports()
 	QTRY_VERIFY(!child<QLabel>(window, "sshd-status")->text().startsWith(QStringLiteral("Serving")));
 	QCOMPARE(child<QPushButton>(window, "sshd-toggle")->text(), QStringLiteral("Start"));
 	QCOMPARE(platform.process_starts, 1);
-
-	bssh_sshd_remote::set_process_suffix(QByteArrayLiteral(":server"));
 }
 
 /*
@@ -478,6 +483,43 @@ void sshd_window_test::a_dead_server_process_is_started_again_while_switched_on(
 
 	/* Not asked again while that start is on its way. */
 	remote.follow();
+	QCOMPARE(platform.process_starts, 1);
+}
+
+/*
+ * Whether the server process lives is the platform's to say, not /proc's.
+ * On Android a release build's processes are not dumpable, and /proc,
+ * mounted hidepid=invisible, hid the :server from the window although
+ * both were the app's: the window said "Starting..." for as long as the
+ * server ran (sec 19.6, 2026-12-23). Here the platform names a pid /proc
+ * has no entry for as the server, and the test's own, which /proc does
+ * have, as not.
+ */
+void sshd_window_test::the_server_process_is_believed_as_the_platform_says() {
+	QTemporaryDir dir;
+	fake_platform platform(dir.path());
+	platform.on = true;
+	QDir().mkpath(platform.data_directory());
+	const qint64 hidden = std::numeric_limits<int>::max();   /* above any pid_max */
+	QVERIFY(!QFileInfo::exists(QStringLiteral("/proc/%1").arg(hidden)));
+	platform.alive = [hidden](qint64 pid) { return pid == hidden; };
+
+	const QString serving = QStringLiteral("Serving /x at 1.2.3.4, port 1 -- 0 connection(s)");
+	auto report = [&platform, &serving](qint64 pid) {
+		QFile file(bssh_sshd_remote::status_path(&platform));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write("pid=" + QByteArray::number(pid) + "\nserving=1\nstatus=" + serving.toUtf8()
+		           + "\nfingerprint=SHA256:x\n");
+	};
+
+	report(hidden);
+	bssh_sshd_remote remote(&platform);
+	QCOMPARE(remote.status_line(), serving);
+	QCOMPARE(platform.process_starts, 0);
+
+	report(QCoreApplication::applicationPid());
+	remote.follow();
+	QCOMPARE(remote.status_line(), QStringLiteral("Starting..."));
 	QCOMPARE(platform.process_starts, 1);
 }
 

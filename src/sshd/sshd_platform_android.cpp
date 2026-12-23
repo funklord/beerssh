@@ -6,6 +6,7 @@
 #include <QJniObject>
 #include <QNetworkInterface>
 
+#include <limits>
 #include <map>
 #include <mutex>
 
@@ -186,6 +187,25 @@ public:
 		QJniObject::callStaticMethod<void>(SERVICE_CLASS, "stop", "(Landroid/content/Context;)V",
 		                                   context.object());
 		QJniEnvironment().checkAndClearExceptions();
+	}
+
+	/*
+	 * Asked of Android, not of /proc: a release build's processes are not
+	 * dumpable, and /proc, mounted hidepid=invisible, shows a process that
+	 * is not dumpable only to its readproc group, which an app is not in.
+	 * So the :server's entry was missing to the window although the two
+	 * share a uid, and the window said "Starting..." for as long as the
+	 * server ran (seen 2026-12-23 on the API 36 emulator, a release build).
+	 */
+	bool server_process_alive(qint64 pid) const override {
+		if (pid <= 0 || pid > std::numeric_limits<jint>::max()) return false;
+		const QJniObject context = android_context();
+		if (!context.isValid()) return false;
+		const bool alive = QJniObject::callStaticMethod<jboolean>(
+		                           SERVICE_CLASS, "isServerProcess", "(Landroid/content/Context;I)Z",
+		                           context.object(), jint(pid)) == JNI_TRUE;
+		QJniEnvironment().checkAndClearExceptions();
+		return alive;
 	}
 
 	bool battery_restricted() const override {

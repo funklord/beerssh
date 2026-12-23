@@ -20,16 +20,6 @@ const int START_GRACE_MS = 10000;
 const qint64 LOG_LIMIT = 256 * 1024;
 const qint64 LOG_KEEP = 64 * 1024;
 
-/*
- * Android names a component's process "<package>:<name>"; the manifest
- * puts the server in ":server". Empty in the tests, where the "server"
- * is the test itself.
- */
-QByteArray &process_suffix() {
-	static QByteArray suffix = ":server";
-	return suffix;
-}
-
 QString one_line(QString text) {
 	return text.replace(QLatin1Char('\n'), QLatin1Char(' '));
 }
@@ -42,19 +32,6 @@ QString bssh_sshd_remote::status_path(const bssh_sshd_platform *platform) {
 
 QString bssh_sshd_remote::log_path(const bssh_sshd_platform *platform) {
 	return platform->data_directory() + QStringLiteral("/server.log");
-}
-
-void bssh_sshd_remote::set_process_suffix(const QByteArray &suffix) {
-	process_suffix() = suffix;
-}
-
-bool bssh_sshd_remote::server_alive(qint64 pid) {
-	if (pid <= 0) return false;
-	QFile cmdline(QStringLiteral("/proc/%1/cmdline").arg(pid));
-	if (!cmdline.open(QIODevice::ReadOnly)) return false;
-	const QByteArray name = cmdline.readAll().split('\0').value(0);
-	if (name.isEmpty()) return false;   /* a zombie has none */
-	return process_suffix().isEmpty() || name.endsWith(process_suffix());
 }
 
 void bssh_sshd_remote::report_from(bssh_sshd_keeper *keeper, bssh_sshd_platform *platform) {
@@ -161,7 +138,7 @@ void bssh_sshd_remote::read_status() {
 			if (equals < 0) continue;
 			const QByteArray key = line.left(equals);
 			const QByteArray value = line.mid(equals + 1);
-			if (key == "pid") process = server_alive(value.toLongLong());
+			if (key == "pid") process = m_platform->server_process_alive(value.toLongLong());
 			else if (key == "serving") running = value == "1";
 			else if (key == "status") status = QString::fromUtf8(value);
 			else if (key == "fingerprint") fingerprint = QString::fromUtf8(value);

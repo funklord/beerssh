@@ -2,15 +2,20 @@ package se.vibes.beersshd;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.util.Log;
+
+import java.util.List;
 
 import org.qtproject.qt.android.bindings.QtService;
 
@@ -41,6 +46,7 @@ import org.qtproject.qt.android.bindings.QtService;
  */
 public class SshdService extends QtService {
 
+	private static final String TAG = "beersshd";
 	private static final String CHANNEL_ID = "beersshd_server";
 	private static final int NOTIFICATION_ID = 1;
 	private static final String ACTION_STOP = "se.vibes.beersshd.STOP";
@@ -86,6 +92,35 @@ public class SshdService extends QtService {
 		Intent intent = new Intent(context, SshdService.class);
 		intent.setAction(ACTION_STOP);
 		context.startForegroundService(intent);
+	}
+
+	/*
+	 * Whether pid is this service's process and alive: what the window
+	 * believes server.status by. Android's list of the app's own processes
+	 * rather than /proc, which hides them from each other in a release
+	 * build (sshd_platform_android.cpp says why). The process name is the
+	 * manifest's, as Android resolved it.
+	 */
+	public static boolean isServerProcess(Context context, int pid) {
+		String name;
+		try {
+			name = context.getPackageManager()
+				.getServiceInfo(new ComponentName(context, SshdService.class), 0).processName;
+		} catch (PackageManager.NameNotFoundException error) {
+			Log.w(TAG, "the server's process name is unknown; pid " + pid + " not believed", error);
+			return false;
+		}
+		ActivityManager manager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+		List<ActivityManager.RunningAppProcessInfo> running =
+			manager == null ? null : manager.getRunningAppProcesses();
+		if (running == null) {
+			Log.w(TAG, "Android listed none of the app's processes; pid " + pid + " not believed");
+			return false;
+		}
+		for (ActivityManager.RunningAppProcessInfo process : running) {
+			if (process.pid == pid) return name.equals(process.processName);
+		}
+		return false;
 	}
 
 	public static void updateStatus(Context context, String status) {

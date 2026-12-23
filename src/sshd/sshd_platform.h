@@ -72,6 +72,15 @@ public:
 	virtual void stop_server_process() {}
 
 	/*
+	 * Whether `pid` is that process, alive: what bssh_sshd_remote believes
+	 * the status it wrote by. Android answers from its own list of the
+	 * app's processes, since /proc hides them (sshd_platform_android.cpp).
+	 * Elsewhere any live process will do -- the tests, where the "server"
+	 * is the test itself -- asked of /proc, and none where there is none.
+	 */
+	virtual bool server_process_alive(qint64 pid) const;
+
+	/*
 	 * Whether a phone that restarts with the server switched on serves
 	 * again by itself, with no tap -- the holder, 2026-11-03: "it restarts
 	 * if configured to do so. That is the whole point of an sshd." Off
