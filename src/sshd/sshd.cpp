@@ -476,6 +476,11 @@ void bssh_sshd::stop() {
 		}
 	}
 	reap(true);
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		for (const std::pair<int, QString> &one : m_adopted) ::close(one.first);
+		m_adopted.clear();
+	}
 
 	ssh_bind_free(static_cast<ssh_bind>(m_bind));
 	m_bind = nullptr;
@@ -529,7 +534,14 @@ void bssh_sshd::accept_loop() {
 		};
 		if (::poll(fds, 2, 1000) < 0 && errno != EINTR) break;
 		reap(false);
-		if (m_stopping || fds[1].revents) break;
+		if (m_stopping) break;
+		if (fds[1].revents) {
+			/* Not only stop() writes here: adopt() does too, for a socket to serve. */
+			char bytes[16];
+			if (::read(m_wake[0], bytes, sizeof bytes) <= 0) break;
+			take_adopted(bind);
+			continue;
+		}
 
 		if (!listening) {
 			if (!listen_again(bind, m_port)) continue;
@@ -567,48 +579,87 @@ void bssh_sshd::accept_loop() {
 			ssh_free(session);
 			continue;
 		}
-
-		if (m_live.load() >= m_config.max_connections) {
-			emit logged(QStringLiteral("%1: refused, %2 connections already open")
-			           .arg(peer_of(session)).arg(m_config.max_connections));
-			ssh_disconnect(session);
-			ssh_free(session);
-			continue;
-		}
-
-		/*
-		 * One address may not take the last slot before it has logged
-		 * in, or anybody on the network shuts the owner out for as long
-		 * as a login may take. Those who have logged in count for
-		 * nothing here: a backup tool opening four at once ends up with
-		 * four, the last as soon as an earlier one is in.
-		 */
-		const QString peer = peer_of(session);
-		int waiting = 0;
-		{
-			std::lock_guard<std::mutex> lock(m_mutex);
-			for (const std::unique_ptr<connection_t> &other : m_connections) {
-				if (!other->done && !other->authenticated && other->peer == peer) ++waiting;
-			}
-		}
-		if (waiting >= m_config.max_connections - 1) {
-			emit logged(QStringLiteral("%1: refused, too many logins waiting").arg(peer));
-			ssh_disconnect(session);
-			ssh_free(session);
-			continue;
-		}
-
-		auto connection = std::make_unique<connection_t>();
-		connection->owner = this;
-		connection->session = session;
-		connection->peer = peer;
-		connection_t *raw = connection.get();
-
-		emit connections_changed(++m_live);
-		std::lock_guard<std::mutex> lock(m_mutex);
-		m_connections.push_back(std::move(connection));
-		raw->thread = std::thread([this, raw] { serve(raw); });
+		take(session, peer_of(session));
 	}
+}
+
+bool bssh_sshd::adopt(int fd, const QString &peer) {
+	std::lock_guard<std::mutex> lifecycle(m_lifecycle);
+	if (!running() || m_stopping) return false;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_adopted.push_back({fd, peer});
+	}
+	const char byte = 1;
+	return ::write(m_wake[1], &byte, 1) == 1;
+}
+
+void bssh_sshd::take_adopted(void *bind_handle) {
+	ssh_bind bind = static_cast<ssh_bind>(bind_handle);
+	std::list<std::pair<int, QString>> adopted;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		adopted.swap(m_adopted);
+	}
+	for (const std::pair<int, QString> &one : adopted) {
+		/*
+		 * On this thread, as every accept is: the bind's keys are read
+		 * into each session it accepts, and two threads doing that at
+		 * once is a race libssh does not guard against.
+		 */
+		ssh_session session = ssh_new();
+		if (ssh_bind_accept_fd(bind, session, one.first) != SSH_OK) {
+			emit logged(QStringLiteral("%1: could not be served: %2")
+			           .arg(one.second, QString::fromLocal8Bit(ssh_get_error(bind))));
+			ssh_free(session);
+			::close(one.first);
+			continue;
+		}
+		take(session, one.second);
+	}
+}
+
+void bssh_sshd::take(void *session_handle, const QString &peer) {
+	ssh_session session = static_cast<ssh_session>(session_handle);
+	if (m_live.load() >= m_config.max_connections) {
+		emit logged(QStringLiteral("%1: refused, %2 connections already open")
+		           .arg(peer).arg(m_config.max_connections));
+		ssh_disconnect(session);
+		ssh_free(session);
+		return;
+	}
+
+	/*
+	 * One address may not take the last slot before it has logged
+	 * in, or anybody on the network shuts the owner out for as long
+	 * as a login may take. Those who have logged in count for
+	 * nothing here: a backup tool opening four at once ends up with
+	 * four, the last as soon as an earlier one is in.
+	 */
+	int waiting = 0;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		for (const std::unique_ptr<connection_t> &other : m_connections) {
+			if (!other->done && !other->authenticated && other->peer == peer) ++waiting;
+		}
+	}
+	if (waiting >= m_config.max_connections - 1) {
+		emit logged(QStringLiteral("%1: refused, too many logins waiting").arg(peer));
+		ssh_disconnect(session);
+		ssh_free(session);
+		return;
+	}
+
+	auto connection = std::make_unique<connection_t>();
+	connection->owner = this;
+	connection->session = session;
+	connection->peer = peer;
+	connection_t *raw = connection.get();
+
+	emit connections_changed(++m_live);
+	std::lock_guard<std::mutex> lock(m_mutex);
+	m_connections.push_back(std::move(connection));
+	raw->thread = std::thread([this, raw] { serve(raw); });
 }
 
 void bssh_sshd::serve(connection_t *connection) {

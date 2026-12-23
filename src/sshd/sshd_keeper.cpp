@@ -17,6 +17,9 @@ namespace {
  */
 const int DEFAULT_PORT = 8022;
 
+/* The port home listens on for the reverse link unless the window says another. */
+const int DEFAULT_REVERSE_LISTEN = 2201;
+
 const int ADDRESS_POLL_MS = 5000;
 
 } /* namespace */
@@ -27,6 +30,23 @@ QString bssh_sshd_keeper::authorized_keys_path(const bssh_sshd_platform *platfor
 
 QString bssh_sshd_keeper::password_path(const bssh_sshd_platform *platform) {
 	return platform->data_directory() + QStringLiteral("/password");
+}
+
+bssh_sshd_reverse_config_t bssh_sshd_keeper::reverse_config(const bssh_sshd_platform *platform) {
+	const QSettings settings;
+	bssh_sshd_reverse_config_t config;
+	config.host = settings.value(QStringLiteral("reverse_host")).toString().trimmed().toUtf8();
+	config.user = settings.value(QStringLiteral("reverse_user")).toString().trimmed().toUtf8();
+	config.port = settings.value(QStringLiteral("reverse_port"), 22).toInt();
+	config.listen_port = settings.value(QStringLiteral("reverse_listen"), DEFAULT_REVERSE_LISTEN).toInt();
+	config.key_path = platform->data_directory() + QStringLiteral("/reverse_ed25519_key");
+	config.known_hosts_path = platform->data_directory() + QStringLiteral("/reverse_known_hosts");
+	return config;
+}
+
+bool bssh_sshd_keeper::reverse_wanted(const bssh_sshd_platform *platform) {
+	const bssh_sshd_reverse_config_t config = reverse_config(platform);
+	return !config.host.isEmpty() && !config.user.isEmpty();
 }
 
 bssh_sshd_keeper::bssh_sshd_keeper(bssh_sshd_platform *platform, QObject *parent)
@@ -44,6 +64,12 @@ bssh_sshd_keeper::bssh_sshd_keeper(bssh_sshd_platform *platform, QObject *parent
 		QMetaObject::invokeMethod(this, [this, when, line] { emit logged(when, line); },
 		                          Qt::QueuedConnection);
 	}, Qt::DirectConnection);
+	connect(&m_reverse, &bssh_sshd_reverse::logged, this, [this](const QString &line) {
+		const QTime when = QTime::currentTime();
+		QMetaObject::invokeMethod(this, [this, when, line] { emit logged(when, line); },
+		                          Qt::QueuedConnection);
+	}, Qt::DirectConnection);
+	connect(&m_reverse, &bssh_sshd_reverse::up_changed, this, &bssh_sshd_keeper::report);
 	connect(&m_server, &bssh_sshd::connections_changed, this, &bssh_sshd_keeper::report);
 	/* On the connection's thread: the platform's call takes any. */
 	connect(&m_server, &bssh_sshd::file_changed, this,
@@ -54,7 +80,10 @@ bssh_sshd_keeper::bssh_sshd_keeper(bssh_sshd_platform *platform, QObject *parent
 	 * The server only, on the thread the news arrives on: the rest is
 	 * brought up to date by time_limit_reached below once Qt's thread runs.
 	 */
-	m_platform->set_stop_hook([this] { m_server.stop(); });
+	m_platform->set_stop_hook([this] {
+		m_reverse.stop();
+		m_server.stop();
+	});
 
 	connect(m_platform, &bssh_sshd_platform::time_limit_reached, this, [this] {
 		if (m_bound.isNull()) return;
@@ -112,23 +141,39 @@ void bssh_sshd_keeper::resumed() {
 QString bssh_sshd_keeper::status_line() const {
 	const QString root = m_server.config().root.isEmpty() ? QString()
 	                     : QFile::decodeName(m_server.config().root);
+	if (serving() && m_home_only) {
+		return tr("Serving %1 only through home, no Wi-Fi being here -- %n connection(s). %2",
+		          nullptr, m_server.connections())
+		        .arg(root, reverse_state());
+	}
 	if (serving() && !m_server.listening()) {
 		return tr("Waiting for Wi-Fi: serves %1 again at %2, port %3, when it is back.")
 		        .arg(root, m_bound.toString())
-		        .arg(m_server.port());
+		        .arg(m_server.port()) + reverse_state();
 	}
 	if (serving()) {
 		return tr("Serving %1 at %2, port %3 -- %n connection(s)", nullptr, m_server.connections())
 		        .arg(root, m_bound.toString())
-		        .arg(m_server.port());
+		        .arg(m_server.port()) + reverse_state();
 	}
 	if (!m_platform->has_storage_access()) return tr("Stopped. Needs All files access to serve storage.");
-	if (m_platform->listen_address().isNull()) return tr("Stopped. Connect to Wi-Fi to serve files.");
+	if (m_platform->listen_address().isNull() && !reverse_wanted(m_platform))
+		return tr("Stopped. Connect to Wi-Fi to serve files.");
 	return tr("Stopped.");
 }
 
+/* " The way in from home is up.", or down, or nothing where there is none. */
+QString bssh_sshd_keeper::reverse_state() const {
+	if (!m_reverse.running()) return QString();
+	return m_reverse.up() ? tr(" The way in from home is up.")
+	                      : tr(" The way in from home is down; dialling again.");
+}
+
 void bssh_sshd_keeper::report() {
-	if (serving() && !m_server.listening()) {
+	if (serving() && m_home_only) {
+		m_platform->set_serving(true, m_reverse.up() ? tr("Serving through home")
+		                                             : tr("Dialling home"));
+	} else if (serving() && !m_server.listening()) {
 		m_platform->set_serving(true, tr("Waiting for Wi-Fi"));
 	} else if (serving()) {
 		m_platform->set_serving(true, tr("Serving at %1:%2 -- %n connection(s)", nullptr,
@@ -141,7 +186,15 @@ void bssh_sshd_keeper::report() {
 void bssh_sshd_keeper::start() {
 	if (serving()) return;
 
-	const QHostAddress address = m_platform->listen_address();
+	/*
+	 * No Wi-Fi is no server, unless there is a way in from home: then the
+	 * server runs listening on the loopback alone, where nothing from the
+	 * carrier's network reaches it, and its logins come through home.
+	 */
+	QHostAddress address = m_platform->listen_address();
+	const bool reverse = reverse_wanted(m_platform);
+	const bool home_only = address.isNull() && reverse;
+	if (home_only) address = QHostAddress(QHostAddress::LocalHost);
 	if (!m_platform->has_storage_access() || address.isNull()) {
 		emit changed();
 		return;
@@ -220,8 +273,11 @@ void bssh_sshd_keeper::start() {
 	}
 
 	m_bound = address;
+	m_home_only = home_only;
+	m_seen = m_platform->listen_address();
 	m_platform->request_notifications();
 	log(tr("Listening on %1:%2").arg(address.toString()).arg(m_server.port()));
+	if (reverse && !m_reverse.start(reverse_config(m_platform), &m_server, &error)) log(error);
 	if (!config.session_helper.isEmpty()) start_fuzznet(m_server.port());
 	report();
 }
@@ -358,8 +414,10 @@ void bssh_sshd_keeper::stop() {
 	 */
 	if (m_bound.isNull()) return;
 	stop_fuzznet();
+	m_reverse.stop();
 	m_server.stop();
 	m_bound = QHostAddress();
+	m_home_only = false;
 	m_platform->set_serving(false, QString());
 	log(tr("Stopped listening"));
 	emit changed();
@@ -369,7 +427,7 @@ void bssh_sshd_keeper::follow_address() {
 	if (!serving()) {
 		/* Switched on and stopped by something else: serve again once it can. */
 		if (m_platform->switched_on() && !m_held_by_system && m_platform->has_storage_access()
-		    && !m_platform->listen_address().isNull()) {
+		    && (!m_platform->listen_address().isNull() || reverse_wanted(m_platform))) {
 			start();
 			return;
 		}
@@ -378,7 +436,24 @@ void bssh_sshd_keeper::follow_address() {
 	}
 
 	const QHostAddress now = m_platform->listen_address();
+	/*
+	 * Any change of network is a reason for the link to dial now rather
+	 * than at the end of its wait: the connection it had went with the old
+	 * network, and the new one is the likeliest to work.
+	 */
+	if (now != m_seen) {
+		m_seen = now;
+		m_reverse.nudge();
+	}
 	if (now == m_bound) return;
+
+	/* Serving through home alone, and Wi-Fi has come: listen there as well. */
+	if (m_home_only && !now.isNull()) {
+		log(tr("On Wi-Fi at %1; listening there too.").arg(now.toString()));
+		stop();
+		start();
+		return;
+	}
 
 	/*
 	 * Wi-Fi gone is not a reason to stop (the holder, 2026-11-03, sec

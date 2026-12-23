@@ -22,6 +22,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "sshd/reverse.h"
 #include "sshd/sshd_keeper.h"
 #include "sshd/sshd_platform.h"
 
@@ -217,6 +218,72 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	form->addRow(tr("Port"), m_port);
 	layout->addLayout(form);
 
+	/*
+	 * The way in from home (sec 19.9): away from home's Wi-Fi a phone is
+	 * behind its carrier's NAT and nobody can reach it, so it dials out to
+	 * an ssh server at home and has that listen for it.
+	 */
+	m_reverse = new QWidget;
+	m_reverse->setObjectName(QStringLiteral("sshd-reverse"));
+	auto *reverse_layout = new QVBoxLayout(m_reverse);
+	reverse_layout->setContentsMargins(0, 0, 0, 0);
+	reverse_layout->addWidget(wrapped_label(
+	        tr("A way in from home: beersshd logs in to an ssh server at home and has it "
+	           "listen for this phone, so that from home, \"ssh -p PORT localhost\" on that "
+	           "server reaches this one, on Wi-Fi or mobile data. It dials again by itself "
+	           "when the connection drops. Leave Home empty for none.")));
+	const QSettings settings;
+	auto *reverse_form = new QFormLayout;
+	auto *home = new QLineEdit(settings.value(QStringLiteral("reverse_host")).toString());
+	home->setObjectName(QStringLiteral("sshd-reverse-host"));
+	home->setPlaceholderText(tr("vibes.se"));
+	connect(home, &QLineEdit::editingFinished, this, [this, home] {
+		QSettings().setValue(QStringLiteral("reverse_host"), home->text().trimmed());
+		refresh();
+	});
+	reverse_form->addRow(tr("Home"), home);
+	auto *user = new QLineEdit(settings.value(QStringLiteral("reverse_user")).toString());
+	user->setObjectName(QStringLiteral("sshd-reverse-user"));
+	connect(user, &QLineEdit::editingFinished, this, [this, user] {
+		QSettings().setValue(QStringLiteral("reverse_user"), user->text().trimmed());
+		refresh();
+	});
+	reverse_form->addRow(tr("User there"), user);
+	auto *ssh_port = new QSpinBox;
+	ssh_port->setObjectName(QStringLiteral("sshd-reverse-port"));
+	ssh_port->setRange(1, 65535);
+	ssh_port->setValue(settings.value(QStringLiteral("reverse_port"), 22).toInt());
+	connect(ssh_port, &QSpinBox::valueChanged, this, [](int port) {
+		QSettings().setValue(QStringLiteral("reverse_port"), port);
+	});
+	reverse_form->addRow(tr("Its ssh port"), ssh_port);
+	auto *listen = new QSpinBox;
+	listen->setObjectName(QStringLiteral("sshd-reverse-listen"));
+	listen->setRange(1024, 65535);
+	listen->setValue(settings.value(QStringLiteral("reverse_listen"), 2201).toInt());
+	connect(listen, &QSpinBox::valueChanged, this, [this](int port) {
+		QSettings().setValue(QStringLiteral("reverse_listen"), port);
+		show_reverse_line();
+	});
+	reverse_form->addRow(tr("Port at home"), listen);
+	reverse_layout->addLayout(reverse_form);
+	reverse_layout->addWidget(wrapped_label(
+	        tr("This phone's key, for ~/.ssh/authorized_keys of that user at home. It may "
+	           "only listen on that one port there: no shell, nothing else.")));
+	m_reverse_line = new QLineEdit;
+	m_reverse_line->setObjectName(QStringLiteral("sshd-reverse-line"));
+	m_reverse_line->setReadOnly(true);
+	reverse_layout->addWidget(m_reverse_line);
+	auto *copy_line = new QPushButton(tr("Copy the key line"));
+	copy_line->setObjectName(QStringLiteral("sshd-reverse-copy"));
+	connect(copy_line, &QPushButton::clicked, this, [this] {
+		QGuiApplication::clipboard()->setText(m_reverse_line->text());
+		log(tr("Copied the key line for home."));
+	});
+	reverse_layout->addWidget(copy_line);
+	layout->addWidget(m_reverse);
+	show_reverse_line();
+
 	layout->addWidget(wrapped_label(
 	        tr("Authorized keys, one public key per line, as in ~/.ssh/authorized_keys. "
 	           "A line with options such as from= is not used.")));
@@ -368,6 +435,16 @@ const bssh_sshd &bssh_sshd_window::server() const {
 	return m_keeper->server();
 }
 
+/* The line for home's authorized_keys, making this end's key the first time. */
+void bssh_sshd_window::show_reverse_line() {
+	const bssh_sshd_reverse_config_t config = bssh_sshd_keeper::reverse_config(m_platform);
+	QDir().mkpath(m_platform->data_directory());
+	QString error;
+	const QString line = bssh_sshd_reverse::authorized_line_for(config.key_path, config.listen_port, &error);
+	m_reverse_line->setText(line.isEmpty() ? error : line);
+	m_reverse_line->setCursorPosition(0);
+}
+
 QString bssh_sshd_window::authorized_keys_path() const {
 	return bssh_sshd_keeper::authorized_keys_path(m_platform);
 }
@@ -377,9 +454,11 @@ void bssh_sshd_window::refresh() {
 	const bool active = m_control->active();
 	m_access->setVisible(!access);
 	m_battery->setVisible(m_platform->battery_restricted());
-	m_toggle->setEnabled(active || (access && !m_platform->listen_address().isNull()));
+	m_toggle->setEnabled(active || (access && (!m_platform->listen_address().isNull()
+	                                           || bssh_sshd_keeper::reverse_wanted(m_platform))));
 	m_toggle->setText(active ? tr("Stop") : tr("Start"));
 	m_port->setEnabled(!active);
+	m_reverse->setEnabled(!active);
 	m_status->setText(m_control->status_line());
 	const QString fingerprint = m_control->fingerprint();
 	if (fingerprint != m_fingerprint->text()) {

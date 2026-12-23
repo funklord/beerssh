@@ -22764,6 +22764,8 @@ package sources are `android-sshd/`; the C++ is the same server under
   2026-11-03, §19.6; it used to stop). Mobile
   data is behind the carrier's NAT, and a hotspot the phone provides is a
   different interface and deliberately not matched.
+  The way in from home (§19.9) is the exception: with one set, the server
+  runs with no Wi-Fi too, on the loopback, for the link alone.
 - **The access screen explains before it sends.** Settings says only
   "Allow access to manage all files"; the app says what is served and to
   whom first, then opens the per-app toggle (`ACTION_MANAGE_APP_ALL_FILES_
@@ -23555,6 +23557,85 @@ likely Qt's `System.exit` racing the renderer, not reproduced.
 
 Port forwarding stays a non-goal for BeerSSH itself
 (sec 1); this is beersshd reaching one service of its own phone.
+
+### 19.9 The way in from home: the server dials out {#reverse-link}
+
+Status:  settled 2026-12-23
+Decides: reverse-link
+
+**Away from home's Wi-Fi a phone is behind its carrier's NAT, and nothing
+can reach its server; so beersshd logs in to an ssh server at home and
+has it listen for the phone, as `ssh -R` does** (the holder, 2026-12-23,
+asked how beersshd could keep a way in up from outside the home network,
+"or maybe from inside to vibes.se"; chosen over fuzznet's relay, below).
+`src/sshd/reverse.{h,cpp}`, `bssh_sshd_reverse`.
+
+- **What it does.** A thread dials home (`--reverse USER@HOST[:PORT]` on
+  the desktop, *Home* and *User there* in the app), checks home's key,
+  logs in with a key of its own, and asks home for `tcpip-forward` on
+  `localhost:2201` (`--reverse-port`, *Port at home*). Each connection
+  home forwards back becomes one end of a socket pair whose other end
+  goes to `bssh_sshd::adopt()`, which serves it on the accepting thread
+  exactly as an accepted socket: the same keys, password, throttle and
+  connection limits, logged as `via HOST`. **So the link grants nobody
+  anything**: a login at home on that port still needs this server's
+  key or password.
+- **It keeps itself up.** Any failure is followed by a redial, 2 s after
+  the first and doubling to a minute, and a link that stood for a minute
+  starts again at 2 s. Dead links are found by the terminal's TCP options
+  (`src/ssh/tcp_keepalive.cpp`, moved out of the session for this; sec
+  5.3: about a minute), with an SSH_MSG_IGNORE every 30 s for the NAT's
+  mapping. On the phone a changed Wi-Fi address (gone, come, another)
+  redials at once rather than at the end of the wait.
+- **No Wi-Fi is no longer no server, where a way in is set** (sec 19.5's
+  *Wi-Fi only* is otherwise as it was): the keeper starts the server on
+  127.0.0.1, where nothing from the carrier's network reaches it, for the
+  link alone, and listens on the Wi-Fi address once one comes. The
+  notification says *Dialling home* or *Serving through home*.
+- **Home's key: kept the first time, and a changed one refused.** Nobody
+  is there to ask on a phone that dials by itself, so the first key is
+  written to `reverse_known_hosts` beside the host key and the log names
+  its fingerprint, to compare with `ssh-keygen -lf` at home; a different
+  key later is refused and the link stays down until that file's line is
+  removed. Only that file is consulted: not `/etc/ssh`, not `~/.ssh/config`.
+- **The key's line for home is written to need nothing more than this**:
+  `restrict,port-forwarding,permitlisten="localhost:2201",command="/bin/false"`
+  before the public key -- no shell, no other forwarding, one port. The
+  desktop prints it at start, the app shows it with *Copy the key line*.
+  `localhost` keeps home's port on home's loopback unless home's
+  `GatewayPorts` says otherwise.
+- **Home's side, to be done there** (OpenSSH 7.8 or later, for
+  `permitlisten`): the line in the account's `~/.ssh/authorized_keys`;
+  `ClientAliveInterval 15` and `ClientAliveCountMax 2` in its sshd, or a
+  link that dropped without a word keeps port 2201 for as long as TCP
+  takes to notice, and each redial is refused *would not listen* until
+  then; and, from outside, a port of the router forwarded to that sshd.
+  Then `ssh -p 2201 localhost` at home is the phone, and from another
+  machine at home `sftp -J home -P 2201 localhost`, or a BeerSSH host
+  `localhost`, port 2201, with home as its jump host.
+
+**Measured, 2026-12-23**, against OpenSSH's sshd at 127.0.0.1 run as this
+user: refused until the line was in home's file, then up by itself at the
+next redial; 60 MB down and 40 MB up through home's port in 2.3 s, both
+byte-identical; home stopped and started again, the link back in 6 s; a
+stop in under 10 ms. `sshd_test::a_reverse_link_serves_home_and_dials_again`
+and `..._refuses_home_with_another_key` hold the first two with a home that
+restarts and one whose key changed, `sshd_window_test::with_a_way_in_from_
+home_it_serves_without_wifi` the app's start with no Wi-Fi;
+`tool/sabotage/reverse-link.toml` breaks each. **Not measured**: a link
+whose packets vanish rather than close (sec 12.3's `check-keepalive`
+container, whose options these are), a carrier's NAT, and the app on a
+phone at all.
+
+**Rejected:**
+- **fuzznet's relay** (its secs 621 to 624: hellos keep a NAT's mapping,
+  one hop through a host both trust). The project's own transport, and
+  what kept sessions use (sec 5.6), but it has never met a real NAT,
+  carriers' UDP mappings last tens of seconds, only BeerSSH speaks it, and
+  it wants a UDP port forwarded too. It stays possible beside this.
+- **Both, SSH first** -- offered with it; not chosen.
+- **A server of our own at home instead of OpenSSH's**: home already runs
+  sshd, and any ssh client there then reaches the phone.
 
 ## From fmake: `--eject` needs one define the README's fmake line does not
 

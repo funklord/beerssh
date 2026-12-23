@@ -1,0 +1,47 @@
+# Sabotages for sec 19.9's reverse link: beersshd logging in at home and
+# having home listen for it, as ssh -R does.
+
+# Trust on first use is all that stands between the link and a host that
+# answers at home's address: a changed key taken as known would log in
+# there and hand it a way to this server's login.
+[[sabotage]]
+name = "a changed home key is taken as known"
+file = "src/sshd/reverse.cpp"
+find = "\tcase SSH_KNOWN_HOSTS_CHANGED:\n\tcase SSH_KNOWN_HOSTS_OTHER:\n\t\treturn give_up("
+replace = "\tcase SSH_KNOWN_HOSTS_CHANGED:\n\tcase SSH_KNOWN_HOSTS_OTHER:\n\t\tbreak;\n\t\treturn give_up("
+expect = "a_reverse_link_refuses_home_with_another_key"
+
+# Keeping itself up is the feature: a link that drops and stays down is
+# the one-shot `ssh -R` it replaces.
+[[sabotage]]
+name = "a dropped link is never dialled again"
+file = "src/sshd/reverse.cpp"
+find = "\t\tif (m_stopping) break;\n\t\tif (stood >= STOOD_S) delay = RETRY_FIRST_S;"
+replace = "\t\tbreak;\n\t\tif (stood >= STOOD_S) delay = RETRY_FIRST_S;"
+expect = "a_reverse_link_serves_home_and_dials_again"
+
+# The line home is given decides what the key may do there; without
+# permitlisten it may listen on any port of home's.
+[[sabotage]]
+name = "home's line lets the key listen anywhere"
+file = "src/sshd/reverse.cpp"
+find = "\"restrict,port-forwarding,permitlisten=\\\"%1:%2\\\",command=\\\"/bin/false\\\" %3 %4 beersshd@%5\""
+replace = "\"restrict,port-forwarding,command=\\\"/bin/false\\\" %3 %4 beersshd@%5\""
+expect = "a_reverse_link_serves_home_and_dials_again"
+
+# A connection home forwards has to reach the server, not be dropped.
+[[sabotage]]
+name = "a forwarded connection is not handed to the server"
+file = "src/sshd/reverse.cpp"
+find = "\t\t\tif (!m_server || !m_server->adopt(pair[1], peer)) {"
+replace = "\t\t\tif (true) {"
+expect = "a_reverse_link_serves_home_and_dials_again"
+
+# On the phone the link is wanted most where there is no Wi-Fi, and the
+# server used to start only on a Wi-Fi address.
+[[sabotage]]
+name = "no Wi-Fi is no server, even with a way in from home"
+file = "src/sshd/sshd_keeper.cpp"
+find = "\tconst bool home_only = address.isNull() && reverse;"
+replace = "\tconst bool home_only = false;"
+expect = "with_a_way_in_from_home_it_serves_without_wifi"

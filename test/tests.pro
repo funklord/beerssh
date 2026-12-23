@@ -128,11 +128,13 @@ SOURCES += \
     ../src/ssh/media_forward.cpp \
     ../src/ssh/shell_environment.cpp \
     ../src/ssh/ssh_session_libssh.cpp \
+    ../src/ssh/tcp_keepalive.cpp \
     ../src/sshd/helper_channel.cpp \
     ../src/sshd/device_tools.cpp \
     ../src/sshd/root_path.cpp \
     ../src/sshd/sftp_handler.cpp \
     ../src/sshd/sshd.cpp \
+    ../src/sshd/reverse.cpp \
     ../src/sshd/sshd_demo.cpp \
     ../src/sshd/sshd_keeper.cpp \
     ../src/sshd/sshd_platform.cpp \
@@ -313,12 +315,14 @@ HEADERS += \
     ../src/ssh/media_forward.h \
     ../src/ssh/shell_environment.h \
     ../src/ssh/ssh_session_libssh.h \
+    ../src/ssh/tcp_keepalive.h \
     ../src/sshd/helper_channel.h \
     ../src/sshd/device_tools.h \
     ../src/sshd/root_path.h \
     ../src/sshd/sftp_handler.h \
     ../src/sshd/login_throttle.h \
     ../src/sshd/sshd.h \
+    ../src/sshd/reverse.h \
     ../src/sshd/sshd_platform.h \
     ../src/sshd/sshd_control.h \
     ../src/sshd/sshd_demo.h \
@@ -463,7 +467,7 @@ win32 {
         ../src/ssh/pty_session.cpp ../src/model/handoff_wire.cpp \
         ../src/session/session_host.c \
         ../src/sshd/root_path.cpp ../src/sshd/sftp_handler.cpp ../src/sshd/helper_channel.cpp \
-        ../src/sshd/sshd.cpp ../src/sshd/sshd_demo.cpp \
+        ../src/sshd/sshd.cpp ../src/sshd/reverse.cpp ../src/sshd/sshd_demo.cpp \
         ../src/sshd/sshd_keeper.cpp ../src/sshd/sshd_platform.cpp \
         ../src/sshd/sshd_remote.cpp ../src/sshd/sshd_platform_desktop.cpp \
         ../src/sshd/sshd_window.cpp
@@ -473,7 +477,7 @@ win32 {
         ../src/ssh/pty_session.h ../src/model/handoff_wire.h \
         ../src/session/session_host.h \
         ../src/sshd/root_path.h ../src/sshd/sftp_handler.h ../src/sshd/helper_channel.h \
-        ../src/sshd/login_throttle.h ../src/sshd/sshd.h \
+        ../src/sshd/login_throttle.h ../src/sshd/sshd.h ../src/sshd/reverse.h \
         ../src/sshd/sshd_platform.h ../src/sshd/sshd_control.h \
         ../src/sshd/sshd_demo.h ../src/sshd/sshd_keeper.h \
         ../src/sshd/sshd_remote.h ../src/sshd/sshd_window.h

@@ -135,6 +135,7 @@ SOURCES += \
     src/ssh/media_forward.cpp \
     src/ssh/shell_environment.cpp \
     src/ssh/ssh_session_libssh.cpp \
+    src/ssh/tcp_keepalive.cpp \
     src/term/emulator_vterm.cpp \
     src/term/vterm_modes.c \
     src/term/colour_scheme.cpp \
@@ -254,6 +255,7 @@ HEADERS += \
     src/ssh/media_forward.h \
     src/ssh/shell_environment.h \
     src/ssh/ssh_session_libssh.h \
+    src/ssh/tcp_keepalive.h \
     src/term/emulator.h \
     src/term/colour_scheme.h \
     src/term/font_catalog.h \

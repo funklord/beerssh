@@ -89,11 +89,15 @@ private:
 	QWidget *m_access = nullptr;
 	QWidget *m_battery = nullptr;
 	QSpinBox *m_port = nullptr;
+	QWidget *m_reverse = nullptr;          /* the way in from home's fields */
+	QLineEdit *m_reverse_line = nullptr;   /* its line for home's authorized_keys */
 	QPlainTextEdit *m_keys = nullptr;
 	QLabel *m_key_count = nullptr;
 	QLineEdit *m_password = nullptr;
 	QLabel *m_password_state = nullptr;
 	QPlainTextEdit *m_log = nullptr;
+
+	void show_reverse_line();
 };
 
 #endif /* BSSH_SSHD_WINDOW_H */

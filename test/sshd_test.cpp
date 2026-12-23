@@ -25,12 +25,18 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <pwd.h>
+#include <signal.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "model/session.h"
 #include "sshd/root_path.h"
+#include "sshd/reverse.h"
 #include "sshd/sshd.h"
 #ifdef BSSH_TEST_FUZZNET_USERS
 #include "sshd/fuzznet_users.h"
@@ -140,6 +146,7 @@ void sshd_test::init() {
 }
 
 void sshd_test::cleanup() {
+	stop_home();
 	if (m_server) m_server->stop();
 	m_server.reset();
 	m_pair_device = nullptr;
@@ -1461,4 +1468,196 @@ void sshd_test::only_androids_reading_tools_are_run() {
 		QVERIFY2(!takes(refused), refused);
 		QVERIFY(program.isEmpty() && arguments.isEmpty());
 	}
+}
+
+namespace {
+
+/* A port nothing listens on just now, for a server that cannot be given 0. */
+int free_port() {
+	const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+	struct sockaddr_in address;
+	std::memset(&address, 0, sizeof address);
+	address.sin_family = AF_INET;
+	address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	socklen_t length = sizeof address;
+	int port = 0;
+	if (::bind(fd, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0
+	    && ::getsockname(fd, reinterpret_cast<sockaddr *>(&address), &length) == 0)
+		port = ntohs(address.sin_port);
+	::close(fd);
+	return port;
+}
+
+QString openssh_server() {
+	return QStandardPaths::findExecutable(QStringLiteral("sshd"),
+	                                      {QStringLiteral("/usr/sbin"), QStringLiteral("/usr/bin")});
+}
+
+QString user_name() {
+	const struct passwd *entry = ::getpwuid(::getuid());
+	return entry ? QString::fromLocal8Bit(entry->pw_name) : QString();
+}
+
+} /* namespace */
+
+/*
+ * OpenSSH's sshd as this user, standing in for the server at home: it can
+ * log in only this user, which is all the link needs. It dies with this
+ * process on Linux, so a test that crashes leaves no server behind.
+ */
+bool sshd_test::start_home(int port, const QString &host_key) {
+	const QString config = m_config + QStringLiteral("/home_config");
+	const QByteArray text = "Port " + QByteArray::number(port) + "\n"
+	        "ListenAddress 127.0.0.1\n"
+	        "HostKey " + QFile::encodeName(host_key) + "\n"
+	        "AuthorizedKeysFile " + QFile::encodeName(m_config + QStringLiteral("/home_authorized_keys")) + "\n"
+	        "PidFile none\n"
+	        "StrictModes no\n"
+	        "UsePAM no\n"
+	        "PasswordAuthentication no\n"
+	        "KbdInteractiveAuthentication no\n";
+	if (!write_file(config, text)) return false;
+
+	m_home = std::make_unique<QProcess>();
+	m_home->setProcessChannelMode(QProcess::MergedChannels);
+#ifdef __linux__
+	m_home->setChildProcessModifier([] { ::prctl(PR_SET_PDEATHSIG, SIGTERM); });
+#endif
+	m_home->start(openssh_server(), {QStringLiteral("-D"), QStringLiteral("-e"),
+	                                 QStringLiteral("-f"), config});
+	if (!m_home->waitForStarted(5000)) return false;
+	/* Up once it takes a connection; gone at once where it cannot run as this user. */
+	for (int i = 0; i < 50; ++i) {
+		if (m_home->state() != QProcess::Running) {
+			qWarning("home's sshd ended: %s", m_home->readAll().constData());
+			return false;
+		}
+		QTcpSocket probe;
+		probe.connectToHost(QStringLiteral("127.0.0.1"), quint16(port));
+		if (probe.waitForConnected(100)) return true;
+		QTest::qWait(100);
+	}
+	return false;
+}
+
+/* Home goes: its listener and every login it holds, as a restart would. */
+void sshd_test::stop_home() {
+	if (!m_home) return;
+	const QString pid = QString::number(m_home->processId());
+	QProcess::execute(QStringLiteral("pkill"), {QStringLiteral("-TERM"), QStringLiteral("-P"), pid});
+	m_home->terminate();
+	if (!m_home->waitForFinished(5000)) {
+		m_home->kill();
+		m_home->waitForFinished(5000);
+	}
+	m_home.reset();
+}
+
+/* hello.txt fetched through home's port, as a client at home would. */
+bool sshd_test::reverse_get(int port, QByteArray *got) {
+	const QString back = m_dir->filePath(QStringLiteral("back.txt"));
+	QFile::remove(back);
+	QStringList args = client_options(m_config + QStringLiteral("/client"));
+	args << QStringLiteral("-b") << QStringLiteral("-") << QStringLiteral("-P")
+	     << QString::number(port) << QStringLiteral("127.0.0.1");
+	if (client(QStringLiteral("sftp"), args, "get hello.txt " + QFile::encodeName(back) + "\n") != 0)
+		return false;
+	*got = read_file(back);
+	return true;
+}
+
+void sshd_test::a_reverse_link_serves_home_and_dials_again() {
+	if (openssh_server().isEmpty()) QSKIP("OpenSSH's sshd is not installed");
+	if (!start_server()) QSKIP("the OpenSSH client is not installed");
+	const QString home_key = m_config + QStringLiteral("/home_host");
+	QCOMPARE(client(QStringLiteral("ssh-keygen"), {QStringLiteral("-q"), QStringLiteral("-t"),
+	         QStringLiteral("ed25519"), QStringLiteral("-N"), QString(), QStringLiteral("-f"), home_key}), 0);
+
+	bssh_sshd_reverse_config_t config;
+	config.host = "127.0.0.1";
+	config.port = free_port();
+	config.user = user_name().toUtf8();
+	config.key_path = m_config + QStringLiteral("/reverse_key");
+	config.known_hosts_path = m_config + QStringLiteral("/reverse_known");
+	config.listen_port = free_port();
+	QVERIFY(config.port > 0 && config.listen_port > 0 && config.port != config.listen_port);
+
+	/* Home takes this end's key only as the line says: listening on one port, nothing else. */
+	QString error;
+	const QString line = bssh_sshd_reverse::authorized_line_for(config.key_path, config.listen_port, &error);
+	QVERIFY2(!line.isEmpty(), qPrintable(error));
+	QVERIFY(line.startsWith(QStringLiteral("restrict,port-forwarding,permitlisten=\"localhost:%1\","
+	                                       "command=\"/bin/false\" ssh-ed25519 ").arg(config.listen_port)));
+	QVERIFY(write_file(m_config + QStringLiteral("/home_authorized_keys"), line.toUtf8() + "\n"));
+	if (!start_home(config.port, home_key)) QSKIP("OpenSSH's sshd would not run as this user here");
+
+	bssh_sshd_reverse link;
+	QStringList log;
+	QMutex log_mutex;
+	connect(&link, &bssh_sshd_reverse::logged, &link, [&](const QString &text) {
+		QMutexLocker lock(&log_mutex);
+		log << text;
+	}, Qt::DirectConnection);
+	QVERIFY2(link.start(config, m_server.get(), &error), qPrintable(error));
+	QTRY_VERIFY_WITH_TIMEOUT(link.up(), 15000);
+	QVERIFY(read_file(config.known_hosts_path).contains("ssh-ed25519"));
+
+	QByteArray got;
+	QVERIFY(reverse_get(config.listen_port, &got));
+	QCOMPARE(got, QByteArray("hello\n"));
+
+	/* Home restarts: the link notices, dials again, and serves again. */
+	stop_home();
+	QTRY_VERIFY_WITH_TIMEOUT(!link.up(), 10000);
+	QVERIFY(start_home(config.port, home_key));
+	QTRY_VERIFY_WITH_TIMEOUT(link.up(), 20000);
+	QVERIFY(reverse_get(config.listen_port, &got));
+	QCOMPARE(got, QByteArray("hello\n"));
+
+	link.stop();
+	QVERIFY(!link.up());
+	QMutexLocker lock(&log_mutex);
+	QVERIFY2(log.filter(QStringLiteral("Reverse link up")).size() == 2, qPrintable(log.join(u'\n')));
+}
+
+void sshd_test::a_reverse_link_refuses_home_with_another_key() {
+	if (openssh_server().isEmpty()) QSKIP("OpenSSH's sshd is not installed");
+	if (!start_server()) QSKIP("the OpenSSH client is not installed");
+	const QString first = m_config + QStringLiteral("/home_host");
+	const QString other = m_config + QStringLiteral("/home_other");
+	for (const QString &key : {first, other}) {
+		QCOMPARE(client(QStringLiteral("ssh-keygen"), {QStringLiteral("-q"), QStringLiteral("-t"),
+		         QStringLiteral("ed25519"), QStringLiteral("-N"), QString(), QStringLiteral("-f"), key}), 0);
+	}
+
+	bssh_sshd_reverse_config_t config;
+	config.host = "127.0.0.1";
+	config.port = free_port();
+	config.user = user_name().toUtf8();
+	config.key_path = m_config + QStringLiteral("/reverse_key");
+	config.known_hosts_path = m_config + QStringLiteral("/reverse_known");
+	config.listen_port = free_port();
+	QString error;
+	const QString line = bssh_sshd_reverse::authorized_line_for(config.key_path, config.listen_port, &error);
+	QVERIFY(write_file(m_config + QStringLiteral("/home_authorized_keys"), line.toUtf8() + "\n"));
+	if (!start_home(config.port, first)) QSKIP("OpenSSH's sshd would not run as this user here");
+
+	bssh_sshd_reverse link;
+	std::atomic<int> refused{0};
+	connect(&link, &bssh_sshd_reverse::logged, &link, [&](const QString &text) {
+		if (text.contains(QStringLiteral("not the one kept"))) ++refused;
+	}, Qt::DirectConnection);
+	QVERIFY2(link.start(config, m_server.get(), &error), qPrintable(error));
+	QTRY_VERIFY_WITH_TIMEOUT(link.up(), 15000);
+
+	/* Somebody else answers at home's address: no login is tried, and no port opened. */
+	stop_home();
+	QTRY_VERIFY_WITH_TIMEOUT(!link.up(), 10000);
+	QVERIFY(start_home(config.port, other));
+	QTRY_VERIFY_WITH_TIMEOUT(refused.load() >= 1, 15000);
+	QVERIFY(!link.up());
+	QTcpSocket probe;
+	probe.connectToHost(QStringLiteral("127.0.0.1"), quint16(config.listen_port));
+	QVERIFY(!probe.waitForConnected(500));
+	link.stop();
 }

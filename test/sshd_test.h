@@ -2,6 +2,7 @@
 #define BSSH_SSHD_TEST_H
 
 #include <QObject>
+#include <QProcess>
 #include <QTemporaryDir>
 
 #include <functional>
@@ -59,11 +60,19 @@ private slots:
 	void a_login_tunnels_to_adb_and_nowhere_else();
 	void a_kept_session_comes_back_through_beersshd();
 
+	/* The reverse link (src/sshd/reverse.h), against OpenSSH's sshd as home. */
+	void a_reverse_link_serves_home_and_dials_again();
+	void a_reverse_link_refuses_home_with_another_key();
+
 private:
 	bool start_server(long exchange_seconds = 30, const QByteArray &session_helper = QByteArray());
 	int client(const QString &program, const QStringList &args, const QByteArray &input = QByteArray(),
 	           QByteArray *output = nullptr, const QStringList &environment = QStringList());
 	QStringList client_options(const QString &key) const;
+	bool start_home(int port, const QString &host_key);
+	void stop_home();
+	bool reverse_get(int port, QByteArray *got);
+	std::unique_ptr<QProcess> m_home;
 
 	std::unique_ptr<QTemporaryDir> m_dir;
 	std::unique_ptr<bssh_sshd> m_server;

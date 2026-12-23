@@ -523,6 +523,64 @@ void sshd_window_test::the_store_demo_shows_only_made_up_content() {
 }
 
 /*
+ * The way in from home (sec 19.9): away from Wi-Fi the server still runs,
+ * on the loopback alone, so that the link has something to hand its
+ * logins to; and Wi-Fi coming back is listened on as before.
+ */
+void sshd_window_test::with_a_way_in_from_home_it_serves_without_wifi() {
+	QTemporaryDir dir;
+	const QStringList keys = {QStringLiteral("reverse_host"), QStringLiteral("reverse_user"),
+	                          QStringLiteral("reverse_port"), QStringLiteral("reverse_listen")};
+	struct restore_t {
+		QStringList keys;
+		~restore_t() { for (const QString &key : keys) QSettings().remove(key); }
+	} restore{keys};
+	/* A home nobody answers at: the link dials and waits, which is all this needs of it. */
+	QSettings().setValue(QStringLiteral("reverse_host"), QStringLiteral("127.0.0.1"));
+	QSettings().setValue(QStringLiteral("reverse_user"), QStringLiteral("phone"));
+	QSettings().setValue(QStringLiteral("reverse_port"), free_port());
+	QSettings().setValue(QStringLiteral("reverse_listen"), 22201);
+
+	fake_platform platform(dir.path());
+	platform.address = QHostAddress();
+	bssh_sshd_window window(&platform);
+	child<QSpinBox>(window, "sshd-port")->setValue(free_port());
+
+	/* The line for home is there before anything starts, and allows the one port. */
+	const QString line = child<QLineEdit>(window, "sshd-reverse-line")->text();
+	QVERIFY2(line.startsWith(QStringLiteral("restrict,port-forwarding,permitlisten=\"localhost:22201\",")),
+	         qPrintable(line));
+	QVERIFY(QFile::exists(platform.data_directory() + QStringLiteral("/reverse_ed25519_key")));
+
+	QVERIFY(child<QPushButton>(window, "sshd-toggle")->isEnabled());
+	child<QPushButton>(window, "sshd-toggle")->click();
+	QVERIFY(window.serving());
+	QCOMPARE(window.server().config().bind_address, QByteArray("127.0.0.1"));
+	QCOMPARE(platform.last_status, QStringLiteral("Dialling home"));
+	QVERIFY(!child<QWidget>(window, "sshd-reverse")->isEnabled());
+
+	{
+		QTcpServer second;
+		if (!second.listen(QHostAddress(QStringLiteral("127.0.0.2")), 0))
+			QSKIP("127.0.0.2 is not this machine's address here");
+	}
+	platform.address = QHostAddress(QStringLiteral("127.0.0.2"));
+	window.follow_address();
+	QVERIFY(window.serving());
+	QCOMPARE(window.server().config().bind_address, QByteArray("127.0.0.2"));
+	QVERIFY(platform.last_status.startsWith(QStringLiteral("Serving at 127.0.0.2")));
+
+	child<QPushButton>(window, "sshd-toggle")->click();
+	QVERIFY(!window.serving());
+
+	/* With no home, no Wi-Fi is no server, as before. */
+	for (const QString &key : keys) QSettings().remove(key);
+	platform.address = QHostAddress();
+	window.refresh();
+	QVERIFY(!child<QPushButton>(window, "sshd-toggle")->isEnabled());
+}
+
+/*
  * Kept sessions on the phone (sec 5.6, sec 19.1): the switch is offered only
  * where the build carries the helper, it is off until turned on, and turned
  * on it gives the server the helper with an environment a shell can use --

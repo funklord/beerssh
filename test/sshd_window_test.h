@@ -18,6 +18,7 @@ private slots:
 	void with_every_row_the_page_fits_a_phone();
 	void the_time_limit_stops_the_server_and_says_why();
 	void losing_wifi_waits_and_a_new_address_restarts();
+	void with_a_way_in_from_home_it_serves_without_wifi();
 	void switched_on_lasts_and_serves_again_when_it_can();
 	void the_remote_window_shows_what_the_server_process_reports();
 	void a_dead_server_process_is_started_again_while_switched_on();

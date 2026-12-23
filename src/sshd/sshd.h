@@ -133,6 +133,16 @@ public:
 	bool running() const { return m_running.load(); }
 
 	/*
+	 * Serves a socket somebody else connected, as if it had been accepted:
+	 * the same logins, keys and limits. The reverse link's (sec 19.9),
+	 * whose connections arrive over its login at home rather than at the
+	 * listener. `peer` is what the log calls it. Takes the descriptor,
+	 * which is closed when served or refused; false, leaving it to the
+	 * caller, when the server is not running.
+	 */
+	bool adopt(int fd, const QString &peer);
+
+	/*
 	 * Whether a socket is listening now. A running server whose listener
 	 * the system took away -- Android does, when the network goes --
 	 * runs on without one and listens again, by itself, once the address
@@ -192,6 +202,8 @@ signals:
 
 private:
 	void accept_loop();
+	void take(void *session, const QString &peer);
+	void take_adopted(void *bind);
 	void serve(connection_t *connection);
 	void serve_channels(connection_t *connection);
 	void reap(bool all);
@@ -211,6 +223,7 @@ private:
 
 	std::mutex m_mutex;
 	std::list<std::unique_ptr<connection_t>> m_connections;
+	std::list<std::pair<int, QString>> m_adopted;   /* adopt()'s, for the accepting thread */
 	std::atomic<int> m_live{0};
 };
 

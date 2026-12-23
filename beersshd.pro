@@ -39,8 +39,10 @@ SOURCES += \
     src/sshd/helper_channel.cpp \
     src/sshd/device_tools.cpp \
     src/sshd/root_path.cpp \
+    src/sshd/reverse.cpp \
     src/sshd/sftp_handler.cpp \
-    src/sshd/sshd.cpp
+    src/sshd/sshd.cpp \
+    src/ssh/tcp_keepalive.cpp
 
 HEADERS += \
     src/sshd/helper_channel.h \
@@ -48,7 +50,9 @@ HEADERS += \
     src/sshd/root_path.h \
     src/sshd/sftp_handler.h \
     src/sshd/login_throttle.h \
-    src/sshd/sshd.h
+    src/sshd/reverse.h \
+    src/sshd/sshd.h \
+    src/ssh/tcp_keepalive.h
 
 # The one platform conditional. The desktop program is a command line
 # over Qt Core; the Android one is a window, since a launcher has no

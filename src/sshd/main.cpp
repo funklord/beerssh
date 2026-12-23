@@ -21,6 +21,7 @@
 
 #include "sshd/fuzznet_node.h"
 #include "sshd/fuzznet_pair.h"
+#include "sshd/reverse.h"
 #include "sshd/sshd.h"
 
 namespace {
@@ -61,6 +62,20 @@ const sshd_option_t SSHD_OPTIONS[] = {
 	                       "a login that asks: a terminal session that survives a dropped "
 	                       "connection, as the BeerSSH app offers. That is a shell as this "
 	                       "user, outside the served folder, so it is off unless asked for." },
+	{ "reverse", "USER@HOST[:PORT]", "Also keep a way in from home: log in to the ssh server "
+	                                 "HOST, port 22 unless PORT says another, and have it "
+	                                 "listen on its loopback at --reverse-port for this "
+	                                 "server, as ssh -R does, dialling again whenever the "
+	                                 "link drops. A login there to localhost at that port is "
+	                                 "a login here, with this server's keys. HOST's first key "
+	                                 "is kept and a changed one refused." },
+	{ "reverse-port", "N", "The port HOST listens on for --reverse; 2201 by default." },
+	{ "reverse-key", "FILE", "This end's ed25519 key for --reverse, created if missing; by "
+	                         "default reverse_ed25519_key in ~/.config/beersshd. The line to "
+	                         "put in USER's authorized_keys at HOST is printed at start, "
+	                         "limited to listening on that one port." },
+	{ "reverse-known-hosts", "FILE", "Where HOST's key is kept for --reverse; by default "
+	                                 "reverse_known_hosts in ~/.config/beersshd." },
 	{ "set-password", nullptr, "Read a password from standard input, without echoing "
 	                           "it at a terminal, and store its salted hash; an empty "
 	                           "line removes the password. Serves nothing." },
@@ -90,6 +105,7 @@ void usage(QTextStream &out) {
 	out << "usage: beersshd --root DIR [--port N] [--bind ADDRESS]\n"
 	       "                [--host-key FILE] [--authorized-keys FILE]\n"
 	       "                [--password-file FILE] [--sessions]\n"
+	       "                [--reverse USER@HOST[:PORT] [--reverse-port N]]\n"
 	       "       beersshd --set-password [--password-file FILE]\n"
 	       "\n"
 	       "Serves DIR over SFTP, and nothing else, to the keys in the\n"
@@ -201,6 +217,11 @@ int main(int argc, char *argv[]) {
 	config.password_path = config_dir + QStringLiteral("/password");
 	bool set_password = false;
 
+	bssh_sshd_reverse_config_t reverse;
+	reverse.key_path = config_dir + QStringLiteral("/reverse_ed25519_key");
+	reverse.known_hosts_path = config_dir + QStringLiteral("/reverse_known_hosts");
+	reverse.listen_port = 2201;
+
 	const QStringList args = app.arguments().mid(1);
 	for (int i = 0; i < args.size(); ++i) {
 		const QString &arg = args.at(i);
@@ -236,6 +257,29 @@ int main(int argc, char *argv[]) {
 		} else if (arg == QStringLiteral("--sessions")) {
 			config.session_helper = QFile::encodeName(QCoreApplication::applicationDirPath()
 			                                          + QStringLiteral("/beerssh-session"));
+		} else if (arg == QStringLiteral("--reverse") && has_value) {
+			const QString where = args.at(++i);
+			const int at = where.indexOf(QLatin1Char('@'));
+			const int colon = where.lastIndexOf(QLatin1Char(':'));
+			bool ok = at > 0 && at + 1 < where.size();
+			reverse.user = where.left(at).toUtf8();
+			reverse.host = where.mid(at + 1, colon > at ? colon - at - 1 : -1).toUtf8();
+			if (colon > at) reverse.port = where.mid(colon + 1).toInt(&ok);
+			if (!ok || reverse.host.isEmpty() || reverse.port <= 0 || reverse.port > 65535) {
+				err << "beersshd: not USER@HOST[:PORT]: " << where << "\n";
+				return 2;
+			}
+		} else if (arg == QStringLiteral("--reverse-port") && has_value) {
+			bool ok = false;
+			reverse.listen_port = args.at(++i).toInt(&ok);
+			if (!ok || reverse.listen_port <= 0 || reverse.listen_port > 65535) {
+				err << "beersshd: not a port: " << args.at(i) << "\n";
+				return 2;
+			}
+		} else if (arg == QStringLiteral("--reverse-key") && has_value) {
+			reverse.key_path = args.at(++i);
+		} else if (arg == QStringLiteral("--reverse-known-hosts") && has_value) {
+			reverse.known_hosts_path = args.at(++i);
 		} else if (arg == QStringLiteral("--set-password")) {
 			set_password = true;
 		} else {
@@ -311,6 +355,23 @@ int main(int argc, char *argv[]) {
 	    << "host key " << server.host_key_fingerprint() << "\n";
 	out.flush();
 
+	bssh_sshd_reverse link;
+	QObject::connect(&link, &bssh_sshd_reverse::logged, &app, [&out](const QString &line) {
+		out << line << "\n";
+		out.flush();
+	});
+	if (!reverse.host.isEmpty()) {
+		if (!link.start(reverse, &server, &error)) {
+			err << "beersshd: " << error << "\n";
+			server.stop();
+			return 1;
+		}
+		out << "reverse link to " << QString::fromUtf8(reverse.user) << "@"
+		    << QString::fromUtf8(reverse.host) << ", its authorized_keys line:\n"
+		    << link.authorized_line() << "\n";
+		out.flush();
+	}
+
 	/* SIGINT and SIGTERM stop the server cleanly, through the event loop. */
 	if (bssh_pipe_cloexec(g_signal_pipe) == 0) {
 		auto *notifier = new QSocketNotifier(g_signal_pipe[0], QSocketNotifier::Read, &app);
@@ -320,6 +381,7 @@ int main(int argc, char *argv[]) {
 	}
 
 	const int rc = app.exec();
+	link.stop();
 	server.stop();
 	return rc;
 }

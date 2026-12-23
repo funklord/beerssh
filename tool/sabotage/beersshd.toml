@@ -108,7 +108,7 @@ expect = "it_serves_the_platform_root_on_the_platform_address"
 [[sabotage]]
 name = "the time limit stops the server only when Qt next runs"
 file = "src/sshd/sshd_keeper.cpp"
-find = "\tm_platform->set_stop_hook([this] { m_server.stop(); });"
+find = "\tm_platform->set_stop_hook([this] {\n\t\tm_reverse.stop();\n\t\tm_server.stop();\n\t});"
 replace = "\tm_platform->set_stop_hook([] {});"
 expect = "the_time_limit_stops_the_server_and_says_why"
 
@@ -182,8 +182,8 @@ expect = "silent_connections_do_not_hold_the_server"
 [[sabotage]]
 name = "one address can take every slot"
 file = "src/sshd/sshd.cpp"
-find = "\t\tif (waiting >= m_config.max_connections - 1) {\n"
-replace = "\t\tif (false) {\n"
+find = "\tif (waiting >= m_config.max_connections - 1) {\n"
+replace = "\tif (false) {\n"
 expect = "silent_connections_do_not_hold_the_server"
 
 # --sessions (sec 5.6): the helper's two commands and nothing else, both

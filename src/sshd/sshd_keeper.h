@@ -3,6 +3,7 @@
 
 #include <QHostAddress>
 
+#include "sshd/reverse.h"
 #include "sshd/sshd.h"
 #include "sshd/sshd_control.h"
 
@@ -69,15 +70,27 @@ public:
 	static QString authorized_keys_path(const bssh_sshd_platform *platform);
 	static QString password_path(const bssh_sshd_platform *platform);
 
+	/*
+	 * The reverse link (sec 19.9), as the window has saved it; `host`
+	 * empty is none. Its key and home's are in the app's data, beside the
+	 * host key.
+	 */
+	static bssh_sshd_reverse_config_t reverse_config(const bssh_sshd_platform *platform);
+	static bool reverse_wanted(const bssh_sshd_platform *platform);
+
 private:
 	void log(const QString &line);
 	void start_fuzznet(int port);
 	void stop_fuzznet();
 	bool ensure_fuzznet_store(QString *why);
 	void report();
+	QString reverse_state() const;
 
 	bssh_sshd_platform *m_platform;
 	bssh_sshd m_server;
+	bssh_sshd_reverse m_reverse;
+	QHostAddress m_seen;   /* the Wi-Fi address at the last look, for nudging the link */
+	bool m_home_only = false;   /* no Wi-Fi at the start: on the loopback, for the link alone */
 	QHostAddress m_bound;
 	bool m_held_by_system = false;   /* stopped by Android; see time_limit_reached */
 	QTimer *m_address_timer = nullptr;
