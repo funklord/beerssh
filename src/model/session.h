@@ -89,6 +89,19 @@ public:
 		m_told_clipboard_refused = true;
 		return first;
 	}
+	/* The same for a clipboard read: told the first time, then silent. */
+	bool note_clipboard_read_refused() {
+		const bool first = !m_told_clipboard_read_refused;
+		m_told_clipboard_read_refused = true;
+		return first;
+	}
+
+	/*
+	 * Whether a clipboard question for this session is on screen: one at
+	 * a time, so a program asking in a loop raises one question, and the
+	 * rest go unanswered.
+	 */
+	bool clipboard_question_open = false;
 	void set_settings(const QJsonObject &settings);
 
 	/*
@@ -716,6 +729,7 @@ private:
 	bool m_shell_lost = false;       /* a shell nobody ended went with its connection */
 	bool m_told_shell_lost = false;
 	bool m_told_clipboard_refused = false;
+	bool m_told_clipboard_read_refused = false;
 	QByteArray m_resume_name;
 	bool m_resume_restored = false;
 	bool m_resume_replaying = false;

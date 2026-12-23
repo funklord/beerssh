@@ -1,0 +1,43 @@
+# Sabotages for OSC 52's read half (sec 7.1, *OSC 52, reviewed*): a host
+# may only ask, the person is shown what would go, and it goes on a yes.
+
+# The setting is the first gate: a host nobody allowed is never even
+# put to the person, who would learn to click through.
+[[sabotage]]
+name = "a host not allowed to ask gets the question put"
+file = "src/ui/main_window.cpp"
+find = "\t\tif (!session->settings().value(QStringLiteral(\"allow_clipboard_read\")).toBool()) {"
+replace = "\t\tif (false) {"
+expect = "a_host_is_sent_the_clipboard_only_on_a_yes"
+
+# The answer is the second: a No must send nothing.
+[[sabotage]]
+name = "the clipboard goes on a No too"
+file = "src/ui/main_window.cpp"
+find = "\t\t\tif (result != QDialog::Accepted) return;\n\t\t\theld->emulator()->answer_clipboard_read(which, text);"
+replace = "\t\t\theld->emulator()->answer_clipboard_read(which, text);"
+expect = "a_host_is_sent_the_clipboard_only_on_a_yes"
+
+# One question at a time, or a program asking in a loop stacks them.
+[[sabotage]]
+name = "every query puts another question"
+file = "src/ui/main_window.cpp"
+find = "\t\tif (session->clipboard_question_open) return;"
+replace = ""
+expect = "a_host_is_sent_the_clipboard_only_on_a_yes"
+
+# libvterm's encoder sign-extends bytes past 0x7f where char is signed.
+[[sabotage]]
+name = "the answer is not the text in base64"
+file = "src/term/emulator_vterm.cpp"
+find = "text.toUtf8().toBase64()"
+replace = "text.toLatin1().toBase64()"
+expect = "the_remote_may_ask_for_the_clipboard_and_is_sent_only_an_answer"
+
+# And the emulator has to say it was asked at all.
+[[sabotage]]
+name = "a query is swallowed again"
+file = "src/term/emulator_vterm.cpp"
+find = "\temit self->owner->clipboard_read_requested(which);"
+replace = "\t(void)which;"
+expect = "the_remote_may_ask_for_the_clipboard_and_is_sent_only_an_answer"

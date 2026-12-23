@@ -94,6 +94,7 @@ private:
 	QSpinBox *m_keepalive;
 	QCheckBox *m_compression;
 	QCheckBox *m_clipboard;
+	QCheckBox *m_clipboard_read;
 	QLineEdit *m_on_connect;
 
 	/* Held here rather than on a widget: the features are edited in a

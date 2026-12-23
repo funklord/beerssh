@@ -323,6 +323,7 @@ void preset_test::an_ini_round_trip_keeps_every_field() {
 	preset.font_size = 17;
 	preset.colour_scheme = QStringLiteral("green-on-black");
 	preset.allow_clipboard_write = true;
+	preset.allow_clipboard_read = true;
 	preset.keepalive_seconds = 15;
 	preset.compression = true;
 	preset.on_connect_command = QStringLiteral("tmux attach");
@@ -357,6 +358,7 @@ void preset_test::an_ini_round_trip_keeps_every_field() {
 	 * without anybody being told.
 	 */
 	QCOMPARE(restored.allow_clipboard_write, preset.allow_clipboard_write);
+	QCOMPARE(restored.allow_clipboard_read, preset.allow_clipboard_read);
 }
 
 void preset_test::a_hostile_ini_cannot_claim_to_be_builtin() {

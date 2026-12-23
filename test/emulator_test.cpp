@@ -2324,7 +2324,7 @@ void emulator_test::osc8_survives_a_wrap_and_ends_where_told() {
 	QCOMPARE(emulator.link_uri(9999), QString());
 }
 
-void emulator_test::the_remote_may_ask_for_the_clipboard_but_never_read_it() {
+void emulator_test::the_remote_may_ask_for_the_clipboard_and_is_sent_only_an_answer() {
 	bssh_emulator emulator(80, 24);
 	QSignalSpy asked(&emulator, &bssh_emulator::clipboard_write_requested);
 
@@ -2341,19 +2341,39 @@ void emulator_test::the_remote_may_ask_for_the_clipboard_but_never_read_it() {
 	 */
 
 	/*
-	 * The read query sends NOTHING back. "OSC 52 ; c ; ?" asks the
-	 * terminal to transmit the local clipboard to the remote, which turns
-	 * every connection into an exfiltration channel for whatever the user
-	 * last copied -- a password, a token, someone else's message. No
-	 * setting makes that acceptable: the risk is not the user's to accept
-	 * on behalf of something they copied ten minutes ago.
+	 * The read query sends NOTHING back by itself. "OSC 52 ; c ; ?" asks
+	 * the terminal to transmit the local clipboard to the remote, an
+	 * exfiltration channel for whatever the user last copied; the emulator
+	 * only says it was asked, and the window puts the question (sec 7.1).
 	 */
+	QSignalSpy read(&emulator, &bssh_emulator::clipboard_read_requested);
 	emulator.take_output();
 	emulator.feed(QByteArrayLiteral("\x1b]52;c;?\x1b\\"));
 
 	QCOMPARE(asked.count(), 1);
+	QCOMPARE(read.count(), 1);
+	QCOMPARE(read.at(0).at(0).value<char>(), 'c');
 	QVERIFY2(emulator.take_output().isEmpty(),
-	         "a clipboard read query must send nothing back");
+	         "a clipboard read query must send nothing back by itself");
+
+	/* The primary selection is asked for by its own letter. */
+	emulator.feed(QByteArrayLiteral("\x1b]52;p;?\x07"));
+	QCOMPARE(read.count(), 2);
+	QCOMPARE(read.at(1).at(0).value<char>(), 'p');
+
+	/* An answer is the text in base64, whole, UTF-8 beyond ASCII included. */
+	emulator.answer_clipboard_read('c', QStringLiteral("h\u00e9llo \u2713"));
+	QCOMPARE(emulator.take_output(),
+	         QByteArray("\x1b]52;c;" + QStringLiteral("h\u00e9llo \u2713").toUtf8().toBase64() + "\x1b\\"));
+
+	/* Without OSC 52 at all, nobody is even told of a query. */
+	bssh_term_features_t without;
+	without.set(bssh_term_features_t::CLIPBOARD_WRITE, false);
+	emulator.set_features(without);
+	emulator.feed(QByteArrayLiteral("\x1b]52;c;?\x1b\\"));
+	QCOMPARE(read.count(), 2);
+	QVERIFY(emulator.take_output().isEmpty());
+	emulator.set_features(bssh_term_features_t());
 
 	/*
 	 * A payload too large to be a yank is dropped rather than decoded:

@@ -623,6 +623,16 @@ public:
 	void set_clipboard_writable(bool writable);
 
 	/*
+	 * Sends `text` as the answer to a clipboard_read_requested() for
+	 * `which`, as OSC 52 with the text in base64. The window calls it
+	 * only once the person has said yes to that one query.
+	 */
+	void answer_clipboard_read(char which, const QString &text);
+
+	/* The most an OSC 52 write may carry, and a read may be sent; bytes of UTF-8. */
+	static const int MAX_CLIPBOARD_BYTES = 64 * 1024;
+
+	/*
 	 * Bytes the terminal owes the remote: answers to device-status and
 	 * primary-attribute queries, and later the mouse and bracketed-paste
 	 * reports. A caller that never drains this hangs any program that
@@ -742,13 +752,21 @@ signals:
 	 * is known rather than here. The emulator's job is to parse the
 	 * sequence and say what it asked for.
 	 *
-	 * There is deliberately no signal for the read half. A remote asking
-	 * to be sent the local clipboard is an exfiltration channel for
-	 * whatever the user last copied, and no setting makes that acceptable
-	 * -- the risk is not theirs to accept on behalf of the password they
-	 * copied ten minutes ago. The query is swallowed.
+	 * The read half is clipboard_read_requested, below.
 	 */
 	void clipboard_write_requested(const QString &text);
+
+	/*
+	 * A program asked to be SENT a clipboard (OSC 52 with "?"): `which`
+	 * is its letter, c for the clipboard, p or s for the primary
+	 * selection. An exfiltration channel for whatever was last copied,
+	 * so nothing is sent from here: the window answers through
+	 * answer_clipboard_read() only where the host may ask and the person
+	 * says yes to this query, having seen what would go (sec 7.1, *OSC
+	 * 52, reviewed*). Unanswered, the program hears nothing, which is
+	 * what a terminal without the feature says.
+	 */
+	void clipboard_read_requested(char which);
 	void output_ready();
 
 	/* An image arrived or was removed; the view repaints. */

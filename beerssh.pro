@@ -89,6 +89,7 @@ SOURCES += \
     src/model/tty_transfer.cpp \
     src/ui/pointer_focus.cpp \
     src/ui/transfer_question.cpp \
+    src/ui/clipboard_question.cpp \
     src/model/tty_drag.cpp \
     src/ui/multiplexer_drawer.cpp \
     src/model/ssh_config.cpp \
@@ -214,6 +215,7 @@ HEADERS += \
     src/model/tty_transfer.h \
     src/ui/pointer_focus.h \
     src/ui/transfer_question.h \
+    src/ui/clipboard_question.h \
     src/model/tty_drag.h \
     src/ui/multiplexer_drawer.h \
     src/model/ssh_config.h \

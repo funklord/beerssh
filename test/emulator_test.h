@@ -113,7 +113,7 @@ private slots:
 	void scrollback_is_capped();
 	void scrollback_keeps_colour();
 	void alternate_screen_does_not_pollute_the_scrollback();
-	void the_remote_may_ask_for_the_clipboard_but_never_read_it();
+	void the_remote_may_ask_for_the_clipboard_and_is_sent_only_an_answer();
 	void scrolling_moves_the_grid_without_losing_anything();
 	void a_write_is_on_the_screen_when_it_returns();
 	void damage_is_reported_per_row_not_per_cell();

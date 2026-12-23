@@ -1891,13 +1891,15 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
  * was never called at all. The library also does the base64 and the
  * chunking, which is work not worth repeating badly.
  *
- * THE READ IS NOT IMPLEMENTED AND WILL NOT BE. A query asks the terminal
- * to send the local clipboard back down the wire, which turns every
- * connection into an exfiltration channel for whatever the user last
- * copied -- a password, a token, someone else's message. No setting makes
- * that acceptable, because the risk is not the user's to accept on behalf
- * of something they copied ten minutes ago. The query is answered with
- * silence, which is what a terminal without the feature does.
+ * THE READ IS ASKED ABOUT EACH TIME (the holder, 2026-12-23). A query asks
+ * the terminal to send the local clipboard back down the wire, an
+ * exfiltration channel for whatever the user last copied -- a password, a
+ * token, someone else's message -- and a setting alone cannot make that
+ * acceptable, the risk not being the user's to accept on behalf of
+ * something they copied ten minutes ago. So a host allowed to ask only
+ * gets the question put: the window shows what would go and sends it on a
+ * yes to that query. Otherwise it hears silence, which is what a terminal
+ * without the feature says.
  *
  * The write IS offered, per host and off by default (sec 7.1: "off by
  * default, if offered at all"). Yanking in vim over ssh is why the
@@ -1906,7 +1908,7 @@ int on_osc(int command, VTermStringFragment frag, void *user) {
  * per-host trust decision -- which is what a preset is -- and the window
  * says so on the status line rather than letting it happen silently.
  */
-const int BSSH_MAX_SELECTION_BYTES = 64 * 1024;
+const int BSSH_MAX_SELECTION_BYTES = bssh_emulator::MAX_CLIPBOARD_BYTES;
 
 int on_selection_set(VTermSelectionMask mask, VTermStringFragment frag, void *user) {
 	bssh_emulator_private *self = static_cast<bssh_emulator_private *>(user);
@@ -1972,10 +1974,22 @@ int on_selection_set(VTermSelectionMask mask, VTermStringFragment frag, void *us
 }
 
 int on_selection_query(VTermSelectionMask mask, void *user) {
-	Q_UNUSED(mask);
-	Q_UNUSED(user);
-
-	/* Answered with silence. See above -- this one is not a setting. */
+	auto *self = static_cast<bssh_emulator_private *>(user);
+	/*
+	 * Only told to the window, which asks the person; never while a kept
+	 * session's screen is replayed, whose queries were asked and answered
+	 * (or not) long ago.
+	 */
+	if (!self->features.enabled(bssh_term_features_t::CLIPBOARD_WRITE) || self->replaying()) return 1;
+	const char letters[] = "cpqs";
+	char which = 'c';
+	for (int bit = 0; bit < 4; ++bit) {
+		if (mask & (1 << bit)) {
+			which = letters[bit];
+			break;
+		}
+	}
+	emit self->owner->clipboard_read_requested(which);
 	return 1;
 }
 
@@ -4157,6 +4171,16 @@ void bssh_emulator::set_features(const bssh_term_features_t &features) {
 
 void bssh_emulator::set_clipboard_writable(bool writable) {
 	m_private->clipboard_writable = writable;
+}
+
+void bssh_emulator::answer_clipboard_read(char which, const QString &text) {
+	/*
+	 * Written here rather than by vterm_state_send_selection, which shifts
+	 * each byte in as a char: where char is signed (x86, not ARM) a byte
+	 * above 0x7f, so any UTF-8 text but ASCII, is sign-extended into the
+	 * bits before it and goes out as other characters.
+	 */
+	m_private->reply("\x1b]52;" + QByteArray(1, which) + ';' + text.toUtf8().toBase64() + "\x1b\\");
 }
 
 const bssh_term_features_t &bssh_emulator::features() const {

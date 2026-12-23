@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QAbstractButton>
 #include <QGroupBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QAbstractItemView>
@@ -16403,6 +16404,82 @@ void layout_test::a_trusted_host_can_actually_set_the_clipboard() {
 	QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("hello"));
 
 	while (shared->count() > 0) shared->close(shared->at(0));
+}
+
+/*
+ * The read half (sec 7.1, *OSC 52, reviewed*): a host not allowed to ask is
+ * told nothing and the person is told once; one allowed gets the question
+ * put, one at a time, with what would go shown, and is sent it only on a
+ * yes.
+ */
+void layout_test::a_host_is_sent_the_clipboard_only_on_a_yes() {
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		fake = new bssh_fake_ssh_session(parent);
+		return fake;
+	});
+
+	bssh_main_window window;
+	window.resize(900, 600);
+	window.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	bssh_session_registry *registry = window.registry();
+	const registry_left_as_found_t tidy(registry);
+
+	bssh_profile_t host = named(QStringLiteral("asking"));
+	host.host = QStringLiteral("asking.example");
+	bssh_session *session = registry->create(host);
+	window.adopt_session(session);
+	session->connect_to_host();
+	QVERIFY(fake);
+	fake->simulate_key_auth_success();
+	QCoreApplication::processEvents();
+
+	const QString copied = QStringLiteral("copied a while ago \u2713");
+	QGuiApplication::clipboard()->setText(copied);
+	const QByteArray answer = "\x1b]52;c;" + copied.toUtf8().toBase64() + "\x1b\\";
+	const QByteArray query = QByteArrayLiteral("\x1b]52;c;?\x1b\\");
+	const auto question = [&window] { return window.findChild<QDialog *>(QStringLiteral("clipboard_question")); };
+
+	/* Not allowed, the default: nothing asked, nothing sent, and said once. */
+	QJsonObject settings;
+	settings.insert(QStringLiteral("allow_clipboard_read"), false);
+	session->set_settings(settings);
+	fake->clear_written();
+	session->emulator()->feed(query);
+	QCoreApplication::processEvents();
+	QVERIFY(!question());
+	QVERIFY(!fake->written().contains("]52;"));
+	bssh_terminal_view *pane = window.panes()->view_for(session);
+	QVERIFY(pane);
+	QVERIFY2(pane->notice().contains(QStringLiteral("may not ask for the clipboard")), qPrintable(pane->notice()));
+
+	/* Allowed: asked, showing the text, and one question however often it is asked. */
+	settings.insert(QStringLiteral("allow_clipboard_read"), true);
+	session->set_settings(settings);
+	session->emulator()->feed(query);
+	session->emulator()->feed(query);
+	QCoreApplication::processEvents();
+	QCOMPARE(window.findChildren<QDialog *>(QStringLiteral("clipboard_question")).size(), 1);
+	QVERIFY(question()->findChild<QPlainTextEdit *>(QStringLiteral("clipboard_text"))
+	                ->toPlainText().contains(copied));
+	QVERIFY(question()->findChild<QPushButton *>(QStringLiteral("clipboard_refuse"))->isDefault());
+
+	/* No: nothing goes. */
+	question()->findChild<QPushButton *>(QStringLiteral("clipboard_refuse"))->click();
+	QCoreApplication::processEvents();
+	QVERIFY(!fake->written().contains("]52;"));
+
+	/* Yes: the text, whole, and only then. */
+	QTRY_VERIFY(!question());
+	session->emulator()->feed(query);
+	QCoreApplication::processEvents();
+	QVERIFY(question());
+	question()->findChild<QPushButton *>(QStringLiteral("clipboard_send"))->click();
+	QCoreApplication::processEvents();
+	QVERIFY2(fake->written().contains(answer), fake->written().constData());
+	QCOMPARE(fake->written().count("]52;"), 1);
 }
 
 void layout_test::a_long_title_cannot_push_the_other_tabs_off_the_bar() {

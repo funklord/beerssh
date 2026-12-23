@@ -7834,20 +7834,29 @@ many a server's own `xterm-256color`.
 pane naming the host's setting. A yank that went nowhere looked like a fault in
 the editor or the terminal, and nothing pointed at the choice that was made.
 
-**The read half is not implemented.** A query asks the terminal
-to transmit the local clipboard to the remote, turning every connection into an
-exfiltration channel for whatever was last copied — a password, a token,
-someone else's message. No setting makes that acceptable, because the risk is
-not the user's to accept on behalf of something they copied ten minutes ago and
-have forgotten about. The query is answered with silence, which is what a
-terminal without the feature does.
-**Reopened 2026-12-20, and the holder's to settle (sec 16).** The holder listed
-"refuses on purpose to let programs ... read the clipboard" among what is
-outstanding. Whether that asks for reading to be built is not clear from the
-sentence, and the reasons above are a decision of this document, so it is put
-to the holder rather than reversed. The form that would keep the reasons: ask
-each time, showing what would be sent, off unless the host is allowed; or
-kitty's paste events (mode 5522), where what goes is what the user pasted.
+**The read half is asked about each time (settled 2026-12-23, the holder's
+"yes" to sec 16's question).** A query asks the terminal to transmit the local
+clipboard to the remote, an exfiltration channel for whatever was last copied
+— a password, a token, someone else's message — and a setting alone does not
+make that acceptable: the risk is not the user's to accept on behalf of
+something they copied ten minutes ago and have forgotten. So the setting only
+lets the question be put. *Let the host ask for my clipboard*
+(`allow_clipboard_read`), per host and off by default beside the write's; off,
+the query is answered with silence, what a terminal without the feature says,
+and the pane says once that the host may not ask. On, each query raises *Clipboard Wanted*
+(`src/ui/clipboard_question.cpp`): who asks, the text as it is and its length,
+*Don't Send* the default; the text shown is what goes, on *Send It* and only
+then, as OSC 52 with the same letter (c, or p and s for the primary selection).
+One question at a time: a program asking again while one is open is not
+answered. Nothing is asked while a kept session's screen is replayed. The 64 KB
+cap a write has holds here too, whole or not at all. The answer is written by
+the emulator, not by libvterm's `vterm_state_send_selection`, which shifts each
+byte in as a `char`, so that where char is signed (x86) every byte above 0x7f
+corrupts the base64. Kitty's paste events (mode 5522), the other form offered,
+are not built: they send what the person pastes, which a paste already does.
+`emulator_test::the_remote_may_ask_for_the_clipboard_and_is_sent_only_an_answer`,
+`layout_test::a_host_is_sent_the_clipboard_only_on_a_yes`,
+`tool/sabotage/clipboard-read.toml`.
 
 Payloads are capped at 64 KB and an oversized one is dropped **whole**: the
 bytes are attacker-controlled, and half a clipboard is not a smaller version of
@@ -7856,7 +7865,7 @@ what was asked for — it is a different string that someone might paste.
 **kitty's extensions (2026-12-20).** The holder: "Fix outstanding: Kitty's
 multiple cursors, file transfer and drag and drop, and light/dark change
 reports. It also refuses on purpose to let programs change its colours or
-read the clipboard." All but the clipboard are built; each has its feature
+read the clipboard." All are built, the clipboard read on 2026-12-23; each has its feature
 name and is on by default. kitty's documents were read from its source
 (`docs/*.rst`), and what they leave open is settled as kitty does it.
 
@@ -21868,13 +21877,9 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
 
 **Still open:**
 
-- **Should a program be able to read the clipboard?** (2026-12-20, sec 7.1,
-  *OSC 52, reviewed*.) The holder's word, "it also refuses on purpose to let
-  programs change its colours or read the clipboard", was among what is
-  outstanding; colours are built, reading is not. If yes, the best guess is
-  OSC 52 reading asked about each time, showing what would be sent, off
-  unless the host is allowed, or kitty's paste events (mode 5522). Blocks
-  nothing else. dirigent task 24.
+- ~~Should a program be able to read the clipboard?~~ Yes (the holder,
+  2026-12-23), as the best guess put it: asked each time, off unless the host
+  is allowed. Built; sec 7.1, *OSC 52, reviewed*.
 
 - libssh (LGPL, dynamic link) vs libssh2 (BSD) — licensing may decide it, and it
   is the Android build that decides it (§4). **Costed 2026-09-30** (§4, *What

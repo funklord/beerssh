@@ -44,7 +44,7 @@ struct bssh_term_features_t {
 		SYNCHRONISED_OUTPUT, /* DEC 2026 */
 		GRAPHEME_CLUSTERS,   /* DEC 2027 */
 		HYPERLINKS,          /* OSC 8 */
-		CLIPBOARD_WRITE,     /* OSC 52, write half only */
+		CLIPBOARD_WRITE,     /* OSC 52: writes, and reads where the host may and the person says so */
 		XTGETTCAP,           /* DCS + q */
 		COLOUR_QUERY,        /* OSC 10 and OSC 11 with "?" */
 		WINDOW_SIZE,         /* CSI 14 t, 16 t and 18 t */

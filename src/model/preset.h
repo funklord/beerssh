@@ -73,6 +73,16 @@ struct bssh_preset_t {
 	 */
 	bool allow_clipboard_write;
 
+	/*
+	 * Whether this host may ASK for the local clipboard (OSC 52's query,
+	 * sec 7.1). Off by default and per host as the write is, and on it
+	 * only lets the question be asked: each query shows what would be
+	 * sent and goes nowhere until the person says yes to it, because what
+	 * is on the clipboard is whatever they copied last, a password
+	 * included.
+	 */
+	bool allow_clipboard_read;
+
 	/* Connection behaviour. */
 	int keepalive_seconds;
 	bool compression;
@@ -133,6 +143,7 @@ struct bssh_preset_t {
 	      cursor_blink(false),
 	      font_size(11),
 	      allow_clipboard_write(false),
+	      allow_clipboard_read(false),
 	      keepalive_seconds(60),
 	      compression(false),
 	      is_builtin(false) {}

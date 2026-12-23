@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <climits>
 #include "qtkit/qtkit_find_bar.h"
+#include "ui/clipboard_question.h"
 #include "ui/transfer_question.h"
 #include "ui/interface_scale.h"
 #include "ui/touch_metrics.h"
@@ -4090,6 +4091,58 @@ void bssh_main_window::wire_session(bssh_session *session) {
 		/* Told over the pane as well, the status line being hidden by default. */
 		flash_session_notice(session, QStringLiteral("Set the clipboard (%1 characters)").arg(text.size()));
 		update_status();
+	});
+
+	/*
+	 * The read half (sec 7.1, *OSC 52, reviewed*): only where the host may
+	 * ask, and then only what the person, shown it, says may go -- each
+	 * time, one question at a time. A refusal by the setting is said once,
+	 * as the write's is.
+	 */
+	connect(session->emulator(), &bssh_emulator::clipboard_read_requested,
+	        this, [this, session](char which) {
+		if (!m_shown.contains(session)) return;
+		if (!session->settings().value(QStringLiteral("allow_clipboard_read")).toBool()) {
+			if (!session->note_clipboard_read_refused()) return;
+			m_error = tr("%1 asked to be sent the clipboard, which this host may not do")
+			                  .arg(session->title());
+			flash_session_notice(session, tr("Not sent: this host may not ask for the clipboard. Its settings "
+			                                 "have \"Let the host ask for my clipboard\"."));
+			update_status();
+			return;
+		}
+		if (session->clipboard_question_open) return;
+		QClipboard *clipboard = QGuiApplication::clipboard();
+		const QClipboard::Mode mode = which != 'c' && clipboard->supportsSelection()
+		                              ? QClipboard::Selection : QClipboard::Clipboard;
+		const QString text = clipboard->text(mode);
+		/* The cap a write has, and whole or not at all, as a write is. */
+		if (text.toUtf8().size() > bssh_emulator::MAX_CLIPBOARD_BYTES) {
+			flash_session_notice(session, tr("Not sent: the clipboard is larger than a program may be sent."));
+			return;
+		}
+		const QString who = session->profile().local ? tr("A program here") : session->profile().target();
+		QDialog *dialog = bssh_clipboard_question(this, who, text);
+		session->clipboard_question_open = true;
+		const QPointer<bssh_session> held(session);
+		/*
+		 * Cleared however it goes, finished or not: a window closed with
+		 * the question open deletes it unanswered, and the flag left set
+		 * had that session's queries dropped for good.
+		 */
+		connect(dialog, &QObject::destroyed, this, [held] {
+			if (held) held->clipboard_question_open = false;
+		});
+		connect(dialog, &QDialog::finished, this, [this, held, which, text](int result) {
+			if (!held) return;
+			held->clipboard_question_open = false;
+			if (result != QDialog::Accepted) return;
+			held->emulator()->answer_clipboard_read(which, text);
+			m_error = tr("Sent the clipboard to %1 (%n character(s))", nullptr, int(text.size()))
+			                  .arg(held->title());
+			update_status();
+		});
+		dialog->open();
 	});
 
 	/* The settings a host resolves to, reaching the pane on screen. */

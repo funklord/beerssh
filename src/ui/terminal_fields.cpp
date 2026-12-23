@@ -132,6 +132,13 @@ bssh_terminal_fields::bssh_terminal_fields(QWidget *parent) : QWidget(parent) {
 	                        "yanking in vim over SSH works. A host that can do this "
 	                        "can also replace what you copied, so leave it off for "
 	                        "machines you do not control."));
+	m_clipboard_read = new QCheckBox(QStringLiteral("Let the host ask for my clipboard"), this);
+	m_clipboard_read->setObjectName(QStringLiteral("fields-clipboard-read"));
+	m_clipboard_read->setToolTip(
+	        QStringLiteral("Lets programs on the host ask to be sent what you last "
+	                        "copied, so pasting from here into vim over SSH works. Each "
+	                        "time, you are shown what would go and asked; nothing is "
+	                        "sent until you say yes."));
 
 	m_on_connect = new QLineEdit(this);
 	bssh_plain_text_field(m_on_connect);
@@ -157,6 +164,7 @@ bssh_terminal_fields::bssh_terminal_fields(QWidget *parent) : QWidget(parent) {
 	               with_default(QStringLiteral("keepalive_seconds"), m_keepalive, QStringLiteral("Keepalive")));
 	m_form->addRow(QString(), with_default(QStringLiteral("compression"), m_compression));
 	m_form->addRow(QString(), with_default(QStringLiteral("allow_clipboard_write"), m_clipboard));
+	m_form->addRow(QString(), with_default(QStringLiteral("allow_clipboard_read"), m_clipboard_read));
 	m_form->addRow(QStringLiteral("On connect"),
 	               with_default(QStringLiteral("on_connect_command"), m_on_connect, QStringLiteral("On connect")));
 
@@ -173,6 +181,7 @@ bssh_terminal_fields::bssh_terminal_fields(QWidget *parent) : QWidget(parent) {
 	connect(m_keepalive, &QSpinBox::valueChanged, this, chooses("keepalive_seconds"));
 	connect(m_compression, &QCheckBox::toggled, this, chooses("compression"));
 	connect(m_clipboard, &QCheckBox::toggled, this, chooses("allow_clipboard_write"));
+	connect(m_clipboard_read, &QCheckBox::toggled, this, chooses("allow_clipboard_read"));
 	connect(m_on_connect, &QLineEdit::textEdited, this, chooses("on_connect_command"));
 
 	show_settings(bssh_preset_t().to_json(), QJsonObject());
@@ -251,7 +260,7 @@ QStringList bssh_terminal_fields::keys() {
 	         QStringLiteral("cursor_blink"),   QStringLiteral("term_features"),
 	         QStringLiteral("key_row_layout"), QStringLiteral("keepalive_seconds"),
 	         QStringLiteral("compression"),    QStringLiteral("allow_clipboard_write"),
-	         QStringLiteral("on_connect_command") };
+	         QStringLiteral("allow_clipboard_read"), QStringLiteral("on_connect_command") };
 }
 
 void bssh_terminal_fields::emit_changed() {
@@ -316,6 +325,9 @@ void bssh_terminal_fields::fill(const QJsonObject &settings, const QSet<QString>
 	if (has("allow_clipboard_write"))
 		m_clipboard->setChecked(settings.value(QStringLiteral("allow_clipboard_write"))
 		                                .toBool(built_in.allow_clipboard_write));
+	if (has("allow_clipboard_read"))
+		m_clipboard_read->setChecked(settings.value(QStringLiteral("allow_clipboard_read"))
+		                                     .toBool(built_in.allow_clipboard_read));
 	if (has("on_connect_command"))
 		m_on_connect->setText(settings.value(QStringLiteral("on_connect_command")).toString());
 	m_quiet = false;
@@ -333,6 +345,7 @@ QJsonObject bssh_terminal_fields::values() const {
 	out.insert(QStringLiteral("keepalive_seconds"), m_keepalive->value());
 	out.insert(QStringLiteral("compression"), m_compression->isChecked());
 	out.insert(QStringLiteral("allow_clipboard_write"), m_clipboard->isChecked());
+	out.insert(QStringLiteral("allow_clipboard_read"), m_clipboard_read->isChecked());
 	out.insert(QStringLiteral("on_connect_command"), m_on_connect->text());
 	return out;
 }

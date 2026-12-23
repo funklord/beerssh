@@ -30,7 +30,7 @@ const entry_t g_features[bssh_term_features_t::FEATURE_COUNT] = {
 	{ "hyperlinks",
 		"OSC 8. Marks a run of cells as a clickable URL." },
 	{ "clipboard-write",
-		"OSC 52 write. Also needs the host's own permission." },
+		"OSC 52. Writes, and reads asked about each time; both also need the host's permission." },
 	{ "xtgettcap",
 		"DCS + q. Lets a remote ask what this terminal supports." },
 	{ "colour-query",
