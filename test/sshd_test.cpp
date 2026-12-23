@@ -1488,9 +1488,20 @@ int free_port() {
 	return port;
 }
 
+/*
+ * OpenSSH's sshd, to stand in for home; empty where there is none, and off
+ * Linux. Home is stopped through its process tree and dies with this one by
+ * PR_SET_PDEATHSIG, and on macOS (GitHub's runner, 2026-12-23) neither held:
+ * a stopped home's session went on holding the forwarded port, and a
+ * connection straight after the start was refused.
+ */
 QString openssh_server() {
+#ifdef __linux__
 	return QStandardPaths::findExecutable(QStringLiteral("sshd"),
 	                                      {QStringLiteral("/usr/sbin"), QStringLiteral("/usr/bin")});
+#else
+	return QString();
+#endif
 }
 
 QString user_name() {
@@ -1567,7 +1578,7 @@ bool sshd_test::reverse_get(int port, QByteArray *got) {
 }
 
 void sshd_test::a_reverse_link_serves_home_and_dials_again() {
-	if (openssh_server().isEmpty()) QSKIP("OpenSSH's sshd is not installed");
+	if (openssh_server().isEmpty()) QSKIP("no OpenSSH sshd to be home, or not Linux, where home is driven");
 	if (!start_server()) QSKIP("the OpenSSH client is not installed");
 	const QString home_key = m_config + QStringLiteral("/home_host");
 	QCOMPARE(client(QStringLiteral("ssh-keygen"), {QStringLiteral("-q"), QStringLiteral("-t"),
@@ -1664,7 +1675,7 @@ static int open_descriptors() {
  * socket handed to it, and each refusal lost one.
  */
 void sshd_test::a_refused_link_leaves_no_descriptor_behind() {
-	if (openssh_server().isEmpty()) QSKIP("OpenSSH's sshd is not installed");
+	if (openssh_server().isEmpty()) QSKIP("no OpenSSH sshd to be home, or not Linux, where home is driven");
 	if (open_descriptors() < 0) QSKIP("no /proc/self/fd to count descriptors in");
 	if (!start_server()) QSKIP("the OpenSSH client is not installed");
 	const QString home_key = m_config + QStringLiteral("/home_host");
@@ -1696,7 +1707,7 @@ void sshd_test::a_refused_link_leaves_no_descriptor_behind() {
 }
 
 void sshd_test::a_reverse_link_refuses_home_with_another_key() {
-	if (openssh_server().isEmpty()) QSKIP("OpenSSH's sshd is not installed");
+	if (openssh_server().isEmpty()) QSKIP("no OpenSSH sshd to be home, or not Linux, where home is driven");
 	if (!start_server()) QSKIP("the OpenSSH client is not installed");
 	const QString first = m_config + QStringLiteral("/home_host");
 	const QString other = m_config + QStringLiteral("/home_other");

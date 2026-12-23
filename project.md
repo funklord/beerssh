@@ -23702,7 +23702,9 @@ and `..._refuses_home_with_another_key` hold the first two with a home that
 restarts and one whose key changed, `sshd_window_test::with_a_way_in_from_
 home_it_serves_without_wifi` the app's start with no Wi-Fi,
 `..._a_new_default_network_dials_home_at_once` the redial on a new network;
-`tool/sabotage/reverse-link.toml` breaks each. **Not measured**: a link
+`tool/sabotage/reverse-link.toml` breaks each. Those with OpenSSH as home
+run on Linux only: on GitHub's macOS runner (2026-12-23) home was not stopped
+by its process tree, its session holding the forwarded port. **Not measured**: a link
 whose packets vanish rather than close (sec 12.3's `check-keepalive`
 container, whose options these are), a carrier's NAT, and the app on a
 phone at all. **Since measured on the API 36 emulator** (arm64 build under
