@@ -62,3 +62,13 @@ file = "src/sshd/reverse.cpp"
 find = "\t\tm_socket = -1;\n\t\t::close(fd);"
 replace = "\t\tm_socket = -1;"
 expect = "a_refused_link_leaves_no_descriptor_behind"
+
+# Moving between mobile networks changes no Wi-Fi address, so the poll
+# never nudges; without this the link waits out its backoff, up to a
+# minute, on a network it could use now.
+[[sabotage]]
+name = "a new default network does not dial home"
+file = "src/sshd/sshd_keeper.cpp"
+find = "\t\t\tlog(tr(\"The network is now %1; dialling home now.\").arg(network));\n\t\t\tm_reverse.nudge();"
+replace = "\t\t\tlog(tr(\"The network is now %1; dialling home now.\").arg(network));"
+expect = "a_new_default_network_dials_home_at_once"

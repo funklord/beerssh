@@ -148,6 +148,15 @@ public:
 	virtual void file_changed(const QString &path) { Q_UNUSED(path); }
 
 	/*
+	 * Whether to watch for the default network changing, and say so with
+	 * default_network_changed: on while the server serves, off when it
+	 * stops. Android only: its default network goes from Wi-Fi to mobile
+	 * data, or from one carrier's network to another, with nothing the
+	 * Wi-Fi address shows (sec 19.9). Nothing to watch elsewhere.
+	 */
+	virtual void watch_default_network(bool on) { Q_UNUSED(on); }
+
+	/*
 	 * What the platform calls, on whatever thread it is on, when it will
 	 * no longer keep the server alive -- before time_limit_reached, which
 	 * is only queued to Qt's thread.
@@ -175,6 +184,14 @@ signals:
 	 * six-hour limit on file-transfer services has run out.
 	 */
 	void time_limit_reached();
+
+	/*
+	 * The default network is now another one, described for the log
+	 * ("Wi-Fi, network 104"), or none at all where `network` is empty.
+	 * Only a change of network: not its signal, not its capabilities,
+	 * and not the one that was there when watching began.
+	 */
+	void default_network_changed(const QString &network);
 };
 
 #endif /* BSSH_SSHD_PLATFORM_H */

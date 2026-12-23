@@ -104,6 +104,30 @@ bssh_sshd_keeper::bssh_sshd_keeper(bssh_sshd_platform *platform, QObject *parent
 		       "in the background."));
 	});
 
+	/*
+	 * The phone on another network: whatever the link had went with the
+	 * old one, and the new one is the likeliest to work, so a link that
+	 * is down dials now rather than at the end of its wait -- up to a
+	 * minute (sec 19.9). The Wi-Fi poll below cannot see this when the
+	 * move is between mobile networks, or from Wi-Fi to mobile data with
+	 * the Wi-Fi address still there. A link that is up is left alone:
+	 * nudge() does not take down a link it believes in.
+	 */
+	connect(m_platform, &bssh_sshd_platform::default_network_changed, this,
+	        [this](const QString &network) {
+		if (!serving()) return;
+		if (network.isEmpty()) {
+			log(tr("No network now."));
+			return;
+		}
+		if (m_reverse.running() && !m_reverse.up()) {
+			log(tr("The network is now %1; dialling home now.").arg(network));
+			m_reverse.nudge();
+			return;
+		}
+		log(tr("The network is now %1.").arg(network));
+	});
+
 	m_address_timer = new QTimer(this);
 	m_address_timer->setInterval(ADDRESS_POLL_MS);
 	connect(m_address_timer, &QTimer::timeout, this, &bssh_sshd_keeper::follow_address);
@@ -276,6 +300,7 @@ void bssh_sshd_keeper::start() {
 	m_home_only = home_only;
 	m_seen = m_platform->listen_address();
 	m_platform->request_notifications();
+	m_platform->watch_default_network(true);
 	log(tr("Listening on %1:%2").arg(address.toString()).arg(m_server.port()));
 	if (reverse && !m_reverse.start(reverse_config(m_platform), &m_server, &error)) log(error);
 	if (!config.session_helper.isEmpty()) start_fuzznet(m_server.port());
@@ -414,6 +439,7 @@ void bssh_sshd_keeper::stop() {
 	 */
 	if (m_bound.isNull()) return;
 	stop_fuzznet();
+	m_platform->watch_default_network(false);
 	m_reverse.stop();
 	m_server.stop();
 	m_bound = QHostAddress();

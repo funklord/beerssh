@@ -23605,8 +23605,18 @@ asked how beersshd could keep a way in up from outside the home network,
   starts again at 2 s. Dead links are found by the terminal's TCP options
   (`src/ssh/tcp_keepalive.cpp`, moved out of the session for this; sec
   5.3: about a minute), with an SSH_MSG_IGNORE every 30 s for the NAT's
-  mapping. On the phone a changed Wi-Fi address (gone, come, another)
-  redials at once rather than at the end of the wait.
+  mapping. On the phone a link that is down redials at once, rather than
+  at the end of the wait, when the Wi-Fi address changes (gone, come,
+  another) or when the default network does: `SshdNetwork.java`
+  registers ConnectivityManager's default-network callback in the
+  :server process while the server serves, and tells the keeper of each
+  new network handle (`default_network_changed`, logged as *The network
+  is now mobile data, network 102*), which is what a move between mobile
+  networks, or from Wi-Fi to mobile data with Wi-Fi still connected,
+  looks like -- the Wi-Fi poll sees neither. Capability ticks, the
+  network there at the start, and a lost network are not dialled for;
+  a link that believes itself up is left to TCP's minute. Not yet seen
+  on a phone.
 - **No Wi-Fi is no longer no server, where a way in is set** (sec 19.5's
   *Wi-Fi only* is otherwise as it was): the keeper starts the server on
   127.0.0.1, where nothing from the carrier's network reaches it, for the
@@ -23662,7 +23672,8 @@ byte-identical; home stopped and started again, the link back in 6 s; a
 stop in under 10 ms. `sshd_test::a_reverse_link_serves_home_and_dials_again`
 and `..._refuses_home_with_another_key` hold the first two with a home that
 restarts and one whose key changed, `sshd_window_test::with_a_way_in_from_
-home_it_serves_without_wifi` the app's start with no Wi-Fi;
+home_it_serves_without_wifi` the app's start with no Wi-Fi,
+`..._a_new_default_network_dials_home_at_once` the redial on a new network;
 `tool/sabotage/reverse-link.toml` breaks each. **Not measured**: a link
 whose packets vanish rather than close (sec 12.3's `check-keepalive`
 container, whose options these are), a carrier's NAT, and the app on a

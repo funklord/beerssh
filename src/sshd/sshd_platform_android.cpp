@@ -16,6 +16,7 @@ const char *const STORAGE_CLASS = "se/vibes/beersshd/SshdStorage";
 const char *const BOOT_CLASS = "se/vibes/beersshd/SshdBoot";
 const char *const INSTALL_CLASS = "se/vibes/beersshd/SshdInstall";
 const char *const ADB_CLASS = "se/vibes/beersshd/SshdAdb";
+const char *const NETWORK_CLASS = "se/vibes/beersshd/SshdNetwork";
 
 /*
  * Installs under way (sec 19.8), by the token SshdInstall answers with:
@@ -52,6 +53,9 @@ android_platform *g_platform = nullptr;
  */
 void timed_out(JNIEnv *, jclass);
 
+/* From SshdNetwork's callback, on ConnectivityManager's thread; queued likewise. */
+void network_changed(JNIEnv *, jclass, jstring network);
+
 class android_platform : public bssh_sshd_platform {
 public:
 	android_platform() {
@@ -66,6 +70,11 @@ public:
 			"nativeInstalled", "(JZLjava/lang/String;)V", reinterpret_cast<void *>(installed)
 		};
 		env.registerNativeMethods(INSTALL_CLASS, &answer, 1);
+		const JNINativeMethod network = {
+			"nativeDefaultNetworkChanged", "(Ljava/lang/String;)V",
+			reinterpret_cast<void *>(network_changed)
+		};
+		env.registerNativeMethods(NETWORK_CLASS, &network, 1);
 	}
 
 	QString storage_root() const override {
@@ -251,6 +260,21 @@ public:
 		QJniEnvironment().checkAndClearExceptions();
 	}
 
+	/*
+	 * SshdNetwork: ConnectivityManager's default-network callback, in the
+	 * process the keeper is in -- :server, since only the keeper calls
+	 * this -- registered while it serves.
+	 */
+	void watch_default_network(bool on) override {
+		const QJniObject context = android_context();
+		if (!context.isValid()) return;
+		QJniObject::callStaticMethod<void>(NETWORK_CLASS, on ? "watch" : "unwatch",
+		                                   "(Landroid/content/Context;)V", context.object());
+		QJniEnvironment().checkAndClearExceptions();
+	}
+
+	void report_network(const QString &network) { emit default_network_changed(network); }
+
 	/* The fuzznet host, shipped the same way beside it (sec 5.6). */
 	QString fuzznet_node() const override {
 		return native_program(QStringLiteral("libbeersshd_fuzznet.so"));
@@ -306,6 +330,13 @@ void timed_out(JNIEnv *, jclass) {
 
 	QMetaObject::invokeMethod(qApp, [] {
 		if (g_platform) g_platform->report_timeout();
+	}, Qt::QueuedConnection);
+}
+
+void network_changed(JNIEnv *, jclass, jstring network) {
+	const QString text = network ? QJniObject(network).toString() : QString();
+	QMetaObject::invokeMethod(qApp, [text] {
+		if (g_platform) g_platform->report_network(text);
 	}, Qt::QueuedConnection);
 }
 

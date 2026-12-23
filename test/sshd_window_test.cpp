@@ -69,6 +69,8 @@ public:
 		last_status = status;
 	}
 
+	void watch_default_network(bool on) override { watching = on; }
+
 	/* As Android does it: the hook on its own thread, the signal queued to Qt's. */
 	void time_out_from(std::thread &thread) {
 		thread = std::thread([this] { run_stop_hook(); });
@@ -81,6 +83,7 @@ public:
 	int requests = 0;
 	int notification_requests = 0;
 	bool serving = false;
+	bool watching = false;
 	bool on = false;
 	bool restricted = false;
 	int battery_requests = 0;
@@ -578,6 +581,66 @@ void sshd_window_test::with_a_way_in_from_home_it_serves_without_wifi() {
 	platform.address = QHostAddress();
 	window.refresh();
 	QVERIFY(!child<QPushButton>(window, "sshd-toggle")->isEnabled());
+}
+
+/*
+ * The phone on another network (sec 19.9): the platform says so, and a
+ * link that is down dials home at once instead of at the end of its wait
+ * -- which the Wi-Fi poll cannot see when the move is between mobile
+ * networks. Watched only while serving.
+ */
+void sshd_window_test::a_new_default_network_dials_home_at_once() {
+	QTemporaryDir dir;
+	const QStringList keys = {QStringLiteral("reverse_host"), QStringLiteral("reverse_user"),
+	                          QStringLiteral("reverse_port"), QStringLiteral("reverse_listen"),
+	                          QStringLiteral("port")};
+	struct restore_t {
+		QStringList keys;
+		~restore_t() { for (const QString &key : keys) QSettings().remove(key); }
+	} restore{keys};
+	/* A home that refuses at once: each dial fails and the wait doubles, 2, 4, 8 s. */
+	QSettings().setValue(QStringLiteral("reverse_host"), QStringLiteral("127.0.0.1"));
+	QSettings().setValue(QStringLiteral("reverse_user"), QStringLiteral("phone"));
+	QSettings().setValue(QStringLiteral("reverse_port"), free_port());
+	QSettings().setValue(QStringLiteral("reverse_listen"), 22201);
+	QSettings().setValue(QStringLiteral("port"), free_port());
+
+	fake_platform platform(dir.path());
+	bssh_sshd_keeper keeper(&platform);
+	QStringList lines;
+	connect(&keeper, &bssh_sshd_keeper::logged, this,
+	        [&lines](const QTime &, const QString &line) { lines << line; });
+	auto said = [&lines](const QString &part) {
+		for (const QString &line : lines) {
+			if (line.contains(part)) return true;
+		}
+		return false;
+	};
+
+	/* Nothing to say while not serving, and nothing watched. */
+	emit platform.default_network_changed(QStringLiteral("mobile data, network 101"));
+	QVERIFY(!said(QStringLiteral("network 101")));
+	QVERIFY(!platform.watching);
+
+	keeper.start();
+	QVERIFY(keeper.serving());
+	QVERIFY(platform.watching);
+
+	/* Into the second wait, 4 s long. */
+	QTRY_VERIFY_WITH_TIMEOUT(said(QStringLiteral("again in 4 s")), 10000);
+	QVERIFY(!said(QStringLiteral("again in 8 s")));
+
+	/* A new network: the next dial comes now, its failure well inside those 4 s. */
+	emit platform.default_network_changed(QStringLiteral("mobile data, network 102"));
+	QVERIFY(said(QStringLiteral("The network is now mobile data, network 102; dialling home now.")));
+	QTRY_VERIFY_WITH_TIMEOUT(said(QStringLiteral("again in 8 s")), 2500);
+
+	/* No network is said, and not dialled for: it would only fail and lengthen the wait. */
+	emit platform.default_network_changed(QString());
+	QVERIFY(said(QStringLiteral("No network now.")));
+
+	keeper.stop();
+	QVERIFY(!platform.watching);
 }
 
 /*
