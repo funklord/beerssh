@@ -21,7 +21,7 @@ static int value_of(const char *metadata, size_t length, char key, int most, int
 	return found;
 }
 
-int bssh_sized_text_write(VTermState *state, const char *payload, size_t length, VTermSizedRun *run) {
+int bssh_sized_text_write(VTermState *state, const char *payload, size_t length) {
 	const char *split = memchr(payload, ';', length);
 	if (!split) return 0;
 	const size_t metadata = (size_t)(split - payload);
@@ -46,7 +46,7 @@ int bssh_sized_text_write(VTermState *state, const char *payload, size_t length,
 
 	const int fraction = size.num > 0 && size.num < size.den;
 	if (size.scale > 1 || fraction) {
-		vterm_state_write_sized(state, text, used, &size, run);
+		vterm_state_write_sized(state, text, used, &size);
 		return 1;
 	}
 

@@ -21,9 +21,8 @@ extern "C" {
 /* The longest text taken from one OSC 66, as kitty has it. */
 #define BSSH_MAX_SIZED_TEXT_BYTES 4096
 
-/* `run` is the caller's, zeroed to begin with and kept between calls.
- * Returns whether the payload was one. */
-int bssh_sized_text_write(VTermState *state, const char *payload, size_t length, VTermSizedRun *run);
+/* Returns whether the payload was one. */
+int bssh_sized_text_write(VTermState *state, const char *payload, size_t length);
 
 #ifdef __cplusplus
 }

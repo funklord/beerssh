@@ -1,0 +1,270 @@
+Text steps past the rows a sized block reaches down into
+
+kitty's text sizing protocol (OSC 66), the fourth of its overwriting
+rules: text that would be written into a row after the first of a block
+several rows tall is written past the block instead, as far along the
+row as it takes, and on the next row where this one has no room --
+whether or not autowrap is set, and over the block only where there is
+no row to go on to. Before, the text went where the cursor was and the
+block was a block no more.
+
+It goes for every text: ordinary characters, REP, and another sized
+block, which takes the place of the wrap below the whole of the block
+before that 0037 kept a run for. The state writes text and only the
+screen has the cells, so the screen answers whether one is in such a
+row, of a block that stands whole: one written over in part is the
+ordinary text it holds.
+
+--- a/include/vterm.h
++++ b/include/vterm.h
+@@ -498,6 +498,8 @@
+  * columns it takes. Each cell of a block says which cell of which shape it
+  * is in two marks after its characters (VTERM_SIZE_MARK), so a block goes
+  * through scrolling, the history and an exported terminal like any text.
++ * Text, sized or not, that would be written into the rows a whole block
++ * reaches down into is written past them (VTermScreen finds the blocks).
+  */
+ typedef struct {
+   int scale;           /* 1 to 7 */
+@@ -506,13 +508,6 @@
+   int valign, halign;  /* 0 to 2, as OSC 66 gives them; kept for the embedder */
+ } VTermTextSize;
+ 
+-/* Where a run of blocks ended: the next one, where the cursor has not
+- * moved since, wraps below the whole of the last. Zeroed to begin with. */
+-typedef struct {
+-  VTermPos end;
+-  int rows;
+-} VTermSizedRun;
+-
+ /*
+  * The marks: two private-use characters of plane 16 holding 14 bits each,
+  * low half first. From bit 0: scale 3, row in the block 3, width 3, num 4,
+@@ -525,7 +520,7 @@
+ #define VTERM_SIZE_CELL_CHARS  4  /* characters of the text a cell takes */
+ 
+ void vterm_state_write_sized(VTermState *state, const char *bytes, size_t len,
+-                             const VTermTextSize *size, VTermSizedRun *run);
++                             const VTermTextSize *size);
+ int  vterm_state_get_penattr(const VTermState *state, VTermAttr attr, VTermValue *val);
+ int  vterm_state_set_termprop(VTermState *state, VTermProp prop, VTermValue *val);
+ void vterm_state_focus_in(VTermState *state);
+--- a/src/state.c
++++ b/src/state.c
+@@ -111,6 +111,9 @@
+   state->selection.user      = NULL;
+   state->selection.buffer    = NULL;
+ 
++  state->in_block_below      = NULL;
++  state->in_block_below_user = NULL;
++
+   vterm_state_newpen(state);
+ 
+   state->bold_is_highbright = 0;
+@@ -231,6 +234,46 @@
+     state->pos.row++;
+ }
+ 
++static int in_block_below(VTermState *state, int row, int col, int width)
++{
++  for(VTermPos pos = { .row = row, .col = col }; pos.col < col + width; pos.col++)
++    if((*state->in_block_below)(pos, state->in_block_below_user))
++      return 1;
++  return 0;
++}
++
++/* kitty's fourth rule for text sizing (OSC 66): text that would be written
++ * into the rows a sized block reaches down into is written past the block,
++ * as far along the row as it takes, and on the next row where the row has
++ * no room left -- whether or not autowrap is set, unless there is no row to
++ * go to. The cursor is where `width` columns of text would be written. */
++static void step_past_blocks(VTermState *state, int width)
++{
++  if(!state->in_block_below || width < 1 || width > THISROWWIDTH(state))
++    return;
++  if(!in_block_below(state, state->pos.row, state->pos.col, width))
++    return;
++  /* A row that scrolls in blank stops it; one a scroll region's side
++   * margins keep is given up on after a screenful. */
++  for(int rows = 0; ; rows++) {
++    for(; state->pos.col + width <= THISROWWIDTH(state); state->pos.col++)
++      if(!in_block_below(state, state->pos.row, state->pos.col, width))
++        return;
++    const int new_row = state->pos.row == SCROLLREGION_BOTTOM(state) - 1 || state->pos.row < state->rows - 1;
++    if(rows < state->rows && new_row &&
++       (state->mode.autowrap || in_block_below(state, state->pos.row, THISROWWIDTH(state) - width, width))) {
++      linefeed(state);
++      state->pos.col = 0;
++      state->lineinfo[state->pos.row].continuation = 1;
++    }
++    else {
++      /* No row to go on to: over the block's cells at the end of the row. */
++      state->pos.col = THISROWWIDTH(state) - width;
++      return;
++    }
++  }
++}
++
+ static void grow_combine_buffer(VTermState *state)
+ {
+   size_t    new_size = state->combine_chars_size * 2;
+@@ -581,6 +624,7 @@
+       state->at_phantom = 0;
+       state->lineinfo[state->pos.row].continuation = 1;
+     }
++    step_past_blocks(state, width);
+ 
+     if(state->mode.insert) {
+       /* TODO: This will be a little inefficient for large bodies of text, as
+@@ -1596,6 +1640,7 @@
+           state->lineinfo[state->pos.row].continuation = 1;
+         }
+       }
++      step_past_blocks(state, state->combine_width);
+       if(state->mode.insert) {
+         VTermRect rect = {
+           .start_row = state->pos.row,
+@@ -2955,7 +3000,7 @@
+  * lower rows would pass the bottom. One larger than the screen is dropped,
+  * which is what OSC 66 asks for. */
+ static void put_block(VTermState *state, const uint32_t chars[], int count, int width,
+-                      const VTermTextSize *size, VTermSizedRun *run)
++                      const VTermTextSize *size)
+ {
+   const int rows = size->scale;
+   const int cols = size->scale * width;
+@@ -2965,18 +3010,16 @@
+   if(!state->mode.autowrap && state->pos.col + cols > THISROWWIDTH(state))
+     state->pos.col = THISROWWIDTH(state) - cols;
+   else if(state->at_phantom || state->pos.col + cols > THISROWWIDTH(state)) {
+-    /* Below the whole of the block before, not into its second row. */
+-    int down = 1;
+-    if(run->rows > 1 && run->end.row == state->pos.row && run->end.col == state->pos.col)
+-      down = run->rows;
+-    while(down-- > 0)
+-      linefeed(state);
++    linefeed(state);
+     state->pos.col = 0;
+     state->at_phantom = 0;
+     state->lineinfo[state->pos.row].continuation = 1;
+     if(cols > THISROWWIDTH(state))
+       return;
+   }
++  /* Past the lower rows of a block before, such as the one this wrapped
++   * from, as text is. */
++  step_past_blocks(state, cols);
+ 
+   const int in_region = state->pos.row < SCROLLREGION_BOTTOM(state);
+   const int top = in_region && state->pos.row >= state->scrollregion_top ? state->scrollregion_top : 0;
+@@ -3036,8 +3079,6 @@
+   }
+   else
+     state->pos.col += cols;
+-  run->end = state->pos;
+-  run->rows = rows;
+ 
+   /* Nothing that follows joins the block as a combining character would. */
+   state->combine_chars[0] = 0;
+@@ -3047,7 +3088,7 @@
+ }
+ 
+ void vterm_state_write_sized(VTermState *state, const char *bytes, size_t len,
+-                             const VTermTextSize *asked, VTermSizedRun *run)
++                             const VTermTextSize *asked)
+ {
+   VTermTextSize size = *asked;
+   if(size.scale < 1 || size.scale > 7 || size.width < 0 || size.width > 7)
+@@ -3070,7 +3111,7 @@
+ 
+   if(size.width > 0) {
+     if(npoints > 0)
+-      put_block(state, codepoints, npoints, size.width, &size, run);
++      put_block(state, codepoints, npoints, size.width, &size);
+   }
+   else for(int i = 0; i < npoints; ) {
+     int ends = i + 1;
+@@ -3079,7 +3120,7 @@
+     const int width = cluster_width(state, codepoints + i, ends - i);
+     /* A mark with nothing to sit on is no text. */
+     if(width > 0)
+-      put_block(state, codepoints + i, ends - i, width < 7 ? width : 7, &size, run);
++      put_block(state, codepoints + i, ends - i, width < 7 ? width : 7, &size);
+     i = ends;
+   }
+ 
+--- a/src/screen.c
++++ b/src/screen.c
+@@ -1265,6 +1265,49 @@
+   return 1;
+ }
+ 
++/* A cell's marks of a sized block (vterm_state_write_sized), the last two
++ * of its characters; 0 where it is no cell of one. */
++static uint32_t size_marks(const ScreenCell *cell)
++{
++  int count = 0;
++  while(count < VTERM_MAX_CHARS_PER_CELL && cell->chars[count])
++    count++;
++  if(count < 3)
++    return 0;
++  const uint32_t low = cell->chars[count - 2] - VTERM_SIZE_MARK_LOW;
++  const uint32_t high = cell->chars[count - 1] - VTERM_SIZE_MARK_HIGH;
++  if(low >> VTERM_SIZE_MARK_BITS || high >> VTERM_SIZE_MARK_BITS)
++    return 0;
++  return 1u << 31 | low | high << VTERM_SIZE_MARK_BITS;
++}
++
++/* Whether a cell is in a row after the first of a sized block that stands
++ * whole, every cell of it where it was written: one written over in part
++ * is the ordinary text it holds, which nothing steps past. */
++static int in_block_below(VTermPos pos, void *user)
++{
++  VTermScreen *screen = user;
++  const ScreenCell *cell = getcell(screen, pos.row, pos.col);
++  const uint32_t marks = cell ? size_marks(cell) : 0;
++  const int scale = marks & 7, row = marks >> 3 & 7, width = marks >> 6 & 7, col = marks >> 21 & 63;
++  if(!marks || row == 0 || row >= scale || width < 1 || col >= scale * width)
++    return 0;
++
++  /* The row and column in the block, and whether it holds text, are each
++   * cell's own; the rest is the block's shape. */
++  const uint32_t shape = marks & ~(7u << 3 | 63u << 21 | 1u << 27);
++  const int top = pos.row - row, left = pos.col - col;
++  for(int r = 0; r < scale; r++)
++    for(int c = 0; c < scale * width; c++) {
++      const ScreenCell *other = getcell(screen, top + r, left + c);
++      const uint32_t there = other ? size_marks(other) : 0;
++      if(!there || (there & ~(7u << 3 | 63u << 21 | 1u << 27)) != shape
++         || (int)(there >> 3 & 7) != r || (int)(there >> 21 & 63) != c)
++        return 0;
++    }
++  return 1;
++}
++
+ static VTermStateCallbacks state_cbs = {
+   .putglyph    = &putglyph,
+   .movecursor  = &movecursor,
+@@ -1319,6 +1362,8 @@
+ 
+   vterm_state_set_callbacks(screen->state, &state_cbs, screen);
+   vterm_state_callbacks_has_premove(screen->state);
++  screen->state->in_block_below = &in_block_below;
++  screen->state->in_block_below_user = screen;
+ 
+   return screen;
+ }
+--- a/src/vterm_internal.h
++++ b/src/vterm_internal.h
+@@ -114,6 +114,12 @@
+   int combine_width; // The width of the glyph above
+   VTermPos combine_pos;   // Position before movement
+ 
++  /* Whether a cell is in a row after the first of a whole sized block (OSC
++   * 66), which text steps past; the screen's to answer, since only it has
++   * the cells. */
++  int (*in_block_below)(VTermPos pos, void *user);
++  void *in_block_below_user;
++
+   struct {
+     unsigned int keypad:1;
+     unsigned int cursor:1;

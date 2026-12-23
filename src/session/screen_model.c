@@ -61,10 +61,9 @@ struct bssh_screen_model {
 	/* What a program named the window, and where it said its shell is. */
 	said_t title;
 	said_t directory;
-	/* An OSC 66 as it arrives, its metadata included, and where the last ended. */
+	/* An OSC 66 as it arrives, its metadata included. */
 	char sized[BSSH_MAX_SIZED_TEXT_BYTES + 64];
 	size_t sized_length;
-	VTermSizedRun sized_run;
 	/*
 	 * The keyboard modes a program asked for, which libvterm does not
 	 * model: the kitty flags, a stack per screen with the base at [0],
@@ -184,7 +183,7 @@ static int on_osc(int command, VTermStringFragment fragment, void *user) {
 		memcpy(model->sized + model->sized_length, fragment.str, length);
 		model->sized_length += length;
 		if (fragment.final)
-			bssh_sized_text_write(vterm_obtain_state(model->vt), model->sized, model->sized_length, &model->sized_run);
+			bssh_sized_text_write(vterm_obtain_state(model->vt), model->sized, model->sized_length);
 		return 1;
 	}
 	if (bssh_program_colours_takes(command)) {

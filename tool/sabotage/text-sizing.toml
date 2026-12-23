@@ -29,6 +29,22 @@ replace = '''					;'''
 expect = "scaled_text_stands_in_a_block_of_cells"
 
 [[sabotage]]
+name = "text is written into the rows a block reaches down into"
+file = "vterm/src/state.c"
+find = '''    return;
+  if(!in_block_below(state, state->pos.row, state->pos.col, width))'''
+replace = '''    return;
+  if(1)'''
+expect = "text_steps_past_the_rows_a_block_reaches_down_into"
+
+[[sabotage]]
+name = "a block written over in part is still stepped past"
+file = "vterm/src/screen.c"
+find = '''      if(!there || (there & ~(7u << 3 | 63u << 21 | 1u << 27)) != shape'''
+replace = '''      if(0'''
+expect = "text_steps_past_the_rows_a_block_reaches_down_into"
+
+[[sabotage]]
 name = "a client coming back is drawn the letters and not the block"
 file = "src/session/screen_model.c"
 find = '''			if (cell.sized && sized_whole('''

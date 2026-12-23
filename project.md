@@ -7525,15 +7525,27 @@ bigger cell was rejected: four bytes on every cell of every history.
   it, so the wire is unchanged; the history it sends has the letters at the
   ordinary size, since that format carries no more (the holder's question
   about the kept-shell wire). So does a session moved to another BeerSSH.
-- **Not built: text written into the rows a block reaches down into steps
-  past the block**, the protocol's fourth overwriting rule. Here it is
-  written where the cursor is and the block is a block no more. libvterm's
-  state, which writes text, does not see the cells; a program that moves on
-  by the block's height, as they do, never meets it.
+- **Text written into the rows a block reaches down into steps past the
+  block** (2026-12-23), the protocol's fourth overwriting rule, as kitty's
+  `move_cursor_past_multicell` does it: along the row as far as it takes,
+  then to the next row, with autowrap or without, and over the block's
+  cells at the end of the row only where there is no row to go on to (the
+  last row, below the scroll region). It holds for every text -- ordinary
+  characters, REP, and another block -- and only for a block that stands
+  whole, since kitty erases one written over in part and nothing of it is
+  left to step past. libvterm's state writes text and does not see the
+  cells, so the screen answers it whether a cell is in such a row
+  (`vterm-patch/0044`); the session host has the same screen, so the same
+  cells. It took the place of a run 0037 kept to wrap a block below the
+  whole of the one before: kitty wraps one row and steps past, so a block
+  wrapping after `ab` and two blocks goes below `ab`, beside the blocks'
+  lower rows, where the run put it below them. Written where the cursor
+  was, the text had broken the block.
 
 At the bottom of the scroll region the region scrolls to make the rows; the
 protocol does not say, and dropping the text was the other way. Tests:
-`emulator_test::scaled_text_*`, `terminal_view_test::scaled_text_is_drawn_at_its_size`;
+`emulator_test::scaled_text_*` and `::text_steps_past_the_rows_a_block_reaches_down_into`,
+`terminal_view_test::scaled_text_is_drawn_at_its_size`;
 sabotages in `tool/sabotage/text-sizing.toml`.
 
 ### 7.0g Right-to-left text: bidi, first step -- **[BUILT 2026-12-15]**

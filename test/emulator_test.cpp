@@ -2916,7 +2916,7 @@ void emulator_test::scaled_text_stands_in_a_block_of_cells() {
 	QCOMPARE(block_at(emulator, 5, 3).toUcs4(), QList<uint>({ 'A', 0x104131 }));
 
 	/* Written over in part, it is a block no more. */
-	emulator.feed("\x1b[2;2H.");
+	emulator.feed("\x1b[1;2H.");
 	QVERIFY(block_at(emulator, 0, 0).isNull());
 	QCOMPARE(bssh_text_size_plain(emulator.screen().cell(0, 0).ch), char32_t(0x4e2d));
 }
@@ -2954,6 +2954,69 @@ void emulator_test::scaled_text_is_placed_as_the_protocol_says() {
 	emulator.feed("\x1b]66;s=9:x=1:n=3:d=2;h\x07\x1b]66;;i\x07");
 	QCOMPARE(emulator.screen().cell(0, 0).ch, char32_t('h'));
 	QCOMPARE(emulator.screen().cell(0, 1).ch, char32_t('i'));
+}
+
+/* kitty's fourth overwriting rule: text that would land in a row after
+ * the first of a block is written past it, on the next row where this one
+ * has no room, with or without autowrap. The session host's copy of the
+ * screen, which shares the code, makes the same cells. */
+void emulator_test::text_steps_past_the_rows_a_block_reaches_down_into() {
+	bssh_emulator emulator(6, 6);
+	bssh_screen_model_t *server = bssh_screen_model_new(6, 6);
+	QVERIFY(server);
+	const auto freed = qScopeGuard([server] { bssh_screen_model_free(server); });
+	const auto feed = [&](const QByteArray &bytes) {
+		emulator.feed(bytes);
+		bssh_screen_model_feed(server, reinterpret_cast<const uint8_t *>(bytes.constData()), size_t(bytes.size()));
+	};
+
+	/* Along the row, past both blocks, and they stay whole. */
+	feed("\x1b]66;s=2;AB\x07\x1b[2;1Hx");
+	QCOMPARE(emulator.screen().cell(1, 4).ch, char32_t('x'));
+	QCOMPARE(block_at(emulator, 1, 1), QStringLiteral("A"));
+	QCOMPARE(block_at(emulator, 1, 3), QStringLiteral("B"));
+	QCOMPARE(emulator.screen().cursor_col(), 5);
+	/* REP too. */
+	feed("\x1b[2;2H\x1b[b");
+	QCOMPARE(block_at(emulator, 1, 1), QStringLiteral("A"));
+	QCOMPARE(emulator.screen().cursor_col(), 5);
+	/* No room left on the row: the next, wrapping or not. */
+	feed("\x1b[2;3Hyz");
+	QCOMPARE(emulator.screen().cell(1, 4).ch, char32_t('y'));
+	QCOMPARE(emulator.screen().cell(1, 5).ch, char32_t('z'));
+	QCOMPARE(screen_difference(emulator, server), QString());
+	feed("\x1b[2J\x1b[1;5H\x1b]66;s=2;C\x07\x1b[?7l\x1b[2;5Hq\x1b[?7h");
+	QCOMPARE(emulator.screen().cell(2, 0).ch, char32_t('q'));
+	QCOMPARE(block_at(emulator, 1, 5), QStringLiteral("C"));
+	/* And a block, past a block. */
+	feed("\x1b[2;3H\x1b]66;s=2;D\x07");
+	QCOMPARE(block_at(emulator, 1, 2), QStringLiteral("D"));
+	feed("\x1b[3;3H\x1b]66;s=2;E\x07");
+	QCOMPARE(block_at(emulator, 2, 3), QStringLiteral("D"));
+	QCOMPARE(block_at(emulator, 2, 4), QStringLiteral("E"));
+	QCOMPARE(block_at(emulator, 3, 5), QStringLiteral("E"));
+	QCOMPARE(screen_difference(emulator, server), QString());
+
+	/* A block wrapping from the last goes where its row has room, below
+	 * the letters before the blocks and not below the blocks. */
+	feed("\x1b[2J\x1b[Hab\x1b]66;s=2;cde\x07");
+	QCOMPARE(block_at(emulator, 1, 3), QStringLiteral("c"));
+	QCOMPARE(block_at(emulator, 1, 5), QStringLiteral("d"));
+	QCOMPARE(block_at(emulator, 1, 0), QStringLiteral("e"));
+	QCOMPARE(block_at(emulator, 2, 1), QStringLiteral("e"));
+	QCOMPARE(screen_difference(emulator, server), QString());
+
+	/* Below the scroll region, on the last row, there is no row to go on
+	 * to: written over the block at the end of the row. */
+	feed("\x1b[2J\x1b[1;3r\x1b[5;5H\x1b]66;s=2;F\x07\x1b[6;5Hw");
+	QCOMPARE(emulator.screen().cell(5, 5).ch, char32_t('w'));
+	QVERIFY(block_at(emulator, 4, 4).isNull());
+	feed("\x1b[r");
+
+	/* A block written over in part is the text it holds, not stepped past. */
+	feed("\x1b[2J\x1b[H\x1b]66;s=2;G\x07\x1b[H.\x1b[2;1Hq");
+	QCOMPARE(emulator.screen().cell(1, 0).ch, char32_t('q'));
+	QCOMPARE(screen_difference(emulator, server), QString());
 }
 
 /* Into the history and back, to another BeerSSH, and to a client coming

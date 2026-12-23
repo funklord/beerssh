@@ -221,8 +221,6 @@ struct bssh_emulator_private {
 	bool writes_clipboard() const { return clipboard_writable && features.enabled(bssh_term_features_t::CLIPBOARD_WRITE); }
 	QByteArray apc_buffer;        /* an APC split across reads */
 	QByteArray osc_buffer;
-	/* Where the last sized text ended (OSC 66), for the next to wrap below. */
-	VTermSizedRun sized_run = {};
 
 	/* Set when a payload passed the cap; see bssh_accumulate. */
 	bool apc_oversized = false;
@@ -1751,8 +1749,7 @@ int on_osc_kitty_notify(const QByteArray &payload, bssh_emulator_private *self) 
 /* kitty's text sizing, OSC 66 (sec 7.0f): term/sized_text.h, which the
  * session host's copy of the screen goes through too. */
 int on_osc_text_size(const QByteArray &payload, bssh_emulator_private *self) {
-	const bool read = bssh_sized_text_write(vterm_obtain_state(self->vt), payload.constData(), size_t(payload.size()),
-	                                         &self->sized_run);
+	const bool read = bssh_sized_text_write(vterm_obtain_state(self->vt), payload.constData(), size_t(payload.size()));
 	qCDebug(bssh_term_log, "OSC 66, %lld bytes: %s", static_cast<long long>(payload.size()),
 	        read ? "written" : "no text in it, dropped");
 	return 1;

@@ -7115,8 +7115,9 @@ void terminal_view_test::scaled_text_is_drawn_at_its_size() {
 	QCOMPARE(ink("\x1b]66;s=4:n=1:d=2;\xe2\x96\x88\x07"), QStringLiteral("##..../##..../....../......"));
 	QCOMPARE(ink("\x1b]66;s=4:n=1:d=2:v=1:h=1;\xe2\x96\x88\x07"), QStringLiteral("....../....../..##../..##.."));
 
-	/* One cell of it written over: the rest is no longer drawn large. */
-	QCOMPARE(ink("\x1b]66;s=3;\xe2\x96\x88\x07\x1b[3;3H "), QStringLiteral("#...../....../....../......"));
+	/* One cell of it written over, in its first row since text steps past
+	 * the others: the rest is no longer drawn large. */
+	QCOMPARE(ink("\x1b]66;s=3;\xe2\x96\x88\x07\x1b[1;3H "), QStringLiteral("#...../....../....../......"));
 
 	/* Selecting any of it selects it, and copies its text once. */
 	ink("\x1b]66;s=2;Big\x07");
