@@ -2257,9 +2257,20 @@ android-update-sign:
 	$(MAKE) --no-print-directory android-update-offer
 	$(MAKE) --no-print-directory android-update-offer $(SSHD_ANDROID_UPDATE)
 
+# The phones' first copies were signed with the debug key, and Android takes
+# the release key over it only from an APK that carries the lineage between
+# them (~/.android-keys/PROGRAM.lineage): signed again with it here, before
+# update_out.py takes the APK's size and digest. Without it the update would
+# not install over those copies, and android-publish refuses it.
+ANDROID_CARRY_KEY ?= $(HOME)/.claude/tool/android-carry-key
+ANDROID_UPDATE_APK = $(patsubst %-update,%,$(ANDROID_BUILD_DIR))-update/$(ANDROID_PROGRAM)-$(VERSION)-$(ANDROID_ABI).apk
+
 android-update-offer:
+	@test -x "$(ANDROID_CARRY_KEY)" || { \
+		echo "android: $(ANDROID_CARRY_KEY) is missing; it signs the update with the key lineage" >&2; exit 1; }
+	$(ANDROID_CARRY_KEY) $(ANDROID_PROGRAM) $(ANDROID_UPDATE_APK)
 	python3 tool/update_out.py \
-		$(patsubst %-update,%,$(ANDROID_BUILD_DIR))-update/$(ANDROID_PROGRAM)-$(VERSION)-$(ANDROID_ABI).apk \
+		$(ANDROID_UPDATE_APK) \
 		$$(ls -d $(ANDROID_SDK_ROOT)/build-tools/* | tail -1)/aapt2 $(ANDROID_UPDATE_OUT)/$(ANDROID_PROGRAM) \
 		$(ANDROID_PUBLISH_KEY) $(ANDROID_PUBLISH_PUBLIC)
 

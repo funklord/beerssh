@@ -23360,10 +23360,15 @@ Both keys are each program's own, in `~/.android-keys` and in no tree:
 
 - `<program>-release.jks` signs the APK (`make android-release-key`), and
   Play is to be given the same one. Losing it ends that program's updates.
-  **The copies on the phones are signed with this machine's debug key, so the
-  first updating build does not install over them: each has to be
-  uninstalled once, which erases its hosts, keys and kept scrollback.** The
-  holder has said to make that move in the first updating build.
+  **The copies on the phones were signed with this machine's debug key, and
+  nothing is uninstalled for the move:** since 2026-12-21 each release
+  carries a lineage, debug key then release key (`~/.android-keys/
+  <program>.lineage`, made by `~/.claude/tool/android-carry-key --new`), which
+  Android 9 and later take as the key's successor. `android-update-offer`
+  signs the APK with it before `update_out.py` takes its digest; an update
+  without it would look to the updaters, which compare the oldest
+  certificate, like another key's, and `android-publish` refuses one. This
+  replaces "each has to be uninstalled once", written before the lineage.
 - `<program>-publish.pem` signs `latest.txt` (`make android-publish-key`). It
   has had no passphrase since 2026-12-21, so that a release needs nobody at a
   terminal; the server and the network, which it guards against, do not have
