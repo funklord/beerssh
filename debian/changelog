@@ -1,3 +1,15 @@
+beerssh (1.02-030) unstable; urgency=medium
+
+  * beersshd keeps a way in from home: away from home's Wi-Fi it logs in to
+    an ssh server at home and has it listen for the phone, dialling again
+    whenever the connection drops, so the phone is reachable on mobile data.
+  * A program may read the clipboard where the host is allowed to ask, and
+    then only what you are shown and say yes to, each time.
+  * New icons: a beer mug for BeerSSH, and one with a folder for beersshd,
+    which had none on Android.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Wed, 23 Dec 2026 21:21:35 +0100
+
 beerssh (1.02-029) unstable; urgency=medium
 
   * The terminal under the mouse has the keyboard, also where the desktop did
