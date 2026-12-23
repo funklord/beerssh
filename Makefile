@@ -161,10 +161,10 @@ SSHD_MAN_PAGE = $(SSHD_TARGET).1
 # mismatch shows up as an app that installs, runs, and cannot be found.
 APP_ID = se.vibes.beerssh
 # The PNG sizes beside the SVG (packaging/icon/), the floor the
-# desktop-entry rule sets for TDE: rendered with
-#   inkscape -w N -h N -o packaging/icon/N.png packaging/$(APP_ID).svg
-# and committed, so a bare make needs no SVG renderer. Render them again
-# whenever the SVG changes.
+# desktop-entry rule sets for TDE. tool/icon.py draws them with the SVG
+# and both apps' Android icons, the small sizes drawn rather than scaled,
+# and they are committed, so a bare make needs no SVG renderer. Run it
+# again after changing the drawing there; this list is its DESKTOP_SIZES.
 ICON_SIZES = 16 22 32 48 64 128
 
 # One version, passed into the build rather than repeated. It was written

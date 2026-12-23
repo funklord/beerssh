@@ -109,8 +109,18 @@ it.
   `icon='res/mipmap-mdpi-v4/ic_launcher.png'` where it previously reported
   `icon=''`. The phone disconnected before the launcher itself could be
   looked at, so what the launcher draws is unconfirmed.
-- **[OPEN]** Icon/branding direction (a mug, a bottle cap, foam, or something
-  abstract) — worth deciding before store assets are produced.
+- **[SETTLED 2026-12-23]** Icon: **the beer mug**, the holder's pick of four
+  drawn that day (a mug, a bottle cap, a terminal window filling with beer,
+  an abstract prompt with rising bubbles): "the beer looks nice and we
+  should have a similar but slightly different one for beersshd". BeerSSH's
+  has `>_` in the beer on a near-black tile; beersshd's a folder in the beer
+  on a dark teal one, the handle clear on both (a badge in the corner, tried
+  first, covered it). `tool/icon.py` draws every file from one source: the
+  desktop SVG and PNGs, and for both apps the launcher PNGs and an adaptive
+  icon with a monochrome layer for Android 13's themed icons. 16, 22 and 32
+  px are drawn on grids of their own, edges on whole pixels, rather than
+  scaled. beersshd had no launcher icon until then: its manifest named
+  none, and phones showed Android's default.
 
 ---
 
@@ -18068,9 +18078,9 @@ instead of dpkg's `-O2`.
 Flatpak, `.dmg` and Windows installers are **deferred**. Nothing about the
 above blocks them later.
 
-**The icon is a placeholder.** §0.1 leaves the branding direction open, and
-that is a decision to make rather than to default into; a `.desktop` entry
-without an icon is defective, so there is a plain one meant to be replaced.
+**The icon is the beer mug** (§0.1, 2026-12-23), drawn by `tool/icon.py`;
+it replaced a placeholder that was there because a `.desktop` entry without
+an icon is defective.
 - **Linux:** an upstream tarball, `make install`, and `make deb`. A
   self-contained format (Flatpak would be the best fit, and would also solve
   the Qt-version-skew problem across distros) is deferred rather than dropped.
@@ -21965,8 +21975,7 @@ on a schedule**, so the re-derivation catches a backlog rather than a drift.
   **DECIDED 2026-09-26 by the holder: for the session's life**, in memory
   only, as the code already did -- see *A password outlives the connect it
   was typed for* in §14.
-- Icon and branding direction (§0.1), which the placeholder in §12.2 is waiting
-  on.
+- ~~Icon and branding direction (§0.1)~~ -- the beer mug, 2026-12-23.
 - ~~Should the **default** colour scheme alone follow a light desktop?~~
   **DECIDED 2026-09-29 by the holder: yes, to the existing `black-on-white` --
   and BUILT** (§6.2, §10.2).
@@ -23089,7 +23098,8 @@ caught.
   24 on Android 15. Work that must run on a schedule whether or not the
   server is on is WorkManager's (15-minute floor) or AlarmManager's. Waits
   on the holder saying what the log is for.
-- **The icon** is Android's default, with BeerSSH's (sec 0.1) undecided.
+- **The icon** is the mug with a folder in it, beside BeerSSH's (sec 0.1,
+  2026-12-23).
 - **Release:** a keystore, and Play's declarations for
   `MANAGE_EXTERNAL_STORAGE` and the `connectedDevice` service (§19.7).
 - **A Debian package** for the desktop program is undecided.
