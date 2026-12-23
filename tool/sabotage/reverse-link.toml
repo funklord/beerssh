@@ -72,3 +72,12 @@ file = "src/sshd/sshd_keeper.cpp"
 find = "\t\t\tlog(tr(\"The network is now %1; dialling home now.\").arg(network));\n\t\t\tm_reverse.nudge();"
 replace = "\t\t\tlog(tr(\"The network is now %1; dialling home now.\").arg(network));"
 expect = "a_new_default_network_dials_home_at_once"
+
+# A link up on the network that went is dropped and dialled again at once:
+# left waiting, it holds on for the minute TCP takes to notice.
+[[sabotage]]
+name = "a link up on the old network is left to die by itself"
+file = "src/sshd/reverse.cpp"
+find = "\t\tm_redial_now = true;\n\t\tstd::lock_guard<std::mutex> lock(m_socket_mutex);\n\t\tif (m_socket >= 0) ::shutdown(m_socket, SHUT_RDWR);"
+replace = "\t\tm_redial_now = true;"
+expect = "a_reverse_link_serves_home_and_dials_again"

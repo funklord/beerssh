@@ -23615,8 +23615,11 @@ asked how beersshd could keep a way in up from outside the home network,
   networks, or from Wi-Fi to mobile data with Wi-Fi still connected,
   looks like -- the Wi-Fi poll sees neither. Capability ticks, the
   network there at the start, and a lost network are not dialled for;
-  a link that believes itself up is left to TCP's minute. Not yet seen
-  on a phone.
+  and a link that believes itself up on a new default network is dropped
+  and dialled again at once over it (`bssh_sshd_reverse::redial()`,
+  measured back up in under two seconds against a local sshd), since its
+  connection most likely went with the old network and TCP would take a
+  minute to say so. Not yet seen on a phone.
 - **No Wi-Fi is no longer no server, where a way in is set** (sec 19.5's
   *Wi-Fi only* is otherwise as it was): the keeper starts the server on
   127.0.0.1, where nothing from the carrier's network reaches it, for the

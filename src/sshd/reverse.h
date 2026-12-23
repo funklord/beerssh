@@ -69,6 +69,12 @@ public:
 	/* Redials now if the link is down and waiting. */
 	void nudge();
 
+	/*
+	 * Drops the link if it is up and dials again at once, for a network
+	 * that has just changed under it; as nudge() where it is down.
+	 */
+	void redial();
+
 	bool running() const { return m_running.load(); }
 	bool up() const { return m_up.load(); }
 
@@ -107,6 +113,7 @@ private:
 	std::atomic<bool> m_stopping{false};
 	std::atomic<bool> m_running{false};
 	std::atomic<bool> m_up{false};
+	std::atomic<bool> m_redial_now{false};   /* redial(): no wait after this link */
 	std::mutex m_lifecycle;
 	std::mutex m_socket_mutex;
 	int m_socket = -1;   /* the connection to home while one stands, for stop() */

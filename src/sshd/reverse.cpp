@@ -353,6 +353,19 @@ void bssh_sshd_reverse::nudge() {
 	(void)!::write(m_wake[1], &byte, 1);
 }
 
+void bssh_sshd_reverse::redial() {
+	std::lock_guard<std::mutex> lifecycle(m_lifecycle);
+	if (!running()) return;
+	if (m_up) {
+		m_redial_now = true;
+		std::lock_guard<std::mutex> lock(m_socket_mutex);
+		if (m_socket >= 0) ::shutdown(m_socket, SHUT_RDWR);
+		return;
+	}
+	const char byte = 1;
+	(void)!::write(m_wake[1], &byte, 1);
+}
+
 void bssh_sshd_reverse::wait(int seconds) {
 	struct pollfd fd = {m_wake[0], POLLIN, 0};
 	if (::poll(&fd, 1, seconds * 1000) > 0) {
@@ -371,6 +384,10 @@ void bssh_sshd_reverse::run() {
 		link_once(&stood);
 		if (m_stopping) break;
 		if (stood >= STOOD_S) delay = RETRY_FIRST_S;
+		if (m_redial_now.exchange(false)) {
+			emit logged(QStringLiteral("Reverse link: dialling %1 again now, over the new network").arg(home));
+			continue;
+		}
 		emit logged(QStringLiteral("Reverse link: dialling %1 again in %2 s").arg(home).arg(delay));
 		wait(delay);
 		delay = std::min(delay * 2, RETRY_MOST_S);

@@ -1629,10 +1629,27 @@ void sshd_test::a_reverse_link_serves_home_and_dials_again() {
 	QVERIFY(reverse_get(config.listen_port, &got));
 	QCOMPARE(got, QByteArray("hello\n"));
 
+	/*
+	 * The network changed under a link that is up: dropped and dialled
+	 * again at once, with no wait, and home serves through it again.
+	 */
+	const auto ups = [&] {
+		QMutexLocker lock(&log_mutex);
+		return log.filter(QStringLiteral("Reverse link up")).size();
+	};
+	QCOMPARE(ups(), 2);
+	QElapsedTimer redialled;
+	redialled.start();
+	link.redial();
+	QTRY_VERIFY_WITH_TIMEOUT(ups() == 3 && link.up(), 10000);
+	QVERIFY2(redialled.elapsed() < 2000, qPrintable(QString::number(redialled.elapsed())));
+	QVERIFY(reverse_get(config.listen_port, &got));
+	QCOMPARE(got, QByteArray("hello\n"));
+
 	link.stop();
 	QVERIFY(!link.up());
 	QMutexLocker lock(&log_mutex);
-	QVERIFY2(log.filter(QStringLiteral("Reverse link up")).size() == 2, qPrintable(log.join(u'\n')));
+	QVERIFY2(log.filter(QStringLiteral("again now, over the new network")).size() == 1, qPrintable(log.join(u'\n')));
 }
 
 /* Descriptors this process holds now; -1 where that cannot be counted. */

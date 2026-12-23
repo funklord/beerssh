@@ -125,6 +125,17 @@ bssh_sshd_keeper::bssh_sshd_keeper(bssh_sshd_platform *platform, QObject *parent
 			m_reverse.nudge();
 			return;
 		}
+		/*
+		 * Up on the network that was: its connection most likely went with
+		 * it, and TCP would take a minute to say so. Dialled again over
+		 * the new one at once; where the old still worked, a few seconds
+		 * without the link is the cost.
+		 */
+		if (m_reverse.running()) {
+			log(tr("The network is now %1; dialling home again over it.").arg(network));
+			m_reverse.redial();
+			return;
+		}
 		log(tr("The network is now %1.").arg(network));
 	});
 
