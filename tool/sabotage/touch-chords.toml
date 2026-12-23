@@ -6,8 +6,8 @@
 [[sabotage]]
 name = "a touch on a modifier is left to Qt"
 file = "softkeys/src/touch_chords.cpp"
-find = "\tbool chord = !m_fingers.isEmpty();"
-replace = "\tbool chord = false;\n\tif (chord) m_fingers.clear();"
+find = "\t\tif (modifier_of(button) != 0 || (m_every_key && is_key(button))) ours = true;"
+replace = "\t\tif (false) ours = true;"
 expect = "two_fingers_chord_on_the_key_row"
 
 # The same, on the built-in keyboard alone: it is wired separately from

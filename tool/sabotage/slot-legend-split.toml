@@ -50,10 +50,7 @@ expect = "every_slot_the_geometry_names_exists"
 [[sabotage]]
 name = "AltGr works and nothing says so"
 file = "softkeys/src/keyboard.cpp"
-find = '''		m_letter_buttons.at(i)->set_hint(
-		        !altgr && key.altgr_value != 0
-		                ? QString(QChar(uint(key.altgr_value)))
-		                : QString());'''
+find = "\t\tm_letter_buttons.at(i)->set_hint(hint.isNull() || !m_accents.isEmpty() ? QString() : QString(hint));"
 replace = "\t\tm_letter_buttons.at(i)->set_hint(QString());"
 expect = "the_altgr_legend_is_shown_and_then_stands_aside"
 
