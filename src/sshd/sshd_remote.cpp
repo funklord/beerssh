@@ -93,7 +93,9 @@ QString bssh_sshd_remote::status_line() const {
 	if (m_process && !m_status.isEmpty()) return m_status;
 	if (m_platform->switched_on()) return tr("Starting...");
 	if (!m_platform->has_storage_access()) return tr("Stopped. Needs All files access to serve storage.");
-	if (m_platform->listen_address().isNull()) return tr("Stopped. Connect to Wi-Fi to serve files.");
+	/* As the keeper says it: with a way in from home, no Wi-Fi is no reason not to serve. */
+	if (m_platform->listen_address().isNull() && !bssh_sshd_keeper::reverse_wanted(m_platform))
+		return tr("Stopped. Connect to Wi-Fi to serve files.");
 	return tr("Stopped.");
 }
 

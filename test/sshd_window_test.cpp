@@ -576,6 +576,29 @@ void sshd_window_test::the_store_demo_shows_only_made_up_content() {
  * An empty field's hint must not read as a value: on Android's palette it
  * was drawn as the text was, and "vibes.se" in an empty Home looked set.
  */
+/*
+ * Stopped with no Wi-Fi, the window of another process says what it would
+ * need: Wi-Fi where there is no way in from home, and nothing where there
+ * is one, since then it serves anyway.
+ */
+void sshd_window_test::the_stopped_window_asks_for_wifi_only_without_a_home() {
+	QTemporaryDir dir;
+	fake_platform platform(dir.path());
+	platform.address = QHostAddress();
+	struct restore_t {
+		~restore_t() {
+			QSettings().remove(QStringLiteral("reverse_host"));
+			QSettings().remove(QStringLiteral("reverse_user"));
+		}
+	} restore;
+	auto *remote = new bssh_sshd_remote(&platform);
+	bssh_sshd_window window(&platform, remote);
+	QCOMPARE(remote->status_line(), QStringLiteral("Stopped. Connect to Wi-Fi to serve files."));
+	QSettings().setValue(QStringLiteral("reverse_host"), QStringLiteral("home.example"));
+	QSettings().setValue(QStringLiteral("reverse_user"), QStringLiteral("phone"));
+	QCOMPARE(remote->status_line(), QStringLiteral("Stopped."));
+}
+
 void sshd_window_test::a_hint_is_drawn_fainter_than_what_is_typed() {
 	QTemporaryDir dir;
 	fake_platform platform(dir.path());
