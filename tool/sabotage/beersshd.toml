@@ -273,3 +273,11 @@ file = "src/sshd/sshd_remote.cpp"
 find = "process = m_platform->server_process_alive(value.toLongLong());"
 replace = "process = m_platform->bssh_sshd_platform::server_process_alive(value.toLongLong());"
 expect = "the_server_process_is_believed_as_the_platform_says"
+
+# A hint has to look like one: on Android's palette it was the text's colour.
+[[sabotage]]
+name = "a placeholder is drawn as the text is"
+file = "src/sshd/sshd_window.cpp"
+find = "\t\t\thint.setAlphaF(0.5);"
+replace = "\t\t\thint.setAlphaF(1.0);"
+expect = "a_hint_is_drawn_fainter_than_what_is_typed"

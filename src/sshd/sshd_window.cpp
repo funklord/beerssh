@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
@@ -53,6 +54,22 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 	}
 
 	setWindowTitle(QStringLiteral("beersshd"));
+
+	/*
+	 * A hint has to look like one. beersshd sets no theme, and on Android
+	 * Qt's own palette draws a placeholder in the text's colour, so an
+	 * empty Home field showing "vibes.se" read as set (the API 36
+	 * emulator, 2026-12-23). Half the text's strength, as Fusion's is.
+	 */
+	{
+		QPalette palette = this->palette();
+		for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+			QColor hint = palette.color(group, QPalette::Text);
+			hint.setAlphaF(0.5);
+			palette.setColor(group, QPalette::PlaceholderText, hint);
+		}
+		setPalette(palette);
+	}
 
 	auto *content = new QWidget;
 	auto *layout = new QVBoxLayout(content);

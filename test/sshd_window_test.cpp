@@ -572,6 +572,21 @@ void sshd_window_test::the_store_demo_shows_only_made_up_content() {
  * on the loopback alone, so that the link has something to hand its
  * logins to; and Wi-Fi coming back is listened on as before.
  */
+/*
+ * An empty field's hint must not read as a value: on Android's palette it
+ * was drawn as the text was, and "vibes.se" in an empty Home looked set.
+ */
+void sshd_window_test::a_hint_is_drawn_fainter_than_what_is_typed() {
+	QTemporaryDir dir;
+	fake_platform platform(dir.path());
+	bssh_sshd_window window(&platform);
+	for (const char *name : {"sshd-reverse-host", "sshd-password", "sshd-fingerprint"}) {
+		const QPalette palette = child<QLineEdit>(window, name)->palette();
+		QVERIFY2(palette.color(QPalette::PlaceholderText).alphaF() < palette.color(QPalette::Text).alphaF(), name);
+		QCOMPARE(palette.color(QPalette::PlaceholderText).rgb(), palette.color(QPalette::Text).rgb());
+	}
+}
+
 void sshd_window_test::with_a_way_in_from_home_it_serves_without_wifi() {
 	QTemporaryDir dir;
 	const QStringList keys = {QStringLiteral("reverse_host"), QStringLiteral("reverse_user"),
