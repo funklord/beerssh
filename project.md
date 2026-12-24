@@ -5075,7 +5075,18 @@ which was what held the swap back. `bssh_back_key` and `BsshBackKey.java` are
 gone; `qtkit_back_key`, made in `main()`, does it, and asks
 `bssh_back_step()` (ui/back_key.h) for the page's own way back:
 `bssh_main_window::back_step()`, the window in front's, which a Back sent to
-the window also uses. layout_test's `back_*` tests run against qtkit's here.
+the window also uses. layout_test's `back_*` tests run against qtkit's here. Tried on the API 36 emulator the same day with a debuggable arm64 build:
+Back put the on-screen keyboard away, then left the host editor for the
+hosts; the Menu key opened the terminal's menu and Back closed it;
+`tool/check-surface-wait.sh` passed 10 cycles, qtkit freeing the surface 3
+times. **Since qtkit 8668e03, `qtkit_start(app, without)` in `main()` puts on
+qtkit's mends of the whole program** -- the surface guard that was ours
+(`bssh_android_surface_guard` stays for beersshd, which has no qtkit), the
+display size, the wait for a surface, a button tapped beside a field taking
+the tap, lists' Copy -- and leaves out by name what is ours or needs work
+first: menus drawn in the window, the text size, markup shown as text (labels
+here give `<b>` without their format, and `bssh_plain_tooltip` makes `<p>`),
+and lists scrolled by a finger (our own scrollers on them would win).
 
 **Menus under TalkBack are listed in the window [FIXED 2026-12-18].** An
 entry of Qt's menu could not be found by touch: TalkBack was given the whole

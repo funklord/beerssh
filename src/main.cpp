@@ -9,7 +9,6 @@
 #include <QTimer>
 
 #ifdef Q_OS_ANDROID
-#include "platform/android_surface_guard.h"
 #endif
 #include "platform/headless.h"
 #include "model/app_settings.h"
@@ -37,6 +36,7 @@
 #include "ui/theme.h"
 #include "qtkit/qtkit_activity.h"
 #include "qtkit/qtkit_back_key.h"
+#include "qtkit/qtkit_start.h"
 #include "qtkit/qtkit_stop_signals.h"
 
 #include <csignal>
@@ -276,14 +276,8 @@ int main(int argc, char *argv[]) {
 	bssh_drop_theme_when_offscreen();
 	QApplication app(qt_argc, qt_argv);
 #ifdef Q_OS_ANDROID
-	/* Before any second window: with a screen reader on, each could end the app. */
-	new bssh_android_surface_guard(&app);
 	/* Back and the Menu key ahead of Qt, which froze the app on them (sec 6.4). */
 	new qtkit_back_key(app, bssh_back_step);
-	/* "Display size" and a monitor's scale drawn as they change (sec 8.2). */
-	qtkit_follow_display_size(app);
-	/* A wait for a surface the stopped activity never gets, freed (sec 5.6). */
-	qtkit_go_on_behind(app);
 #endif
 
 	QCoreApplication::setOrganizationDomain(QStringLiteral("vibes.se"));
@@ -452,6 +446,24 @@ int main(int argc, char *argv[]) {
 	 * own hint is not enough on its own.
 	 */
 	bssh_theme::apply(bssh_theme::from_text(bssh_app_settings().theme()));
+
+	/*
+	 * qtkit's mends of the whole program, after the theme and before the
+	 * first window: the surface guard that was ours (one more fix in it),
+	 * "Display size" and a monitor's scale (sec 8.2), the wait for a
+	 * surface a stopped activity never gets (sec 5.6), a button tapped
+	 * beside a field with the keyboard up taking the tap, lists' Copy and
+	 * a still list. Left out, each for a reason of ours: menus drawn in the
+	 * window (bssh_exec_menu turns that on around a menu under a screen
+	 * reader alone, sec 6.4), the text size (bssh_follow_interface_scale
+	 * carries the fonts, and both would multiply), markup shown as text
+	 * (labels here give <b> without setting their format, and our plain
+	 * tooltips are <p>), and lists scrolled by a finger (ours grab their
+	 * own scrollers, which qtkit's would pass over). The last two are for
+	 * the next qtkit step, the handoff says how.
+	 */
+	qtkit_start(app, qtkit_mend_menus_in_window | qtkit_mend_follow_text_size
+	                 | qtkit_mend_show_words_as_written | qtkit_mend_scroll_lists_by_finger);
 
 	/*
 	 * Every start at full brightness with the contrast floor on: those two
