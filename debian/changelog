@@ -1,3 +1,21 @@
+beerssh (1.02-031) unstable; urgency=medium
+
+  * On a phone's keyboard a key no longer stays down repeating where pressing
+    it opened something, a completion list or a dialog; two thumbs may type
+    at once, and Ctrl works with Cyrillic letters.
+  * Lists and settings pages scroll by a finger alike: a slow drag stays
+    where it is let go of, and a drag begun on a button presses nothing.
+  * A name with markup in it, a file's or a host's, is shown as it is
+    written in every label and tooltip.
+  * An input method's window, for Chinese or Japanese, opens at the
+    terminal's cursor rather than in the middle of the pane.
+  * Down goes from "Find a host" into the hosts it found.
+  * Text written below a block of large text no longer lands inside it.
+  * beersshd draws its hints fainter than what is typed, and asks for Wi-Fi
+    only where it has no way in from home.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 24 Dec 2026 16:00:52 +0100
+
 beerssh (1.02-030) unstable; urgency=medium
 
   * beersshd keeps a way in from home: away from home's Wi-Fi it logs in to
