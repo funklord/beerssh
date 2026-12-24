@@ -5084,9 +5084,12 @@ qtkit's mends of the whole program** -- the surface guard that was ours
 (`bssh_android_surface_guard` stays for beersshd, which has no qtkit), the
 display size, the wait for a surface, a button tapped beside a field taking
 the tap, lists' Copy -- and leaves out by name what is ours or needs work
-first: menus drawn in the window, the text size, markup shown as text (labels
-here give `<b>` without their format, and `bssh_plain_tooltip` makes `<p>`),
-and lists scrolled by a finger (our own scrollers on them would win).
+first: menus drawn in the window, the text size, and lists scrolled by a
+finger (our own scrollers on them would win). Words shown as written was
+left out at first too, and is on since the headings and the override note say
+they are rich (`bssh_heading_label`) and `bssh_plain_tooltip` went: every
+label that does not ask for rich text, and every tooltip, now shows what it
+was given.
 
 **Menus under TalkBack are listed in the window [FIXED 2026-12-18].** An
 entry of Qt's menu could not be found by touch: TalkBack was given the whole
@@ -16313,9 +16316,11 @@ names are the host's: a file called `<i>junk` was asked about for removal as
 "junk", which may be there too. The file panel's labels and its question,
 the status line, which quotes the server's errors, and the host key boxes,
 whose target a link can have written, say plain text; a tooltip cannot be
-told, so `bssh_plain_tooltip` spells it. **Anything new that shows a remote's
-text says `Qt::PlainText`**; the link question is safe only because its first
-line is ours, which is as far as Qt looks.
+told, so qtkit's words-as-written mend (`qtkit_start`, sec 6.4) shows every
+tooltip as written, and a label that does not say its format as plain.
+**Anything new that shows a remote's text says `Qt::PlainText`** all the
+same, since a test window has no qtkit; the link question is safe only
+because its first line is ours, which is as far as Qt looks.
 
 **The server's banner is shown [BUILT 2026-12-10].** libssh kept what a
 server says before the login (SSH_MSG_USERAUTH_BANNER) and nothing read

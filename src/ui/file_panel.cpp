@@ -39,7 +39,6 @@
 #include "platform/platform.h"
 #include "ui/remote_drag.h"
 #include "ui/reader_menu.h"
-#include "model/server_words.h"
 #include "ui/touch_metrics.h"
 
 #include <QFileInfo>
@@ -406,7 +405,7 @@ void bssh_file_panel::transfer_changed(int id) {
 		tile_t &tile = tile_for(id);
 		tile.destination = transfer.destination;
 		tile.label->setText(transfer_label(transfer));
-		tile.label->setToolTip(bssh_plain_tooltip(transfer.paths.join(QLatin1Char('\n'))));
+		tile.label->setToolTip(transfer.paths.join(QLatin1Char('\n')));
 		show_tile_state(tile, transfer.state);
 		if (transfer.state == bssh_session::TRANSFER_RUNNING && tile.status->text() == tr("Waiting its turn"))
 			tile.status->setText(tr("Starting"));

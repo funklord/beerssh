@@ -62,6 +62,7 @@
 #include "model/session_registry.h"
 #include "ui/pane_container.h"
 #include "qtkit/qtkit_find_bar.h"
+#include "qtkit/qtkit_plain.h"
 #include "model/preset.h"
 #include <QWheelEvent>
 
@@ -2505,8 +2506,9 @@ void terminal_view_test::a_file_is_asked_about_by_the_name_it_has() {
 
 	for (const QLabel *label : panel.findChildren<QLabel *>())
 		if (label->wordWrap()) QCOMPARE(label->textFormat(), Qt::PlainText);
-	QVERIFY(bssh_plain_tooltip(name).contains(QStringLiteral("&lt;i&gt;junk")));
-	QCOMPARE(bssh_plain_tooltip(QStringLiteral("a & b")), QStringLiteral("a & b"));
+	/* A tooltip is given as written, and qtkit shows it so (main.cpp). */
+	QVERIFY(qtkit_plain_tip(name).contains(QStringLiteral("&lt;i&gt;junk")));
+	QCOMPARE(qtkit_plain_tip(QStringLiteral("a & b")), QStringLiteral("a & b"));
 }
 
 void terminal_view_test::the_terminal_reads_itself_to_assistive_technology() {

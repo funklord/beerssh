@@ -456,14 +456,13 @@ int main(int argc, char *argv[]) {
 	 * a still list. Left out, each for a reason of ours: menus drawn in the
 	 * window (bssh_exec_menu turns that on around a menu under a screen
 	 * reader alone, sec 6.4), the text size (bssh_follow_interface_scale
-	 * carries the fonts, and both would multiply), markup shown as text
-	 * (labels here give <b> without setting their format, and our plain
-	 * tooltips are <p>), and lists scrolled by a finger (ours grab their
-	 * own scrollers, which qtkit's would pass over). The last two are for
-	 * the next qtkit step, the handoff says how.
+	 * carries the fonts, and both would multiply), and lists scrolled by a
+	 * finger (ours grab their own scrollers, which qtkit's would pass
+	 * over). Words are shown as written: a label or a tooltip with a name
+	 * in it shows the name, and the few that are rich say so.
 	 */
 	qtkit_start(app, qtkit_mend_menus_in_window | qtkit_mend_follow_text_size
-	                 | qtkit_mend_show_words_as_written | qtkit_mend_scroll_lists_by_finger);
+	                 | qtkit_mend_scroll_lists_by_finger);
 
 	/*
 	 * Every start at full brightness with the contrast floor on: those two

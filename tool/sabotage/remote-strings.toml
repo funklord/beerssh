@@ -42,10 +42,3 @@ file = "src/ui/file_panel.cpp"
 find = "\t\tbox.setTextFormat(Qt::PlainText);\n"
 replace = ""
 expect = "a_file_is_asked_about_by_the_name_it_has"
-
-[[sabotage]]
-name = "a remote's name is a tooltip's HTML"
-file = "src/model/server_words.cpp"
-find = "\treturn Qt::mightBeRichText(text) ? Qt::convertFromPlainText(text) : text;\n"
-replace = "\treturn text;\n"
-expect = "a_file_is_asked_about_by_the_name_it_has"

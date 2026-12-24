@@ -9150,7 +9150,7 @@ void bssh_main_window::elide_status() {
 	m_status_label->setText(room > 0
 	                                ? metrics.elidedText(m_status_text, Qt::ElideRight, room)
 	                                : m_status_text);
-	m_status_label->setToolTip(bssh_plain_tooltip(m_status_text));
+	m_status_label->setToolTip(m_status_text);
 	m_status_label->setAccessibleName(m_status_text);
 }
 
