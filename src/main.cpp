@@ -35,6 +35,8 @@
 #include "ui/ordered_window.h"
 #include "ui/store_view.h"
 #include "ui/theme.h"
+#include "qtkit/qtkit_activity.h"
+#include "qtkit/qtkit_back_key.h"
 #include "qtkit/qtkit_stop_signals.h"
 
 #include <csignal>
@@ -276,8 +278,12 @@ int main(int argc, char *argv[]) {
 #ifdef Q_OS_ANDROID
 	/* Before any second window: with a screen reader on, each could end the app. */
 	new bssh_android_surface_guard(&app);
-	app.installEventFilter(new bssh_back_key(&app));
-	if (!bssh_back_key::take_from_android()) qWarning("beerssh: Back is left to Qt, and can freeze the app");
+	/* Back and the Menu key ahead of Qt, which froze the app on them (sec 6.4). */
+	new qtkit_back_key(app, bssh_back_step);
+	/* "Display size" and a monitor's scale drawn as they change (sec 8.2). */
+	qtkit_follow_display_size(app);
+	/* A wait for a surface the stopped activity never gets, freed (sec 5.6). */
+	qtkit_go_on_behind(app);
 #endif
 
 	QCoreApplication::setOrganizationDomain(QStringLiteral("vibes.se"));

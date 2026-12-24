@@ -251,6 +251,15 @@ public:
 	bool showing_front_door() const;
 
 	/*
+	 * Android's Back with nothing open over the window (sec 8.5): the forms'
+	 * keyboard put away, a search on the host list cleared, the page left
+	 * for the one it was opened from, the terminal for the host list. False
+	 * where there is nothing to leave, which leaves the app. qtkit's Back
+	 * asks it (ui/back_key.h), and so does a Back sent to the window.
+	 */
+	bool back_step();
+
+	/*
 	 * Brings up whichever front door this device built (sec 8.5). The
 	 * configuration must be reachable from a terminal on both platforms,
 	 * and on desktop the terminal is now where the app starts.

@@ -33,7 +33,8 @@ main_thread() {
 		tr -d '\r' | sort -n | tail -1
 }
 
-# In a wait twice over, and still there past the watchdog's 4 s and its 2 s poll.
+# In a wait twice over, and still there past qtkit_go_on_behind()'s 4 s and its
+# 2 s look.
 check() {
 	first=$(main_thread); sleep 1; second=$(main_thread)
 	echo "  $1: $first | $second"
@@ -76,5 +77,5 @@ done
 	echo "check-surface-wait: the process changed" >&2
 	exit 1
 }
-freed=$($A logcat -d | grep -c 'spare surface to [1-9]')
+freed=$($A logcat -d | grep -c '; [1-9][0-9]* window(s) given a surface nobody sees')
 echo "check-surface-wait: passed, $cycles cycles, $freed time(s) freed"

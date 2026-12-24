@@ -71,3 +71,13 @@ file = "src/ui/touch_metrics.cpp"
 find = "\treturn qobject_cast<const QSlider *>(widget) != nullptr;"
 replace = "\treturn false;"
 expect = "every_touch_surface_fits_a_phone"
+
+# A torn-out window is not fitted again at the size it took (qtkit's
+# keep_on_screen since its b5b14ab, which counts the frame too), and one
+# whose grid asked for less than the window's size runs off the screen.
+[[sabotage]]
+name = "a torn-out window is not kept on the screen"
+file = "src/ui/main_window.cpp"
+find = "\tif (placed) qtkit_keep_on_screen(window);\n"
+replace = ""
+expect = "a_tab_torn_out_at_the_screen_edge_opens_on_the_screen"

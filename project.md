@@ -2085,9 +2085,13 @@ size and density to the cover's, then back, from 0 to 2 s apart. It blocked at c
 of the first run. The Fold's own stack is still not captured, so the identity with this
 stack rests on the same wait channel, state and recovery.
 **The fix frees the wait; it does not avoid it.** The wait ends on any valid surface, so
-when the hang watchdog finds the loop silent for 4 s it calls
+when the hang watchdog found the loop silent for 4 s it called
 `BsshLifecycle.release()`, which, if the activity is stopped, hands each Qt window a
-64x64 `ImageReader` surface nobody sees. The queued `Suspended` then takes it away, and
+64x64 `ImageReader` surface nobody sees. **qtkit's since 2026-12-24**
+(`qtkit_go_on_behind()`, its *The activity*): the same surface, after the same 4 s,
+from a watch of its own on Android's side that beats only while the program is
+behind. The watchdog keeps the dump at 30 s; its `free_surface_wait()`,
+`BsshLifecycle.release()` and `BsshSurfaceFeed.java` went. The queued `Suspended` then takes it away, and
 starting again brings the real one. Rejected: dropping expose and update events while
 stopped, which leaves Qt's repaint bookkeeping waiting for a request that was swallowed,
 and cannot catch a stop landing just after its check; a patched platform plugin, which
@@ -5062,6 +5066,16 @@ while the menu's surface was being made, and Android ended the app: the first
 try on the foldable emulator. `BsshBackKey.java` takes it too, and it is put
 among Qt's events like every other key. 25 menus opened by it since, and no
 freeze.
+
+**Back is qtkit's (2026-12-24).** All of the above was written here and then
+taken into qtkit, which mended what ours had not (a press Android sends twice
+is one, Back with nothing open hides Android's keyboard first, a sheet of
+qtkit's is closed as a menu is); from its b5b14ab it takes the Menu key too,
+which was what held the swap back. `bssh_back_key` and `BsshBackKey.java` are
+gone; `qtkit_back_key`, made in `main()`, does it, and asks
+`bssh_back_step()` (ui/back_key.h) for the page's own way back:
+`bssh_main_window::back_step()`, the window in front's, which a Back sent to
+the window also uses. layout_test's `back_*` tests run against qtkit's here.
 
 **Menus under TalkBack are listed in the window [FIXED 2026-12-18].** An
 entry of Qt's menu could not be found by touch: TalkBack was given the whole
@@ -9249,7 +9263,9 @@ monitor does not either.** Found by a start that came up white on the emulator:
   every build.
 - **"Display size" was drawn one change late**, half the keyboard off the
   screen: Qt reads the density before the activity has the new one and tells
-  nobody. `BsshLifecycle.scale_watch()` has it read again.
+  nobody. It is read again as the activity hears of it: by
+  `BsshLifecycle.scale_watch()` until 2026-12-24, by qtkit's
+  `qtkit_follow_display_size()` since, which took it from here.
 - **Going to a monitor crashed, in our code**: the column of a phone becomes
   tiles, and taking it out of its scroll area with the keyboard focus inside
   sent Qt looking through a scroll area without a widget. The focus is put down
@@ -9257,7 +9273,8 @@ monitor does not either.** Found by a start that came up white on the emulator:
 - **Coming back crashed, in Qt**, about every second time: the density is a
   plain global that Android's thread writes and a paint reads several times, and
   a monitor's scale of exactly 1 takes another path than any other. `pin_scale()`
-  gives each screen a factor of its own, set on Qt's thread only. Delaying the
+  gives each screen a factor of its own, set on Qt's thread only; qtkit's since
+  2026-12-24, in `qtkit_follow_display_size()`. Delaying the
   resize instead was tried, and only made it rarer.
 - **A keyboard that is not on the screen was dead after the monitor went**: a
   late "focus lost" from the display that is gone. `ask_for_focus()`.
@@ -9518,8 +9535,9 @@ report until a sequence that loses one turns up.
 - **A tab torn out near the screen's edge opened mostly off it.** The new
   window started at the pointer and ran past the right or bottom edge.
   `bssh_fit_on_screen()` moves it just far enough to lie in the screen's
-  free area, for the new process's `--geometry` and again in this process
-  at the size the window really took; a window larger than the screen keeps
+  free area, for the new process's `--geometry`; in this process the window
+  is fitted again at the size it really took, frame and all, by qtkit's
+  `qtkit_keep_on_screen()` (2026-12-24); a window larger than the screen keeps
   its corner on it. An explicit `--geometry` from the command line is left
   as given. `a_tab_torn_out_at_the_screen_edge_opens_on_the_screen`.
 - **Down the side, only the first tab could be closed.** The tab style

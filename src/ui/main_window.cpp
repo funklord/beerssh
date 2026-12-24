@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <climits>
 #include "qtkit/qtkit_find_bar.h"
+#include "qtkit/qtkit_fit.h"
 #include "ui/clipboard_question.h"
 #include "ui/transfer_question.h"
 #include "ui/interface_scale.h"
@@ -5914,6 +5915,10 @@ void bssh_main_window::move_pane(bssh_session *session, int direction) {
  * ran off the screen -- most of it out of sight, which reads as the tab
  * having vanished (seen on Xvfb, 2026-11-01). A window larger than the
  * screen keeps its top-left corner on it.
+ *
+ * For a window not made yet, in the process a tear-out starts, which is
+ * told where by its --geometry. One that exists is qtkit_keep_on_screen()'s,
+ * which counts its frame as well.
  */
 QPoint bssh_fit_on_screen(const QPoint &at, const QSize &size) {
 	const QScreen *screen = QGuiApplication::screenAt(at);
@@ -5974,8 +5979,9 @@ bssh_main_window *bssh_main_window::tear_out(bssh_session *session, const QPoint
 	if (placed) window->move(at);
 	window->show();
 	window->adopt_session(session);
-	/* Fitted again at the size it took, which is this window's, not the grid's. */
-	if (placed) window->move(bssh_fit_on_screen(window->pos(), window->size()));
+	/* Fitted again at the size it took, which is this window's, not the
+	 * grid's, and with its frame, which only a shown window has. */
+	if (placed) qtkit_keep_on_screen(window);
 
 	return window;
 }
@@ -6093,27 +6099,29 @@ bool bssh_main_window::go_back() {
  * touch the host list is the root (sec 8.5), and Back goes up to it.
  */
 void bssh_main_window::keyPressEvent(QKeyEvent *event) {
+	if (event->key() == Qt::Key_Back && back_step()) {
+		event->accept();
+		return;
+	}
+
+	QWidget::keyPressEvent(event);
+}
+
+bool bssh_main_window::back_step() {
 	/*
 	 * Back puts the forms' keyboard away first, as it does Android's,
 	 * rather than leaving the page with a field still being typed into.
 	 */
-	if (event->key() == Qt::Key_Back && m_form_keyboard && m_form_keyboard->isVisible()) {
+	if (m_form_keyboard && m_form_keyboard->isVisible()) {
 		if (QWidget *focus = QApplication::focusWidget()) focus->clearFocus();
-		event->accept();
-		return;
+		return true;
 	}
 
 	/* A search on the host list, before Back leaves the app from it. */
-	if (event->key() == Qt::Key_Back && m_host_list && m_pages
-	    && m_pages->currentWidget() == m_host_list && m_host_list->clear_search()) {
-		event->accept();
-		return;
-	}
+	if (m_host_list && m_pages && m_pages->currentWidget() == m_host_list && m_host_list->clear_search())
+		return true;
 
-	if (event->key() == Qt::Key_Back && go_back()) {
-		event->accept();
-		return;
-	}
+	if (go_back()) return true;
 
 	/*
 	 * And Back at a terminal goes UP to the host list, as closeEvent says
@@ -6125,14 +6133,12 @@ void bssh_main_window::keyPressEvent(QKeyEvent *event) {
 	 * there IS a host list: the desktop has none, and Back means nothing
 	 * there.
 	 */
-	if (event->key() == Qt::Key_Back && m_host_list && m_pages
-	    && m_pages->currentWidget() == m_terminal_page) {
+	if (m_host_list && m_pages && m_pages->currentWidget() == m_terminal_page) {
 		m_pages->setCurrentWidget(m_host_list);
-		event->accept();
-		return;
+		return true;
 	}
 
-	QWidget::keyPressEvent(event);
+	return false;
 }
 
 /*

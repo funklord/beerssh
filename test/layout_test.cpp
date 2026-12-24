@@ -133,6 +133,7 @@
 #include "ui/divider_links.h"
 #include "media/player_choice.h"
 #include "media/media_player.h"
+#include "qtkit/qtkit_back_key.h"
 #include "qtkit/qtkit_find_bar.h"
 #include "ui/terminal_view.h"
 
@@ -9777,9 +9778,20 @@ void layout_test::the_back_key_leaves_the_page_not_the_app() {
 	bssh_main_window window(bssh_profile_t::from_target(QStringLiteral("nowhere.example")));
 	window.resize(BSSH_PHONE_DP, BSSH_PHONE_TALL_DP);
 	window.show();
-	QVERIFY(QTest::qWaitForWindowExposed(&window));
+	window.activateWindow();
+	QVERIFY(QTest::qWaitForWindowActive(&window));
 
 	const registry_left_as_found_t tidy(window.registry());
+
+	/*
+	 * As on Android, where qtkit's Back has the key at the window first and
+	 * asks the window in front for its step (ui/back_key.h). Some of the
+	 * presses below go that way, and the rest to the widget, as a key sent
+	 * to it alone does.
+	 */
+	qtkit_back_key back(*qApp, bssh_back_step);
+	/* Which on Android sends the app away: qtkit takes Back from Qt there. */
+	QSignalSpy leaving_the_app(&back, &qtkit_back_key::leaving);
 
 	QStackedWidget *pages = window.findChild<QStackedWidget *>();
 	/*
@@ -9812,8 +9824,12 @@ void layout_test::the_back_key_leaves_the_page_not_the_app() {
 	QVERIFY2(pages->currentWidget() != device, "a section did not open from the index");
 
 	QKeyEvent out_of_section(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
-	QApplication::sendEvent(&window, &out_of_section);
+	QApplication::sendEvent(window.windowHandle(), &out_of_section);
 	QVERIFY2(out_of_section.isAccepted(), "Back on a settings section was not handled");
+	QVERIFY2(leaving_the_app.isEmpty(), "qtkit's Back found no way back in the window, and on a phone left the app");
+	/* Let go of, or the next press within a second and a half is its copy. */
+	QKeyEvent let_go(QEvent::KeyRelease, Qt::Key_Back, Qt::NoModifier);
+	QApplication::sendEvent(window.windowHandle(), &let_go);
 	QCOMPARE(pages->currentWidget(), device);
 
 	/*
@@ -9837,10 +9853,14 @@ void layout_test::the_back_key_leaves_the_page_not_the_app() {
 	QVERIFY(window.showing_front_door());
 
 	QKeyEvent at_root(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
-	QApplication::sendEvent(&window, &at_root);
+	QApplication::sendEvent(window.windowHandle(), &at_root);
 	QVERIFY2(!at_root.isAccepted(),
 	          "Back was swallowed with no page to leave, so nothing can background the app");
+	QCOMPARE(leaving_the_app.count(), 1);
 	QVERIFY(window.showing_front_door());
+	QKeyEvent at_root_again(QEvent::KeyPress, Qt::Key_Back, Qt::NoModifier);
+	QApplication::sendEvent(&window, &at_root_again);
+	QVERIFY(!at_root_again.isAccepted());
 
 	settings.set_keyboard(before);
 	bssh_ssh_session::set_factory(nullptr);
@@ -14162,8 +14182,7 @@ void layout_test::back_over_a_menu_closes_the_menu_and_no_more() {
 			return false;
 		}
 	};
-	bssh_back_key back;
-	qApp->installEventFilter(&back);
+	qtkit_back_key back(*qApp);
 
 	QWidget window;
 	window.resize(400, 600);
@@ -14209,8 +14228,7 @@ void layout_test::back_over_a_menu_closes_the_menu_and_no_more() {
 }
 
 void layout_test::a_back_swiped_over_a_menu_is_used_up_by_it() {
-	bssh_back_key back;
-	qApp->installEventFilter(&back);
+	qtkit_back_key back(*qApp);
 	QWidget window;
 	window.resize(400, 600);
 	window.show();
@@ -14306,8 +14324,7 @@ void layout_test::a_back_swiped_over_a_menu_is_used_up_by_it() {
 }
 
 void layout_test::back_over_a_dialog_declines_it_and_no_more() {
-	bssh_back_key back;
-	qApp->installEventFilter(&back);
+	qtkit_back_key back(*qApp);
 
 	QWidget window;
 	window.resize(400, 600);
@@ -14335,7 +14352,7 @@ void layout_test::back_over_a_dialog_declines_it_and_no_more() {
 }
 
 void layout_test::a_tap_beside_a_dialog_leaves_the_focus_in_it() {
-	bssh_back_key back;
+	qtkit_back_key back(*qApp);
 
 	QWidget window;
 	window.resize(400, 600);
@@ -18326,7 +18343,12 @@ void layout_test::a_tab_torn_out_at_the_screen_edge_opens_on_the_screen() {
 	while (shared->count() > 0) shared->close(shared->at(0));
 	const registry_left_as_found_t tidy(shared);
 	bssh_main_window source;
-	source.resize(free.width() / 2, free.height() / 2);
+	/*
+	 * Larger than its tabs' grids ask for, so the place chosen for the grid
+	 * runs off the screen at the window's own size, and only fitting the
+	 * window again keeps it on. Short of the edge it is let go at.
+	 */
+	source.resize(free.size() - QSize(40, 40));
 	source.show();
 	QVERIFY(QTest::qWaitForWindowExposed(&source));
 	bssh_session *a = source.registry()->create(named(QStringLiteral("a")));

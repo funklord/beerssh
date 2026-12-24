@@ -3,23 +3,13 @@ package se.vibes.beerssh;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
-import android.content.res.Configuration;
-import android.graphics.PixelFormat;
 import android.hardware.display.DisplayManager;
-import android.media.Image;
-import android.media.ImageReader;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.os.Process;
-import android.util.Log;
-import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 
-import org.qtproject.qt.android.BsshDisplayScale;
-import org.qtproject.qt.android.BsshSurfaceFeed;
+import org.qtproject.qt.android.bindings.QtActivity;
 
 /*
  * Tells the hang watchdog (project.md sec 5.1) when the window comes in
@@ -43,7 +33,6 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 
 	/* Registered from C++ before watch() is called. */
 	private static native void nativeForeground(boolean foreground);
-	private static native void nativeScaleChanged();
 	private static native void nativeGone();
 
 	/* How long a display may take to go, and how long a window has to be
@@ -57,9 +46,6 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 	/* The activity while it is stopped, and null otherwise. */
 	private static volatile Activity stopped;
 
-	/* Made on first need and kept: Qt may still be drawing into it. */
-	private static ImageReader spare;
-
 	/*
 	 * A Context rather than an Activity, because Qt's context is whichever
 	 * of the two exists: the callbacks are the APPLICATION's either way,
@@ -69,36 +55,18 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 		Application application = (Application) context.getApplicationContext();
 		application.registerActivityLifecycleCallbacks(new BsshLifecycle());
 		BsshExits.record(context);
-		final Activity activity = BsshDisplayScale.activity();
-		if (activity != null) activity.runOnUiThread(() -> scale_watch(activity));
+		if (context instanceof Activity) {
+			final Activity activity = (Activity) context;
+			activity.runOnUiThread(() -> display_watch(activity));
+		}
 	}
 
 	/*
-	 * Tells Qt when the display's scale changes: "Display size" in the
-	 * settings, or a monitor with a scale of its own (project.md sec 8.2).
-	 * Qt reads the density when a DISPLAY changes, which can be before the
-	 * activity has the new one, and tells nobody. So it went on in the old
-	 * scale, and drew in that of one change before at the next, with half
-	 * the keyboard off the screen.
-	 *
-	 * A view, since the activity is Qt's and its configuration reaches what
-	 * is in its window. It has no size and draws nothing.
+	 * Hears a display go, for ask_for_focus(). The display's scale itself is
+	 * qtkit's to follow (qtkit_follow_display_size(), project.md sec 8.2).
 	 */
-	private static void scale_watch(final Activity activity) {
-		final View watcher = new View(activity) {
-			private int density = getResources().getConfiguration().densityDpi;
-
-			@Override
-			protected void onConfigurationChanged(Configuration now) {
-				super.onConfigurationChanged(now);
-				if (now.densityDpi == density) return;
-				density = now.densityDpi;
-				/* Once the rest of the window has heard of it too. */
-				post(() -> nativeScaleChanged());
-			}
-		};
-		((ViewGroup) activity.getWindow().getDecorView()).addView(watcher, 0, 0);
-
+	private static void display_watch(final Activity activity) {
+		final Window window = activity.getWindow();
 		final DisplayManager displays = (DisplayManager) activity.getSystemService(Context.DISPLAY_SERVICE);
 		displays.registerDisplayListener(new DisplayManager.DisplayListener() {
 			@Override
@@ -109,7 +77,7 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 
 			@Override
 			public void onDisplayRemoved(int id) {
-				watcher.postDelayed(() -> ask_for_focus(activity), BSSH_FOCUS_SETTLE_MS);
+				window.getDecorView().postDelayed(() -> ask_for_focus(activity), BSSH_FOCUS_SETTLE_MS);
 			}
 		}, null);
 	}
@@ -128,34 +96,6 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 		window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
 		window.getDecorView().postDelayed(
 			() -> window.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE), BSSH_FOCUS_OUT_MS);
-	}
-
-	/*
-	 * Frees Qt's main thread from a wait for a surface that cannot come
-	 * (project.md sec 5.6). Qt waits with no timeout, and only a surface ends
-	 * the wait, and a stopped activity gets none until it is shown again. So
-	 * it gets one nobody sees. The suspend queued behind it then takes it
-	 * away, and starting again brings the real one. From the hang watchdog,
-	 * on its thread; it does nothing while the activity is started, since a
-	 * wait there ends by itself.
-	 */
-	public static void release() {
-		final Activity activity = stopped;
-		if (activity == null) return;
-		activity.runOnUiThread(() -> {
-			if (stopped != activity) return;
-			if (spare == null) {
-				spare = ImageReader.newInstance(64, 64, PixelFormat.RGBA_8888, 2);
-				spare.setOnImageAvailableListener(reader -> {
-					final Image image = reader.acquireLatestImage();
-					if (image != null) image.close();
-				}, new Handler(Looper.getMainLooper()));
-			}
-			final int windows = BsshSurfaceFeed.feed(activity.getWindow().getDecorView(),
-			                                         spare.getSurface());
-			Log.w("beerssh", "main loop silent while stopped: spare surface to "
-			                 + windows + " window(s)");
-		});
 	}
 
 	@Override
@@ -187,7 +127,7 @@ public class BsshLifecycle implements Application.ActivityLifecycleCallbacks {
 	@Override
 	public void onActivityDestroyed(Activity activity) {
 		if (stopped == activity) stopped = null;
-		if (activity != BsshDisplayScale.activity() || activity.isChangingConfigurations()) return;
+		if (!(activity instanceof QtActivity) || activity.isChangingConfigurations()) return;
 
 		/*
 		 * Swiped out of the recent apps, with the service keeping the
