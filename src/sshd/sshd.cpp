@@ -612,8 +612,15 @@ void bssh_sshd::take_adopted(void *bind_handle) {
 		if (ssh_bind_accept_fd(bind, session, one.first) != SSH_OK) {
 			emit logged(QStringLiteral("%1: could not be served: %2")
 			           .arg(one.second, QString::fromLocal8Bit(ssh_get_error(bind))));
+			/*
+			 * Past a point the session holds the descriptor and ssh_free
+			 * closes it (libssh's bind.c sets it before the key exchange
+			 * is prepared); closed here as well, the number could by then
+			 * be another connection's.
+			 */
+			const bool taken = ssh_get_fd(session) == one.first;
 			ssh_free(session);
-			::close(one.first);
+			if (!taken) ::close(one.first);
 			continue;
 		}
 		take(session, one.second);
