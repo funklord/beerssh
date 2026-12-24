@@ -14,7 +14,6 @@
 
 #include <QAbstractItemView>
 #include <QListWidget>
-#include <QScroller>
 #include <QListWidgetItem>
 #include "ui/main_window.h"
 
@@ -1321,8 +1320,6 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 		 */
 		m_settings_sections = sections;
 		style_settings_index();
-		QScroller::grabGesture(sections->viewport(),
-		                        QScroller::LeftMouseButtonGesture);
 		index_layout->addWidget(sections, 1);
 
 		const bssh_app_settings_view::section_t order[] = {

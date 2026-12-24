@@ -15,7 +15,6 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
-#include <QScroller>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -104,7 +103,6 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 		outer->addWidget(back);
 		for (QPushButton *button : { make, import, m_copy, m_remove, m_server, m_use, back })
 			button->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
-		QScroller::grabGesture(m_list->viewport(), QScroller::LeftMouseButtonGesture);
 	}
 
 	connect(m_list, &QListWidget::itemSelectionChanged, this, &bssh_key_page::update_buttons);

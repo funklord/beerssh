@@ -12,7 +12,6 @@
 #include <QListWidget>
 #include <QSignalBlocker>
 #include <QResizeEvent>
-#include <QScroller>
 #include <QEvent>
 #include <QMenu>
 #include <QMessageBox>
@@ -122,12 +121,10 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
 	m_list->setFrameShape(QFrame::NoFrame);
 
 	/*
-	 * Kinetic scrolling, because dragging a desktop scrollbar with a
-	 * thumb is the single most obvious way a Widgets app announces it was
-	 * not written for touch. QScroller is the Widgets answer to it -- no
-	 * QML required, which is the point sec 2 keeps making.
+	 * A finger drags the list, as every list here: qtkit's mend in main(),
+	 * because dragging a desktop scrollbar with a thumb is the single most
+	 * obvious way a Widgets app announces it was not written for touch.
 	 */
-	QScroller::grabGesture(m_list->viewport(), QScroller::LeftMouseButtonGesture);
 
 	/*
 	 * A target elides in the MIDDLE, not at the end. A row's second line

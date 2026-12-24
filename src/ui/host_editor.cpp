@@ -13,7 +13,6 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QScrollArea>
-#include <QScroller>
 #include <QVBoxLayout>
 
 #include "model/settings_resolver.h"
@@ -30,6 +29,7 @@
 #include "model/profile_store.h"
 
 #include "term/font_catalog.h"
+#include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_wheel.h"
 #include "qtkit/qtkit_wrapping_label.h"
 
@@ -87,7 +87,7 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	/* Sideways scrolling would mean something above is too wide, which is
 	 * a bug rather than something to let the user work around. */
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	QScroller::grabGesture(scroll->viewport(), QScroller::LeftMouseButtonGesture);
+	qtkit_scroll_by_finger(scroll);   /* a page: qtkit takes lists alone */
 	outer->addWidget(scroll, 1);
 
 	m_title = new QLabel(QStringLiteral("Add host"), this);

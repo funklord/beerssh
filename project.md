@@ -5084,9 +5084,16 @@ qtkit's mends of the whole program** -- the surface guard that was ours
 (`bssh_android_surface_guard` stays for beersshd, which has no qtkit), the
 display size, the wait for a surface, a button tapped beside a field taking
 the tap, lists' Copy -- and leaves out by name what is ours or needs work
-first: menus drawn in the window, the text size, and lists scrolled by a
-finger (our own scrollers on them would win). Words shown as written was
-left out at first too, and is on since the headings and the override note say
+first: menus drawn in the window and the text size. Lists scrolled by a
+finger came next, with our own `QScroller` grabs taken off them (they would
+have won) and the pages of fields given `qtkit_scroll_by_finger`, so that a
+list in a page goes first and the page when the list is at its end, a slow
+drag stays where it is let go of, and a mouse drags nothing (measured on the
+API 36 emulator, 2026-12-24: 440 px for a slow 400 px drag, a drag begun on
+a button pressing nothing). The licences page's text keeps our own
+`QScroller`: with qtkit's alone a finger on it selected words and brought up
+Android's Copy, and nothing scrolled (told to qtkit the same day). Words shown as
+written was left out at first too, and is on since the headings and the override note say
 they are rich (`bssh_heading_label`) and `bssh_plain_tooltip` went: every
 label that does not ask for rich text, and every tooltip, now shows what it
 was given.
@@ -12141,7 +12148,8 @@ survived into the mobile front door because nobody had looked at it. One list, 6
 its `user@host`, one tap to connect, a floating action button to add. No
 category tree: a tree of setting categories beside a form of small fields
 is a desktop idiom that survives neither a thumb nor a 5-inch screen.
-Kinetic scrolling via `QScroller` — dragging a desktop scrollbar with a
+A finger drags a list (`QScroller` here first, qtkit's finger scrolling
+since its 8668e03, sec 6.4) — dragging a desktop scrollbar with a
 thumb is the single most obvious way a Widgets app announces it was not
 written for touch. **Still Widgets, still no QML** (§2): the touch
 affordances here are a stylesheet, a row height and a gesture recogniser.

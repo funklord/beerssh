@@ -12,11 +12,11 @@
 #include <QToolButton>
 #include <QScopeGuard>
 #include <QScrollArea>
-#include <QScroller>
 #include <QVBoxLayout>
 
 #include "platform/platform.h"
 #include "ui/touch_metrics.h"
+#include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_wrapping_label.h"
 
 namespace {
@@ -59,7 +59,7 @@ bssh_colour_editor::bssh_colour_editor(const bssh_colour_scheme_t &scheme,
 		scroll->setWidgetResizable(true);
 		scroll->setFrameShape(QFrame::NoFrame);
 		scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-		QScroller::grabGesture(scroll->viewport(), QScroller::LeftMouseButtonGesture);
+		qtkit_scroll_by_finger(scroll);   /* a page: qtkit takes lists alone */
 		whole->addWidget(scroll, 1);
 	}
 

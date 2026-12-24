@@ -15,7 +15,6 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
-#include <QScroller>
 #include <QScrollArea>
 #include <QVBoxLayout>
 
@@ -53,6 +52,7 @@ void warn_not_written(QWidget *parent, const QString &title,
 } /* namespace */
 #include "ui/form_wrap.h"
 #include "softkeys/key_row_layout.h"
+#include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_wheel.h"
 #include "qtkit/qtkit_wrapping_label.h"
 
@@ -113,7 +113,7 @@ bssh_preset_editor::bssh_preset_editor(bssh_profile_store *store, layout_t layou
 	/* Sideways scrolling would mean something above is too wide, which is
 	 * a bug rather than something to let the user work around. */
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	QScroller::grabGesture(scroll->viewport(), QScroller::LeftMouseButtonGesture);
+	qtkit_scroll_by_finger(scroll);   /* a page: qtkit takes lists alone */
 	right->addWidget(scroll, 1);
 
 	if (m_touch) {
@@ -125,7 +125,6 @@ bssh_preset_editor::bssh_preset_editor(bssh_profile_store *store, layout_t layou
 		 */
 		m_presets->setMaximumWidth(QWIDGETSIZE_MAX);
 		m_presets->setMaximumHeight(200);
-		QScroller::grabGesture(m_presets->viewport(), QScroller::LeftMouseButtonGesture);
 
 		QVBoxLayout *single = new QVBoxLayout();
 		single->addWidget(m_presets, 0);

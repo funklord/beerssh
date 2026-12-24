@@ -18,7 +18,6 @@
 #include <QStyle>
 #include <QLineEdit>
 #include <QScrollArea>
-#include <QScroller>
 #include <QFrame>
 #include <QLabel>
 
@@ -38,6 +37,7 @@
 #include "ui/terminal_fields.h"
 #include "model/preset.h"
 #include "model/settings_resolver.h"
+#include "qtkit/qtkit_finger.h"
 #include "qtkit/qtkit_wheel.h"
 #include "qtkit/qtkit_wrapping_label.h"
 
@@ -188,7 +188,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	 * a bug rather than something to let the user work around.
 	 */
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	QScroller::grabGesture(scroll->viewport(), QScroller::LeftMouseButtonGesture);
+	qtkit_scroll_by_finger(scroll);   /* a page: qtkit takes lists alone */
 	outer->addWidget(scroll, 1);
 
 	/*
