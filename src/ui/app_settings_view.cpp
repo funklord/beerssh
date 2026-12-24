@@ -1,4 +1,5 @@
 #include "ui/touch_metrics.h"
+#include "ui/heading_label.h"
 #include "ui/app_settings_view.h"
 
 #include "softkeys/keyboard_layout.h"
@@ -200,6 +201,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 	m_heading = new QLabel(QStringLiteral("<b>%1</b>")
 	                               .arg(section_name(m_section).toHtmlEscaped()),
 	                        this);
+	m_heading->setTextFormat(Qt::RichText);
 	body->addWidget(m_heading);
 
 	QFormLayout *form = new QFormLayout();
@@ -710,7 +712,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 		/* Not "Terminal" twice on a page titled Terminal (the phone's). */
 		m_default_fields->set_first_heading_shown(m_section != SECTION_TERMINAL);
 		form->addRow(m_default_fields);
-		form->addRow(new QLabel(QStringLiteral("<b>Behaviour</b>"), this));
+		form->addRow(bssh_heading_label(QStringLiteral("Behaviour"), this));
 	}
 
 	m_context_menu = new QComboBox(this);
@@ -1150,8 +1152,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 		 * above them.
 		 */
 		if (whole()) {
-			QLabel *chords_heading = new QLabel(
-			        QStringLiteral("<b>Keys this app keeps</b>"), this);
+			QLabel *chords_heading = bssh_heading_label(QStringLiteral("Keys this app keeps"), this);
 			body->addWidget(chords_heading);
 		}
 
@@ -1257,8 +1258,7 @@ bssh_app_settings_view::bssh_app_settings_view(section_t section, QWidget *paren
 		 * fit beside each other, the same way the chords above wrap.
 		 */
 		if (whole()) {
-			QLabel *remap_heading = new QLabel(
-			        QStringLiteral("<b>Remap keys</b>"), this);
+			QLabel *remap_heading = bssh_heading_label(QStringLiteral("Remap keys"), this);
 			body->addWidget(remap_heading);
 		}
 

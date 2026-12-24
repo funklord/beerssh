@@ -343,6 +343,8 @@ bssh_host_editor::bssh_host_editor(bssh_profile_store *store, QWidget *parent)
 	 * adding it again.
 	 */
 	m_font_scope = qtkit_note(QString(), this);
+	/* The badge is rich ("<b>Overrides ...</b>") and escapes the names it quotes. */
+	m_font_scope->setTextFormat(Qt::RichText);
 
 	/*
 	 * By NAME, so a test can ask this page what its badge says rather

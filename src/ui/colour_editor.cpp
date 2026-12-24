@@ -1,4 +1,5 @@
 #include "ui/colour_editor.h"
+#include "ui/heading_label.h"
 
 #include <QApplication>
 #include <QColorDialog>
@@ -62,7 +63,7 @@ bssh_colour_editor::bssh_colour_editor(const bssh_colour_scheme_t &scheme,
 		whole->addWidget(scroll, 1);
 	}
 
-	QLabel *heading = new QLabel(QStringLiteral("<b>The sixteen</b>"), this);
+	QLabel *heading = bssh_heading_label(QStringLiteral("The sixteen"), this);
 	outer->addWidget(heading);
 
 	QLabel *note = qtkit_note(
@@ -109,8 +110,7 @@ bssh_colour_editor::bssh_colour_editor(const bssh_colour_scheme_t &scheme,
 
 	outer->addLayout(grid);
 
-	QLabel *own_heading = new QLabel(QStringLiteral("<b>What the scheme itself sets</b>"),
-	                                  this);
+	QLabel *own_heading = bssh_heading_label(QStringLiteral("What the scheme itself sets"), this);
 	outer->addWidget(own_heading);
 
 	QLabel *own_note = qtkit_note(

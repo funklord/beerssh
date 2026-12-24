@@ -1,4 +1,5 @@
 #include "ui/terminal_fields.h"
+#include "ui/heading_label.h"
 #include "ui/touch_metrics.h"
 
 #include <QCheckBox>
@@ -146,7 +147,7 @@ bssh_terminal_fields::bssh_terminal_fields(QWidget *parent) : QWidget(parent) {
 	m_on_connect->setPlaceholderText(QStringLiteral("tmux attach || tmux new"));
 
 	const auto heading = [this](const QString &text) {
-		QLabel *label = new QLabel(QStringLiteral("<b>%1</b>").arg(text), this);
+		QLabel *label = bssh_heading_label(text, this);
 		m_form->addRow(label);
 		return label;
 	};

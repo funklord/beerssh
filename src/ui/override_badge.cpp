@@ -82,7 +82,7 @@ bssh_override_badge_t bssh_appearance_override_badge(const bssh_profile_store *s
 	                    own.contains(QStringLiteral("font_size")) || scheme_differs;
 
 	if (!badge.overridden) {
-		badge.text = QStringLiteral("Following %1.").arg(inherited.source);
+		badge.text = QStringLiteral("Following %1.").arg(inherited.source.toHtmlEscaped());
 		return badge;
 	}
 
@@ -95,8 +95,8 @@ bssh_override_badge_t bssh_appearance_override_badge(const bssh_profile_store *s
 	        bssh_colour_scheme_catalog::instance().by_id(inherited.scheme_id);
 
 	badge.text = QStringLiteral("<b>Overrides %1</b>, which uses %2 at %3 pt")
-	                     .arg(inherited.source,
-	                           font_name,
+	                     .arg(inherited.source.toHtmlEscaped(),
+	                           font_name.toHtmlEscaped(),
 	                           QString::number(inherited.font_size));
 
 	/*
@@ -106,7 +106,7 @@ bssh_override_badge_t bssh_appearance_override_badge(const bssh_profile_store *s
 	 */
 	if (scheme_differs) {
 		badge.text += QStringLiteral(" and the %1 colours")
-		                      .arg(scheme ? scheme->display_name : inherited.scheme_id);
+		                      .arg((scheme ? scheme->display_name : inherited.scheme_id).toHtmlEscaped());
 	}
 
 	badge.text += QLatin1Char('.');

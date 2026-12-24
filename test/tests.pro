@@ -365,6 +365,7 @@ HEADERS += \
     ../src/ui/pointer_focus.h \
     ../src/ui/transfer_question.h \
     ../src/ui/clipboard_question.h \
+    ../src/ui/heading_label.h \
     ../src/model/tty_drag.h \
     ../src/ui/multiplexer_drawer.h \
     ../src/model/ssh_config.h \

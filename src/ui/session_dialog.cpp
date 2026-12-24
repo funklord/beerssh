@@ -1,4 +1,5 @@
 #include "ui/session_dialog.h"
+#include "ui/heading_label.h"
 #include "ui/touch_metrics.h"
 #include "model/key_ring.h"
 #include "model/session_registry.h"
@@ -578,7 +579,7 @@ QWidget *bssh_session_dialog::build_signpost_page(const QString &title,
 	QWidget *page = new QWidget(this);
 	QVBoxLayout *layout = new QVBoxLayout(page);
 
-	QLabel *heading = new QLabel(QStringLiteral("<b>%1</b>").arg(title), page);
+	QLabel *heading = bssh_heading_label(title, page);
 	QLabel *body = qtkit_note(body_text, page);
 
 	layout->addWidget(heading);
@@ -1068,6 +1069,8 @@ QWidget *bssh_session_dialog::build_window_page() {
 	QHBoxLayout *scope_row = new QHBoxLayout();
 
 	m_font_scope = qtkit_note(QString(), page);
+	/* The badge is rich ("<b>Overrides ...</b>") and escapes the names it quotes. */
+	m_font_scope->setTextFormat(Qt::RichText);
 
 	/* By name, as the picker beside it is: findChild order is not a
 	 * contract, and this dialog holds more than one QLabel. */

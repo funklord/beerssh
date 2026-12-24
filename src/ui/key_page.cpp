@@ -1,4 +1,5 @@
 #include "ui/key_page.h"
+#include "ui/heading_label.h"
 
 #include <QClipboard>
 #include <QDateTime>
@@ -58,7 +59,7 @@ bssh_key_page::bssh_key_page(std::function<bool()> unlock, QWidget *parent)
 	const bool touch = platform && platform->is_touch_primary();
 
 	QVBoxLayout *outer = new QVBoxLayout(this);
-	if (touch) outer->addWidget(new QLabel(QStringLiteral("<b>SSH keys</b>"), this));
+	if (touch) outer->addWidget(bssh_heading_label(QStringLiteral("SSH keys"), this));
 	outer->addWidget(qtkit_note(
 	        QStringLiteral("A key logs you in without a password, on a server that has its "
 	                       "public half in ~/.ssh/authorized_keys. The private half stays in "
