@@ -47,6 +47,7 @@
 #include <QVBoxLayout>
 
 #include "model/profile_store.h"
+#include "qtkit/qtkit_list.h"
 #include "qtkit/qtkit_wrapping_label.h"
 
 void bssh_session_dialog::choose_own_key() {
@@ -489,6 +490,8 @@ QWidget *bssh_session_dialog::build_session_page() {
 	m_find->setAccessibleName(QStringLiteral("Find a host"));
 	m_find->setClearButtonEnabled(true);
 	connect(m_find, &QLineEdit::textChanged, this, &bssh_session_dialog::reload_sessions);
+	/* Down goes on into what was found; Return is still the dialog's. */
+	qtkit_find_by_keys(m_find, m_sessions);
 	QVBoxLayout *found = new QVBoxLayout();
 	found->addWidget(m_find);
 	found->addWidget(m_sessions, 1);

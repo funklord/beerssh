@@ -15972,7 +15972,9 @@ followed a retired one follows none.
   the name, the address or the folder (`bssh_host_matches`), and a folder
   folded shut does not hide what is looked for. On a phone Enter opens the
   one that is left, and Back puts the keyboard away, then clears the search,
-  then leaves. `tool/sabotage/host-find.toml`; seen on an API 36 emulator.
+  then leaves. Down and Page Down go from the field into what was found
+  (`qtkit_find_by_keys`, 2026-12-24, without its Return, which would open the
+  first of several). `tool/sabotage/host-find.toml`; seen on an API 36 emulator.
 - **An imported jump host is written out [FIXED 2026-12-11].** `ProxyJump
   gate` names a `Host gate` of the same file, and the bare word was copied:
   on a phone, where that file is not, every host behind it failed. It becomes

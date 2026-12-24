@@ -20,3 +20,18 @@ file = "src/ui/host_list.cpp"
 find = "\tm_find->setVisible(all.size() >= BSSH_HOSTS_WORTH_FINDING);\n"
 replace = "\tm_find->setVisible(true);\n"
 expect = "a_host_is_found_by_typing"
+
+# Down in the field goes into the list, where by Qt it did nothing.
+[[sabotage]]
+name = "Down in the host list's field goes nowhere"
+file = "src/ui/host_list.cpp"
+find = "\tqtkit_find_by_keys(m_find, m_list);\n"
+replace = ""
+expect = "a_host_is_found_by_typing"
+
+[[sabotage]]
+name = "Down in the dialog's field goes nowhere"
+file = "src/ui/session_dialog.cpp"
+find = "\tqtkit_find_by_keys(m_find, m_sessions);\n"
+replace = ""
+expect = "a_host_is_found_by_typing"

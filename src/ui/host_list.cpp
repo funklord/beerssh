@@ -27,6 +27,7 @@
 #include "model/profile_store.h"
 #include "model/session.h"
 #include "ui/tab_status.h"
+#include "qtkit/qtkit_list.h"
 
 /*
  * Every pointer member starts null. resizeEvent() dereferences m_add
@@ -118,6 +119,9 @@ bssh_host_list::bssh_host_list(bssh_profile_store *store, QWidget *parent)
 	/* By name: findChild order is not a contract, and this widget holds
 	 * more than one list. */
 	m_list->setObjectName(QStringLiteral("host_list"));
+	/* Down in the field goes on into what was found; Return stays ours
+	 * (on_find_entered, sec 10.5). */
+	qtkit_find_by_keys(m_find, m_list);
 	m_list->setFrameShape(QFrame::NoFrame);
 
 	/*

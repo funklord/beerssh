@@ -1041,6 +1041,15 @@ void profile_store_test::a_host_is_found_by_typing() {
 	on_phone->setText(QStringLiteral("web stock"));
 	QCOMPARE(rows(list), QStringList({ QStringLiteral("No host has that in it") }));
 
+	/* Down goes on from the field to what was found: its folder first. */
+	phone.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&phone));
+	on_phone->setText(QStringLiteral("stock"));
+	QCoreApplication::processEvents();   /* the refilled list is laid out, as between keys */
+	QTest::keyClick(on_phone, Qt::Key_Down);
+	QVERIFY2(list->currentItem(), "Down in the field went nowhere");
+	QCOMPARE(list->currentItem()->text().section(QLatin1Char('\n'), 0, 0).trimmed(), QString::fromUtf8("\u25be Work  (1)"));
+
 	/* Enter opens the one there is, and not one of several. */
 	QSignalSpy opened(&phone, &bssh_host_list::open_requested);
 	on_phone->setText(QStringLiteral("web"));
@@ -1063,8 +1072,13 @@ void profile_store_test::a_host_is_found_by_typing() {
 	QLineEdit *find = again.findChild<QLineEdit *>(QStringLiteral("host_find"));
 	QVERIFY(!find->isHidden());
 	find->setText(QStringLiteral("mail"));
-	QCOMPARE(rows(again.findChild<QListWidget *>(QStringLiteral("session_list"))),
-	         QStringList({ QString::fromUtf8("\u25be Work  (1)"), QStringLiteral("Mail") }));
+	QListWidget *sessions = again.findChild<QListWidget *>(QStringLiteral("session_list"));
+	QCOMPARE(rows(sessions), QStringList({ QString::fromUtf8("\u25be Work  (1)"), QStringLiteral("Mail") }));
+	again.show();
+	QVERIFY(QTest::qWaitForWindowExposed(&again));
+	QCoreApplication::processEvents();
+	QTest::keyClick(find, Qt::Key_Down);
+	QVERIFY2(sessions->currentItem(), "Down in the dialog's field went nowhere");
 }
 
 void profile_store_test::old_algorithms_are_allowed_by_the_host_alone() {
