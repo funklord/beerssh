@@ -2798,6 +2798,14 @@ quirks on Android.
   steal some (`Ctrl+Alt+F*` most notoriously), and dead keys/compose go through
   `inputMethodEvent` on desktop too. Test on both Wayland and X11 before
   calling the input layer done.
+- **An input method is told where the cursor is [FIXED 2026-12-24].** The
+  view took input methods and answered none of their questions, so for
+  `Qt::ImCursorRectangle` Qt said a line down the middle of the widget: a
+  Chinese or Japanese candidate list would open mid-pane, and qtty, which
+  draws its cursor where that rectangle is, drew it there (its report). The
+  view answers with the cursor cell and tells the input method when the cell
+  moves, and only then. Not tried with a real input method here.
+  `tool/sabotage/input-method-cursor.toml`.
 - **Qt itself took keys from the shell -- fixed 2026-11-17.** The holder:
   "tab key is being caught by the gui". Measured by pressing about 250 keys
   through the window, as the window system delivers them (shortcuts, menu

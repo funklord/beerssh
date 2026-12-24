@@ -1,0 +1,26 @@
+# Sabotages for the cursor an input method is told of: a candidate list for
+# Chinese or Japanese, or qtty's own cursor, opens where the view says.
+
+# Unanswered, Qt says a line down the middle of the widget.
+[[sabotage]]
+name = "the view does not say where its cursor is"
+file = "src/ui/terminal_view.cpp"
+find = "\tif (query == Qt::ImCursorRectangle && m_screen) return QVariant(cursor_cell_rect());\n"
+replace = ""
+expect = "an_input_method_is_told_where_the_cursor_is"
+
+# Answered but never told: the window stays where the cursor first was.
+[[sabotage]]
+name = "a moved cursor is not told"
+file = "src/ui/terminal_view.cpp"
+find = "\tm_told_input_method = cursor;\n\tupdateMicroFocus(Qt::ImCursorRectangle);\n"
+replace = "\tm_told_input_method = cursor;\n"
+expect = "an_input_method_is_told_where_the_cursor_is"
+
+# Told at every write, where nothing moved.
+[[sabotage]]
+name = "every write tells of a move"
+file = "src/ui/terminal_view.cpp"
+find = "\tif (cursor == m_told_input_method) return;\n"
+replace = ""
+expect = "an_input_method_is_told_where_the_cursor_is"

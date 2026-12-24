@@ -2159,6 +2159,25 @@ void bssh_terminal_view::inputMethodEvent(QInputMethodEvent *event) {
 	QWidget::inputMethodEvent(event);
 }
 
+QVariant bssh_terminal_view::inputMethodQuery(Qt::InputMethodQuery query) const {
+	/*
+	 * Where the cursor is, for an input method's window: a Chinese or
+	 * Japanese candidate list opens beside it, and qtty draws its own
+	 * cursor there. Unanswered, Qt says a line down the middle of the
+	 * widget, and the list opened mid-pane, away from the prompt.
+	 */
+	if (query == Qt::ImCursorRectangle && m_screen) return QVariant(cursor_cell_rect());
+	return QWidget::inputMethodQuery(query);
+}
+
+void bssh_terminal_view::tell_input_method_of_the_cursor() {
+	/* Only a move, so that output that leaves the cursor still costs nothing. */
+	const QRect cursor = m_screen ? cursor_cell_rect() : QRect();
+	if (cursor == m_told_input_method) return;
+	m_told_input_method = cursor;
+	updateMicroFocus(Qt::ImCursorRectangle);
+}
+
 /*
  * The resize promised above, when the view had its size before it was
  * shown: a pane built for a terminal is often laid out first and shown
@@ -5224,6 +5243,7 @@ void bssh_terminal_view::say(const QString &text) {
 void bssh_terminal_view::on_screen_damaged() {
 	note_content_changed();
 	hold_cursor_on();
+	tell_input_method_of_the_cursor();
 }
 
 /* How often an open tmux/screen drawer lists what is running again. */
@@ -5325,6 +5345,7 @@ void bssh_terminal_view::show_side_panel(QWidget *panel) {
 
 void bssh_terminal_view::on_rows_damaged(int first_row, int last_row) {
 	note_content_changed(first_row, last_row);
+	tell_input_method_of_the_cursor();
 	hold_cursor_on();
 	check_selection_text();
 }

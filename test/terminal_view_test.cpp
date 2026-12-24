@@ -11,6 +11,8 @@
 #include <QUrl>
 #include <QMimeData>
 #include <QDropEvent>
+#include <QGuiApplication>
+#include <QInputMethod>
 #include <QSignalSpy>
 #include <QtTest>
 #include <QEnterEvent>
@@ -917,6 +919,52 @@ void terminal_view_test::right_to_left_cells_are_drawn_where_their_order_puts_th
 	QTest::mouseMove(&view, QPoint(x_of(4), y));
 	QTest::mouseRelease(&view, Qt::LeftButton, Qt::NoModifier, QPoint(x_of(4), y));
 	QCOMPARE(view.selection_text(), QString::fromUtf8("\xd7\x91\xd7\x92"));
+}
+
+/*
+ * An input method's window opens beside the cursor -- a candidate list for
+ * Chinese or Japanese, qtty's own cursor -- so the view says where it is,
+ * and says again as it moves. Unanswered, Qt gives a line down the middle
+ * of the widget (qtty's report, 2026-12-24).
+ */
+void terminal_view_test::an_input_method_is_told_where_the_cursor_is() {
+	bssh_terminal_view view;
+	show_and_resize(view, 640, 320);
+	bssh_emulator emulator(view.cols(), view.rows());
+	view.attach_screen(&emulator.screen());
+	view.attach_scrollback(&emulator.scrollback());
+	view.attach_emulator(&emulator);
+	/* As a pane wires it. */
+	connect(&emulator, &bssh_emulator::rows_damaged, &view, &bssh_terminal_view::on_rows_damaged);
+	connect(&emulator, &bssh_emulator::rows_scrolled, &view, &bssh_terminal_view::on_rows_scrolled);
+	QVERIFY(QTest::qWaitForWindowExposed(&view));
+	view.activateWindow();
+	view.setFocus();
+	QTRY_VERIFY(view.hasFocus());
+
+	emulator.feed("$ ");
+	QCOMPARE(static_cast<QWidget &>(view).inputMethodQuery(Qt::ImCursorRectangle).toRect(), view.cursor_cell_rect());
+	QVERIFY(view.cursor_cell_rect().left() > 0);
+
+	QSignalSpy told(QGuiApplication::inputMethod(), &QInputMethod::cursorRectangleChanged);
+	emulator.feed("\r\n\r\nls -l");
+	QTRY_VERIFY2(!told.isEmpty(), "the cursor moved and no input method heard of it");
+	QCOMPARE(QGuiApplication::inputMethod()->cursorRectangle().toRect(), view.cursor_cell_rect());
+
+	/* A move with nothing written, as a full-screen program makes. */
+	told.clear();
+	const QRect before = view.cursor_cell_rect();
+	emulator.feed("\x1b[3;9H");
+	QTRY_VERIFY2(!told.isEmpty(), "a bare move of the cursor was not told");
+	QVERIFY(view.cursor_cell_rect() != before);
+	QCOMPARE(QGuiApplication::inputMethod()->cursorRectangle().toRect(), view.cursor_cell_rect());
+
+	/* Output that leaves the cursor where it is says nothing. */
+	told.clear();
+	emulator.feed("\x1b[s\x1b[1;1HX\x1b[u");
+	QCoreApplication::processEvents();
+	QCOMPARE(static_cast<QWidget &>(view).inputMethodQuery(Qt::ImCursorRectangle).toRect(), view.cursor_cell_rect());
+	QVERIFY2(told.isEmpty(), "a write elsewhere told the input method of a move");
 }
 
 void terminal_view_test::a_commands_status_output_and_clicks_follow_its_marks() {

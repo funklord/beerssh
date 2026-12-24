@@ -1148,6 +1148,7 @@ protected:
 	void mouseReleaseEvent(QMouseEvent *event) override;
 	void mouseDoubleClickEvent(QMouseEvent *event) override;
 	void inputMethodEvent(QInputMethodEvent *event) override;
+	QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
 
 	/*
 	 * Asks for the on-screen keyboard (sec 6.2).
@@ -1452,6 +1453,7 @@ private:
 
 	QString m_cursor_style;
 	bool m_cursor_on;
+	QRect m_told_input_method;   /* the cursor cell an input method last heard of */
 	bool m_cursor_blink_wanted;
 
 	/* Alt+drag picks the pane up (sec 8.4); see mousePressEvent. */
@@ -1518,6 +1520,7 @@ private:
 	 * happens where it is.
 	 */
 	void hold_cursor_on();
+	void tell_input_method_of_the_cursor();
 
 	/* The drawer on the right edge, inside the scrollbar: a handle closed,
 	 * the height of the terminal open. */
