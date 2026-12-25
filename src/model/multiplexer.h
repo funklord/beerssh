@@ -81,6 +81,12 @@ QList<bssh_mux_session_t> bssh_mux_parse(const QByteArray &output);
 struct bssh_mux_onward_t {
 	QStringList args;
 	QString host;
+	/*
+	 * That ssh's own SSH_AUTH_SOCK, when it has one: a listing beside the
+	 * shell has no agent of its own, so a hop that logs in with a
+	 * forwarded key listed nothing (the holder, 2026-12-25).
+	 */
+	QString agent;
 	bool usable() const { return !host.isEmpty(); }
 };
 bssh_mux_onward_t bssh_mux_parse_onward(const QByteArray &output);
@@ -90,7 +96,29 @@ bssh_mux_onward_t bssh_mux_onward_from(const QStringList &argv);
  * The listing run on the shell's host, through that ssh: no password
  * asked (BatchMode), a short connect, nothing read from the terminal.
  */
-QString bssh_mux_onward_listing_command(const QStringList &via);
+QString bssh_mux_onward_listing_command(const QStringList &via, const QString &agent = QString());
+
+/*
+ * The agent socket the listing found beside the shell's foreground ssh,
+ * whether or not its arguments could be repeated; empty for none.
+ */
+QString bssh_mux_parse_agent(const QByteArray &output);
+
+/*
+ * The session a tab is attached to, as a line kept with the layout, so a
+ * tab the app reopens attaches to it again (sec 10.2a); and read back,
+ * false for a line that is not one.
+ */
+/*
+ * Where a shell's title says it is: "user@host" of "user@host: ~/dir",
+ * the shape bash, zsh and fish set by default on Debian, Fedora and
+ * Arch. Empty for a title with no "@" before its colon, which says
+ * nothing about a host.
+ */
+QString bssh_mux_title_place(const QString &title);
+
+QString bssh_mux_saved(const bssh_mux_session_t &session);
+bool bssh_mux_from_saved(const QString &line, bssh_mux_session_t *session);
 
 /*
  * The line typed into the shell to attach to it. tmux's name is matched

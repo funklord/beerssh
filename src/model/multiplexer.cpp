@@ -1,5 +1,8 @@
 #include "model/multiplexer.h"
 
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStringList>
 
 namespace {
@@ -64,6 +67,8 @@ QString bssh_mux_listing_command() {
 		    "f=/proc/$6; "
 		    "[ \"$(cat \"$f/comm\" 2>/dev/null)\" = ssh ] || exit 0; "
 		    "printf \"onward\\t\"; tr \"\\000\" \"\\037\" < \"$f/cmdline\"; echo; "
+		    "a=$(tr \"\\000\" \"\\n\" < \"$f/environ\" 2>/dev/null | sed -n \"s/^SSH_AUTH_SOCK=//p\"); "
+		    "[ -z \"$a\" ] || printf \"agent\\t%s\\n\" \"$a\"; "
 		    "exit 0; "
 		"done",
 	};
@@ -137,10 +142,22 @@ bssh_mux_onward_t bssh_mux_parse_onward(const QByteArray &output) {
 	return {};
 }
 
-QString bssh_mux_onward_listing_command(const QStringList &via) {
-	QStringList words{ QStringLiteral("ssh"), QStringLiteral("-o"), QStringLiteral("BatchMode=yes"),
-	                   QStringLiteral("-o"), QStringLiteral("ConnectTimeout=4"),
-	                   QStringLiteral("-T"), QStringLiteral("-n") };
+QString bssh_mux_parse_agent(const QByteArray &output) {
+	bool after = false;
+	for (QByteArray line : output.split('\n')) {
+		if (line.endsWith('\r')) line.chop(1);
+		if (line.trimmed() == BSSH_MUX_ONWARD_MARK) after = true;
+		else if (after && line.startsWith("agent\t")) return QString::fromUtf8(line.mid(6));
+	}
+	return {};
+}
+
+QString bssh_mux_onward_listing_command(const QStringList &via, const QString &agent) {
+	QStringList words;
+	if (!agent.isEmpty()) words << QStringLiteral("SSH_AUTH_SOCK=") + quoted(agent);
+	words << QStringLiteral("ssh") << QStringLiteral("-o") << QStringLiteral("BatchMode=yes")
+	      << QStringLiteral("-o") << QStringLiteral("ConnectTimeout=4")
+	      << QStringLiteral("-T") << QStringLiteral("-n");
 	for (const QString &arg : via) words << quoted(arg);
 	words << quoted(QStringLiteral("sh -c ") + quoted(bssh_mux_listing_script()));
 	return QStringLiteral("sh -c ") + quoted(words.join(QLatin1Char(' ')));
@@ -285,4 +302,37 @@ QStringList bssh_mux_named_command(const QString &name, bool screen, bool tmux, 
 	const QString text = script.join(QStringLiteral("; "));
 	if (local) return { QStringLiteral("/bin/sh"), QStringLiteral("-c"), text };
 	return { QStringLiteral("sh -c ") + quoted(text) };
+}
+
+QString bssh_mux_title_place(const QString &title) {
+	const QString place = title.section(QLatin1Char(':'), 0, 0).trimmed();
+	return place.contains(QLatin1Char('@')) && !place.contains(QLatin1Char(' ')) ? place : QString();
+}
+
+QString bssh_mux_saved(const bssh_mux_session_t &session) {
+	if (session.name.isEmpty()) return {};
+	const QString kind = session.kind == bssh_mux_session_t::SCREEN ? QStringLiteral("screen")
+	                                                                 : QStringLiteral("tmux");
+	QJsonObject saved{ { QStringLiteral("kind"), kind }, { QStringLiteral("name"), session.name } };
+	if (!session.via.isEmpty()) {
+		saved.insert(QStringLiteral("via"), QJsonArray::fromStringList(session.via));
+		saved.insert(QStringLiteral("host"), session.host);
+	}
+	return QString::fromUtf8(QJsonDocument(saved).toJson(QJsonDocument::Compact));
+}
+
+bool bssh_mux_from_saved(const QString &line, bssh_mux_session_t *session) {
+	const QJsonObject saved = QJsonDocument::fromJson(line.toUtf8()).object();
+	const QString kind = saved.value(QStringLiteral("kind")).toString();
+	const QString name = saved.value(QStringLiteral("name")).toString();
+	if (name.isEmpty() || (kind != QLatin1String("tmux") && kind != QLatin1String("screen"))) return false;
+
+	bssh_mux_session_t found;
+	found.kind = kind == QLatin1String("screen") ? bssh_mux_session_t::SCREEN : bssh_mux_session_t::TMUX;
+	found.name = name;
+	for (const QJsonValue &arg : saved.value(QStringLiteral("via")).toArray()) found.via << arg.toString();
+	found.host = saved.value(QStringLiteral("host")).toString();
+	if (!found.via.isEmpty() && found.host.isEmpty()) return false;
+	*session = found;
+	return true;
 }

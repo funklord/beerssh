@@ -961,7 +961,8 @@ bssh_main_window::bssh_main_window(const bssh_profile_t &launch, QWidget *parent
 	 */
 	connect(m_registry, &bssh_session_registry::changed, this, [this] {
 		QByteArray names;
-		for (bssh_session *session : m_registry->sessions()) names += session->kept_name();
+		for (bssh_session *session : m_registry->sessions())
+			names += session->kept_name() + '\0' + session->saved_multiplexer().toUtf8() + '\0';
 		if (names == m_kept_names) return;
 		m_kept_names = names;
 		note_arrangement_changed();
@@ -1762,6 +1763,11 @@ bssh_session *bssh_main_window::prepare_profile(const bssh_profile_t &profile) {
 	for (int i = 0; i < m_unclaimed_kept.size(); ++i) {
 		if (m_unclaimed_kept.at(i).first != profile.id) continue;
 		session->restore_kept_name(m_unclaimed_kept.takeAt(i).second);
+		break;
+	}
+	for (int i = 0; i < m_unclaimed_multiplexers.size(); ++i) {
+		if (m_unclaimed_multiplexers.at(i).first != profile.id) continue;
+		session->restore_multiplexer(m_unclaimed_multiplexers.takeAt(i).second);
 		break;
 	}
 
@@ -6778,12 +6784,19 @@ void bssh_main_window::save_layout() {
 		if (session == m_current) layout.active_index = layout.profile_ids.size();
 		layout.profile_ids.append(id);
 		layout.kept_names.append(QString::fromLatin1(session->kept_name()));
+		layout.multiplexers.append(session->saved_multiplexer());
 	}
 
 	/* Not reopened yet, and still the only way back to those shells. */
 	for (const QPair<int, QByteArray> &kept : m_unclaimed_kept) {
 		layout.profile_ids.append(kept.first);
 		layout.kept_names.append(QString::fromLatin1(kept.second));
+		layout.multiplexers.append(QString());
+	}
+	for (const QPair<int, QString> &attached : m_unclaimed_multiplexers) {
+		layout.profile_ids.append(attached.first);
+		layout.kept_names.append(QString());
+		layout.multiplexers.append(attached.second);
 	}
 
 	/* As built, not as a maximise shows it for the moment (sec 8.3). */
@@ -7038,6 +7051,8 @@ void bssh_main_window::restore_layout() {
 		for (int i = 0; i < layout.profile_ids.size(); ++i) {
 			const QByteArray name = layout.kept_names.value(i).toLatin1();
 			if (!name.isEmpty()) m_unclaimed_kept.append({ layout.profile_ids.at(i), name });
+			const QString attached = layout.multiplexers.value(i);
+			if (!attached.isEmpty()) m_unclaimed_multiplexers.append({ layout.profile_ids.at(i), attached });
 		}
 		return;
 	}
@@ -7077,6 +7092,7 @@ void bssh_main_window::restore_layout() {
 		if (!profile.is_valid()) continue;
 		bssh_session *session = prepare_profile(profile);
 		if (session) session->restore_kept_name(layout.kept_names.value(i).toLatin1());
+		if (session) session->restore_multiplexer(layout.multiplexers.value(i));
 	}
 
 	if (m_shown.isEmpty()) return;

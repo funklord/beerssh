@@ -992,7 +992,12 @@ void profile_store_test::a_layout_remembers_which_shell_each_host_kept() {
 	bssh_profile_store::layout_state_t layout;
 	layout.profile_ids = { first, gone, last };
 	layout.kept_names = { QStringLiteral("name-a"), QStringLiteral("name-b"), QString() };
+	/* And the tmux or screen session each was attached to: a line of JSON,
+	 * commas and all, which a list joined by commas would have split. */
+	const QString attached = QStringLiteral("{\"kind\":\"tmux\",\"name\":\"a,b\"}");
+	layout.multiplexers = { QString(), attached, attached };
 	QVERIFY(store.save_layout(layout));
+	QCOMPARE(store.layout().multiplexers, QStringList({ QString(), attached, attached }));
 
 	QCOMPARE(store.layout().kept_names, QStringList({ QStringLiteral("name-a"), QStringLiteral("name-b"), QString() }));
 
@@ -1001,6 +1006,7 @@ void profile_store_test::a_layout_remembers_which_shell_each_host_kept() {
 	const bssh_profile_store::layout_state_t after = store.layout();
 	QCOMPARE(after.profile_ids, QList<int>({ first, last }));
 	QCOMPARE(after.kept_names, QStringList({ QStringLiteral("name-a"), QString() }));
+	QCOMPARE(after.multiplexers, QStringList({ QString(), attached }));
 }
 
 void profile_store_test::a_host_is_found_by_typing() {

@@ -15737,6 +15737,34 @@ its on-connect command.
   desktop app on Xvfb, 2026-12-12, against a throwaway sshd: the far
   sessions listed "on 127.0.0.1" a few seconds after the near ones, and
   switching attached tmux through a second ssh. Not yet on a phone.
+- **Listed again when the title names another host -- [FIXED 2026-12-25].**
+  The holder, on a phone: "when I ssh from the other machine to the next
+  it does not show its screen sessions". Nothing listed after the
+  connect, so an ssh typed later was never looked through. Shells name
+  where they are in the title, `user@host: ~/dir`, so the part before
+  the colon changing (`bssh_mux_title_place`, which wants an `@` and no
+  space) lists again 1.5 s later; a new directory alone does not, nor
+  does a change within 5 s of a listing begun, the connect's own.
+  A shell that sets no such title is still listed only on connect and
+  from the menu. **And the hop's own agent goes with it**: the listing
+  beside the shell has no `SSH_AUTH_SOCK`, so a hop logging in with a
+  forwarded key listed nothing with BatchMode. The probe prints the
+  foreground ssh's own socket from its environment, and the listing
+  through it runs with that. `a_host_reached_by_ssh_is_listed_when_the_title_says_so`.
+- **The attached session outlives the app -- [FIXED 2026-12-25].** The
+  holder: on reopening, "I have a new connection/session only to the
+  first host". The choice lived in memory only, and Android ends an app
+  unasked, so the next start gave a plain shell. It is kept with the
+  layout now, beside the kept-shell names (`multiplexers=` in
+  `layout.ini`, a line of JSON each, `bssh_mux_saved`), given back to a
+  restored tab on a desktop and to the host's first tap on a phone, as
+  kept names are, so the connect attaches there again, one host on as
+  well. A screen gone since leaves the login shell the switch always
+  ends in. A plain shell with an ssh typed in it and no session chosen
+  is still lost with the connection where the first host has no
+  `beerssh-session` (sec 5.6), which is what keeps the shell itself.
+  `the_attached_session_is_kept_for_the_next_start`, and
+  `profile_store_test::a_layout_remembers_which_shell_each_host_kept`.
 - **Attached by exact name**: `tmux attach -t '=name'`, so `work` is not
   `workshop`, and `screen -x 'pid.name'`, which joins even while attached
   elsewhere -- what a reconnect needs before the old connection has

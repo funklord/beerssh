@@ -64,6 +64,8 @@ private slots:
 	void tmux_and_screen_are_offered_on_connect();
 	void an_onward_ssh_is_read_from_its_arguments();
 	void sessions_one_host_on_are_offered_too();
+	void a_host_reached_by_ssh_is_listed_when_the_title_says_so();
+	void the_attached_session_is_kept_for_the_next_start();
 	void the_terminals_list_names_a_host_one_on();
 
 	/*

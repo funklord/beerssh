@@ -660,6 +660,8 @@ private:
 
 	/* Shells on servers, by host, that no session has claimed since a restart. */
 	QList<QPair<int, QByteArray>> m_unclaimed_kept;
+	/* The same for the tmux or screen session a tab was attached to. */
+	QList<QPair<int, QString>> m_unclaimed_multiplexers;
 	QTimer *m_layout_timer = nullptr;
 	bool m_closing = false;
 

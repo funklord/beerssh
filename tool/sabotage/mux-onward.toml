@@ -26,7 +26,7 @@ expect = "an_onward_ssh_is_read_from_its_arguments"
 [[sabotage]]
 name = "the onward listing may ask for a password"
 file = "src/model/multiplexer.cpp"
-find = "QStringLiteral(\"-o\"), QStringLiteral(\"BatchMode=yes\"),"
+find = " << QStringLiteral(\"BatchMode=yes\")"
 replace = ""
 expect = "sessions_one_host_on_are_offered_too"
 

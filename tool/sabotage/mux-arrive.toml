@@ -1,0 +1,53 @@
+# Sabotages for tmux and screen on a host reached later, and kept across a
+# start (sec 10.2a, the holder, 2026-12-25): the title naming another host
+# lists again, the hop's agent goes with the listing through it, and the
+# session a tab was attached to is kept with the layout.
+
+[[sabotage]]
+name = "a new host in the title lists nothing"
+file = "src/model/session.cpp"
+find = "\t\tlist_multiplexers_on_arriving(title);\n"
+replace = ""
+expect = "a_host_reached_by_ssh_is_listed_when_the_title_says_so"
+
+[[sabotage]]
+name = "a new directory lists again"
+file = "src/model/session.cpp"
+find = "\tif (where.isEmpty() || where == m_mux_title_place) return;"
+replace = "\tif (where.isEmpty()) return;"
+expect = "a_host_reached_by_ssh_is_listed_when_the_title_says_so"
+
+[[sabotage]]
+name = "the listing through the hop has no agent"
+file = "src/model/session.cpp"
+find = "\t\t\tonward.agent = bssh_mux_parse_agent(output);\n"
+replace = ""
+expect = "a_host_reached_by_ssh_is_listed_when_the_title_says_so"
+
+[[sabotage]]
+name = "the agent is not put in front of the ssh"
+file = "src/model/multiplexer.cpp"
+find = "\tif (!agent.isEmpty()) words << QStringLiteral(\"SSH_AUTH_SOCK=\") + quoted(agent);\n"
+replace = ""
+expect = "a_host_reached_by_ssh_is_listed_when_the_title_says_so"
+
+[[sabotage]]
+name = "a restored tab attaches to nothing"
+file = "src/model/session.cpp"
+find = "\tm_mux_command = bssh_mux_switch_command(chosen, m_profile.local);\n}"
+replace = "}"
+expect = "the_attached_session_is_kept_for_the_next_start"
+
+[[sabotage]]
+name = "a choice does not reach the layout"
+file = "src/model/session.cpp"
+find = "\temit multiplexer_changed();\n"
+replace = ""
+expect = "the_attached_session_is_kept_for_the_next_start"
+
+[[sabotage]]
+name = "the layout keeps no attached session"
+file = "src/model/profile_store.cpp"
+find = "\t\t\tfile.setValue(QStringLiteral(\"multiplexers\"), layout.multiplexers);\n"
+replace = ""
+expect = "a_layout_remembers_which_shell_each_host_kept"

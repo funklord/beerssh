@@ -1866,6 +1866,127 @@ void session_registry_test::sessions_one_host_on_are_offered_too() {
 	session->decline_multiplexers();
 }
 
+/*
+ * An ssh typed into the shell, which nothing announces but the title
+ * (the holder, 2026-12-25: "when I ssh from the other machine to the next
+ * it does not show its screen sessions"). The title's user@host changing
+ * lists again; a change of directory does not. The hop's own agent socket
+ * goes with the listing through it, which has no agent of its own.
+ */
+void session_registry_test::a_host_reached_by_ssh_is_listed_when_the_title_says_so() {
+	QCOMPARE(bssh_mux_title_place(QStringLiteral("me@gate: ~/src")), QStringLiteral("me@gate"));
+	QCOMPARE(bssh_mux_title_place(QStringLiteral("me@gate:~")), QStringLiteral("me@gate"));
+	QVERIFY(bssh_mux_title_place(QStringLiteral("vim notes.txt")).isEmpty());
+	QVERIFY(bssh_mux_title_place(QStringLiteral("mail to a@b: hi")).isEmpty());
+
+	const QByteArray hop = sample_listing + "@@bssh-onward@@\nonward\tssh\x1f" "box\nagent\t/tmp/ssh-x/agent.7\n";
+	QCOMPARE(bssh_mux_parse_agent(hop), QStringLiteral("/tmp/ssh-x/agent.7"));
+	QVERIFY(bssh_mux_parse_agent(sample_listing).isEmpty());
+	const QString with_agent = bssh_mux_onward_listing_command({ "box" }, QStringLiteral("/tmp/ssh-x/agent.7"));
+	QVERIFY2(with_agent.indexOf(QStringLiteral("SSH_AUTH_SOCK=")) >= 0
+	                 && with_agent.indexOf(QStringLiteral("SSH_AUTH_SOCK=")) < with_agent.indexOf(QStringLiteral("ssh -o"))
+	                 && with_agent.contains(QStringLiteral("/tmp/ssh-x/agent.7")),
+	         qPrintable(with_agent));
+	QVERIFY(!bssh_mux_onward_listing_command({ "box" }).contains(QStringLiteral("SSH_AUTH_SOCK")));
+
+	const offer_multiplexers_t offer;
+	QList<bssh_fake_ssh_session *> fakes;
+	const bssh_factory_reset_t factory_reset;
+	bssh_ssh_session::set_factory([&fakes](QObject *parent) -> bssh_ssh_session * {
+		fakes.append(new bssh_fake_ssh_session(parent));
+		return fakes.last();
+	});
+
+	bssh_session_registry registry;
+	bssh_session *session = registry.create(profile_for(QStringLiteral("hop"),
+	                                                     QStringLiteral("gate.example")));
+	QSignalSpy found(session, &bssh_session::multiplexers_found);
+	session->connect_to_host();
+	fakes.last()->simulate_key_auth_success();
+	QCOMPARE(fakes.last()->side_commands().size(), 1);
+	fakes.last()->simulate_side_output(sample_listing);
+	QCOMPARE(found.count(), 1);
+
+	/* The first title, while the connect's own listing is new, lists
+	 * nothing more. */
+	session->emulator()->feed(QByteArrayLiteral("\x1b]0;me@gate: ~\x07"));
+	QTest::qWait(1800);
+	QCOMPARE(fakes.last()->side_commands().size(), 1);
+
+	/* Another directory there, once that listing is old: nothing. */
+	QTest::qWait(3500);
+	session->emulator()->feed(QByteArrayLiteral("\x1b]0;me@gate: /etc\x07"));
+	QTest::qWait(1800);
+	QCOMPARE(fakes.last()->side_commands().size(), 1);
+
+	/* Another host, once that listing is old -- the first title another
+	 * host's would be, where the first host's shell sets none: listed
+	 * again, and through the hop with its agent. */
+	session->emulator()->feed(QByteArrayLiteral("\x1b]0;me@box: ~\x07"));
+	QTRY_COMPARE(fakes.last()->side_commands().size(), 2);
+	fakes.last()->simulate_side_output(hop);
+	QCOMPARE(fakes.last()->side_commands().size(), 3);
+	QCOMPARE(fakes.last()->side_commands().last(),
+	         bssh_mux_onward_listing_command({ "box" }, QStringLiteral("/tmp/ssh-x/agent.7")));
+	fakes.last()->simulate_side_output("far\t1\t0\n@@bssh-screen@@\n");
+	QCOMPARE(session->pending_multiplexers().last().name, QStringLiteral("far"));
+
+	/* Back on the first host: listed again, and the far one is gone. */
+	QTest::qWait(5100);
+	session->emulator()->feed(QByteArrayLiteral("\x1b]0;me@gate: ~\x07"));
+	QTRY_COMPARE(fakes.last()->side_commands().size(), 4);
+	fakes.last()->simulate_side_output(sample_listing);
+	QCOMPARE(session->pending_multiplexers().size(), bssh_mux_parse(sample_listing).size());
+}
+
+/*
+ * The session a tab was attached to outlives the app: Android ends it
+ * unasked, and the next start gave a plain shell on the first host (the
+ * holder, 2026-12-25). Kept as a line with the layout; a tab given it back
+ * attaches there at its connect, one host on as well.
+ */
+void session_registry_test::the_attached_session_is_kept_for_the_next_start() {
+	bssh_mux_session_t far;
+	far.kind = bssh_mux_session_t::SCREEN;
+	far.name = QStringLiteral("4242.work");
+	far.via = QStringList({ "-p", "2222", "box" });
+	far.host = QStringLiteral("box");
+	bssh_mux_session_t back;
+	QVERIFY(bssh_mux_from_saved(bssh_mux_saved(far), &back));
+	QVERIFY(back == far);
+	QCOMPARE(back.host, far.host);
+	QVERIFY(!bssh_mux_from_saved(QStringLiteral("{\"kind\":\"zellij\",\"name\":\"x\"}"), &back));
+	QVERIFY(!bssh_mux_from_saved(QStringLiteral("not json"), &back));
+	QVERIFY(bssh_mux_saved(bssh_mux_session_t()).isEmpty());
+
+	const offer_multiplexers_t offer;
+	QList<bssh_fake_ssh_session *> fakes;
+	const bssh_factory_reset_t factory_reset;
+	bssh_ssh_session::set_factory([&fakes](QObject *parent) -> bssh_ssh_session * {
+		fakes.append(new bssh_fake_ssh_session(parent));
+		return fakes.last();
+	});
+
+	bssh_session_registry registry;
+	bssh_session *before = registry.create(profile_for(QStringLiteral("hop"), QStringLiteral("gate.example")));
+	QVERIFY(before->saved_multiplexer().isEmpty());
+	QSignalSpy changed(&registry, &bssh_session_registry::changed);
+	before->connect_to_host();
+	fakes.last()->simulate_key_auth_success();
+	changed.clear();
+	before->choose_multiplexer(far);
+	QVERIFY(changed.count() >= 1);
+	const QString saved = before->saved_multiplexer();
+	QVERIFY(!saved.isEmpty());
+
+	bssh_session *after = registry.create(profile_for(QStringLiteral("hop"), QStringLiteral("gate.example")));
+	after->restore_multiplexer(saved);
+	after->connect_to_host();
+	fakes.last()->simulate_key_auth_success();
+	QCOMPARE(fakes.last()->command(), bssh_mux_switch_command(far, false));
+	QCOMPARE(after->saved_multiplexer(), saved);
+}
+
 /* The Terminals picker names a session one host on with its host. */
 void session_registry_test::the_terminals_list_names_a_host_one_on() {
 	const offer_multiplexers_t offer;

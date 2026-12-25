@@ -1517,9 +1517,13 @@ void live_ssh_test::a_shells_onward_ssh_is_listed_through()
 
 	/* ssh onward from the shell, and in front until the test ends. */
 	const QString destination = user + QStringLiteral("@127.0.0.1");
-	session->send(QStringLiteral("ssh -i %1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
+	/* With an agent socket of its own, which the listing through it takes
+	 * (a hop logging in by a forwarded key, the holder, 2026-12-25). None
+	 * is there, and ssh goes on with the key it was given. */
+	const QString agent = QStringLiteral("/nonexistent/bssh-agent.sock");
+	session->send(QStringLiteral("SSH_AUTH_SOCK=%4 ssh -i %1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
 	                             "-p %2 %3\n")
-	                      .arg(test_key()).arg(test_port()).arg(destination).toUtf8());
+	                      .arg(test_key()).arg(test_port()).arg(destination).arg(agent).toUtf8());
 	QTRY_VERIFY_WITH_TIMEOUT(shell.count("$") + shell.count("#") + shell.count(">") >= 2 || shell.size() > 400, 10000);
 	QTest::qWait(1500);
 
@@ -1534,8 +1538,10 @@ void live_ssh_test::a_shells_onward_ssh_is_listed_through()
 	                                    "UserKnownHostsFile=/dev/null", "-p", QString::number(test_port()),
 	                                    destination }));
 
+	QCOMPARE(bssh_mux_parse_agent(sides.first()), agent);
+
 	/* And through it: the far side's listing, its screen mark and all. */
-	session->run_on_the_side(bssh_mux_onward_listing_command(onward.args), 8000);
+	session->run_on_the_side(bssh_mux_onward_listing_command(onward.args, agent), 8000);
 	guard.start(12000);
 	loop.exec();
 	QCOMPARE(sides.size(), 2);

@@ -113,6 +113,9 @@ public:
 
 		/* Beside profile_ids: the shell each keeps on its server, or empty. */
 		QStringList kept_names;
+		/* Beside them too: the tmux or screen session each was attached
+		 * to (bssh_mux_saved), or empty. */
+		QStringList multiplexers;
 		int pane_count;          /* how many of the first N were split */
 		int active_index;
 

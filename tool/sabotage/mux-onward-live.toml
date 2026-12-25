@@ -7,3 +7,10 @@ file = "src/model/multiplexer.cpp"
 find = 'printf \"onward\\t\"; tr'
 replace = 'true; tr'
 expect = "a_shells_onward_ssh_is_listed_through"
+
+[[sabotage]]
+name = "the listing never says the shell's ssh has an agent"
+file = "src/model/multiplexer.cpp"
+find = '[ -z \"$a\" ] || printf'
+replace = 'true || printf'
+expect = "a_shells_onward_ssh_is_listed_through"

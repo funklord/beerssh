@@ -151,6 +151,7 @@ void bssh_session_registry::attach(bssh_session *session) {
 	 * currently displaying still keeps them correct.
 	 */
 	connect(session, &bssh_session::title_changed, this, &bssh_session_registry::changed);
+	connect(session, &bssh_session::multiplexer_changed, this, &bssh_session_registry::changed);
 
 	/*
 	 * Every session gets its own reconnection machine (sec 5.3), so a

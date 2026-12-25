@@ -58,6 +58,7 @@ Q_LOGGING_CATEGORY(bssh_helper_log, "bssh.helper", QtInfoMsg)
 
 /* What becomes of the notifications programs ask for. */
 Q_LOGGING_CATEGORY(bssh_program_notify_log, "bssh.notify.program", QtInfoMsg)
+Q_LOGGING_CATEGORY(bssh_mux_log, "bssh.mux", QtInfoMsg)
 
 bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
     : QObject(parent),
@@ -225,6 +226,7 @@ bssh_session::bssh_session(const bssh_profile_t &profile, QObject *parent)
 	connect(m_emulator, &bssh_emulator::title_changed, this, [this](const QString &title) {
 		m_remote_title = title;
 		emit title_changed();
+		list_multiplexers_on_arriving(title);
 	});
 
 	/*
@@ -798,11 +800,13 @@ void bssh_session::wire_transport() {
 				onward.args = m_mux_current.via;
 				onward.host = m_mux_current.host;
 			}
+			onward.agent = bssh_mux_parse_agent(output);
 			if (onward.usable() && m_transport) {
 				m_mux_here = found;
 				m_mux_onward = onward;
 				m_mux_onward_listing = true;
-				m_transport->run_on_the_side(bssh_mux_onward_listing_command(onward.args), 8000);
+				m_transport->run_on_the_side(bssh_mux_onward_listing_command(onward.args, onward.agent),
+				                             8000);
 				return;
 			}
 		}
@@ -977,6 +981,7 @@ void bssh_session::open_remote_shell() {
 	 * never answer, and left set this would keep every connection
 	 * after it from listing.
 	 */
+	m_mux_title_place.clear();
 	m_mux_listing = false;
 	m_mux_onward_listing = false;
 
@@ -1238,6 +1243,7 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 
 	m_mux_listing = false;
 	m_mux_onward_listing = false;
+	m_mux_title_place.clear();
 	list_multiplexers();
 }
 
@@ -2277,6 +2283,7 @@ void bssh_session::choose_multiplexer(const bssh_mux_session_t &chosen) {
 	 * on and is still offered.
 	 */
 	if (m_transport && is_live()) m_transport->restart_shell(m_mux_command);
+	emit multiplexer_changed();
 
 	for (bssh_mux_session_t &each : m_mux_pending) each.current = each == chosen;
 	if (!m_mux_pending.isEmpty()) emit multiplexers_found(m_mux_pending);
@@ -2292,6 +2299,47 @@ void bssh_session::decline_multiplexers() {
 		m_mux_pending.clear();
 		emit multiplexers_settled();
 	}
+}
+
+void bssh_session::list_multiplexers_on_arriving(const QString &title) {
+	/*
+	 * An ssh typed into the shell reaches another host, and nothing else
+	 * says so: the drawer offered the first host's sessions and never the
+	 * next one's (the holder, 2026-12-25: "when I ssh from the other
+	 * machine to the next it does not show its screen sessions"). Shells
+	 * name where they are in the title -- "user@host: ~/dir" -- so the
+	 * part before the colon changing is a host arrived at, or left, and
+	 * the listing runs again a moment later, once the shell has settled.
+	 * A change of directory alone lists nothing.
+	 */
+	const QString where = bssh_mux_title_place(title);
+	if (where.isEmpty() || where == m_mux_title_place) return;
+	m_mux_title_place = where;
+	/* A listing just begun -- the connect's own -- has it already. Not
+	 * "the first title": a first host that sets none would make the
+	 * next host's title the first, and it would be skipped. */
+	if (m_mux_listing || (m_mux_listed_at.isValid() && m_mux_listed_at.elapsed() < 5000)) return;
+	qCDebug(bssh_mux_log) << "the title names" << where << "now; tmux and screen listed again";
+	if (!m_mux_title_timer) {
+		m_mux_title_timer = new QTimer(this);
+		m_mux_title_timer->setSingleShot(true);
+		m_mux_title_timer->setInterval(1500);
+		connect(m_mux_title_timer, &QTimer::timeout, this, [this] { list_multiplexers(); });
+	}
+	m_mux_title_timer->start();
+}
+
+QString bssh_session::saved_multiplexer() const {
+	return m_mux_command.isEmpty() ? QString() : bssh_mux_saved(m_mux_current);
+}
+
+void bssh_session::restore_multiplexer(const QString &saved) {
+	bssh_mux_session_t chosen;
+	if (!m_profile.command.isEmpty() || !bssh_mux_from_saved(saved, &chosen)) return;
+	qCInfo(bssh_mux_log) << "the tab attaches to" << chosen.name << "again, as before the app ended";
+	chosen.current = true;
+	m_mux_current = chosen;
+	m_mux_command = bssh_mux_switch_command(chosen, m_profile.local);
 }
 
 void bssh_session::relist_multiplexers() {
@@ -2491,5 +2539,6 @@ void bssh_session::list_multiplexers(bool asked) {
 	if (!can_offer_multiplexers() || m_mux_answered || m_mux_listing) return;
 	if (!asked && !bssh_app_settings().offer_multiplexer_sessions()) return;
 	m_mux_listing = true;
+	m_mux_listed_at.start();
 	m_transport->run_on_the_side(bssh_mux_listing_command());
 }

@@ -1319,6 +1319,8 @@ bool bssh_profile_store::save_layout(const layout_state_t &layout) {
 		file.setValue(QStringLiteral("hosts"), ids.join(QLatin1Char(',')));
 		if (!layout.kept_names.join(QString()).isEmpty())
 			file.setValue(QStringLiteral("kept"), layout.kept_names.join(QLatin1Char(',')));
+		if (!layout.multiplexers.join(QString()).isEmpty())
+			file.setValue(QStringLiteral("multiplexers"), layout.multiplexers);
 		file.setValue(QStringLiteral("panes"), layout.pane_count);
 		file.setValue(QStringLiteral("active"), layout.active_index);
 		if (!layout.shape.isEmpty()) file.setValue(QStringLiteral("shape"), layout.shape);
@@ -1350,6 +1352,7 @@ bssh_profile_store::layout_state_t bssh_profile_store::layout() const {
 	const QStringList ids = file.value(QStringLiteral("hosts")).toString()
 	                                .split(QLatin1Char(','), Qt::SkipEmptyParts);
 	const QStringList kept = file.value(QStringLiteral("kept")).toString().split(QLatin1Char(','));
+	const QStringList multiplexers = file.value(QStringLiteral("multiplexers")).toStringList();
 	const int panes = file.value(QStringLiteral("panes"), 1).toInt();
 	const int active = file.value(QStringLiteral("active"), 0).toInt();
 	state.shape = file.value(QStringLiteral("shape")).toString();
@@ -1368,6 +1371,7 @@ bssh_profile_store::layout_state_t bssh_profile_store::layout() const {
 		if (!profile(id).is_valid()) continue;
 		state.profile_ids.append(id);
 		state.kept_names.append(kept.value(i));
+		state.multiplexers.append(multiplexers.value(i));
 	}
 
 	state.pane_count = qBound(1, panes, qMax(1, int(state.profile_ids.size())));

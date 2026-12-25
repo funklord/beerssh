@@ -18,6 +18,7 @@
 #include "ssh/ssh_session.h"
 #include "term/scrollback.h"
 
+class QTimer;
 class bssh_emulator;
 class bssh_media_audio;
 class bssh_input_router;
@@ -425,6 +426,15 @@ public:
 	 */
 	void relist_multiplexers();
 
+	/*
+	 * The session this tab is attached to, as a line the layout keeps, and
+	 * put back by a tab the app reopens, so its next connect attaches there
+	 * again rather than giving a plain shell on the first host (the holder,
+	 * 2026-12-25). Empty before any choice.
+	 */
+	QString saved_multiplexer() const;
+	void restore_multiplexer(const QString &saved);
+
 	/* Whether this tab can be offered them at all: live, and a shell
 	 * rather than a command of the profile's own. */
 	bool can_offer_multiplexers() const;
@@ -565,6 +575,9 @@ signals:
 	void title_changed();
 	void state_changed();
 
+	/* A tmux or screen session chosen: what the layout keeps changed. */
+	void multiplexer_changed();
+
 	/*
 	 * The resolved settings changed -- a preset was edited, or this host
 	 * overrode a field. Whatever is showing the session re-reads them;
@@ -687,6 +700,12 @@ private:
 	/* The second listing, one host on through the shell's ssh (sec 10.2a). */
 	bool m_mux_onward_listing = false;
 	bssh_mux_onward_t m_mux_onward;
+	/* Where the title last said the shell was, and the wait before listing
+	 * there (list_multiplexers_on_arriving). */
+	QString m_mux_title_place;
+	QElapsedTimer m_mux_listed_at;
+	QTimer *m_mux_title_timer = nullptr;
+	void list_multiplexers_on_arriving(const QString &title);
 	QList<bssh_mux_session_t> m_mux_here;
 	bool m_fuzznet_pairing = false;
 	bool m_key_installing = false;
