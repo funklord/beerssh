@@ -1,4 +1,5 @@
 #include <QApplication>
+#include <QStyle>
 #include <QLoggingCategory>
 #include <QFile>
 #include <QIcon>
@@ -38,10 +39,13 @@
 #include "qtkit/qtkit_back_key.h"
 #include "qtkit/qtkit_start.h"
 #include "qtkit/qtkit_stop_signals.h"
+#include "qtkit/qtkit_style.h"
 
 #include <csignal>
 
 Q_LOGGING_CATEGORY(bssh_stop_log, "bssh.stop", QtInfoMsg)
+/* The style the windows are drawn with. */
+Q_LOGGING_CATEGORY(bssh_style_log, "bssh.style", QtInfoMsg)
 
 /*
  * BeerSSH -- SSH terminal for Android and desktop (project.md sec 0.1).
@@ -446,6 +450,18 @@ int main(int argc, char *argv[]) {
 	 * own hint is not enough on its own.
 	 */
 	bssh_theme::apply(bssh_theme::from_text(bssh_app_settings().theme()));
+
+	/*
+	 * qtkit's style over Qt's (the holder, 2026-12-17: qtkit takes the
+	 * theme and touch_metrics, piece by piece): an unticked box seen on a
+	 * dark ground, a held button a shade apart, and with a finger every
+	 * control and what is pressed inside one 48 tall and wide -- a number
+	 * field's minus and plus in place of arrows of 14 by 21. The theme
+	 * sets palettes only, so once is enough.
+	 */
+	if (!qtkit_style::install(app)) qCWarning(bssh_style_log, "qtkit's style could not be put over this one: %s",
+	                                           qPrintable(app.style()->name()));
+	qtkit_set_touch(platform && platform->is_touch_primary());
 
 	/*
 	 * qtkit's mends of the whole program, after the theme and before the

@@ -5115,6 +5115,16 @@ mends with nothing of ours: the keyboard left up from one field to the
 next (seen on the API 36 emulator, Host to User in Add host), the field
 written in kept in sight, and a field named by its grey words for a
 screen reader.
+**qtkit's style since 2a4da9a** (`qtkit_style::install` after the theme,
+which sets palettes only), and `qtkit_set_touch` where the platform is
+touch-first: on a phone every control and what is pressed inside one is
+48 tall and wide, so Port in Add host has a minus and a plus where it had
+arrows of 14 by 21 (seen on the API 36 emulator, + took 22 to 23). Under a
+mouse its layouts are 4 px apart where Qt's were 9 and 6: the desktop's
+Hosts and Settings dialog, seen under Xvfb beside 1.02-032, is shorter
+with everything whole. The test binary does not install it, as it does
+not run main(). `bssh_apply_touch_heights` stays until each page it sizes
+has been seen without it.
 
 **Menus under TalkBack are listed in the window [FIXED 2026-12-18].** An
 entry of Qt's menu could not be found by touch: TalkBack was given the whole
