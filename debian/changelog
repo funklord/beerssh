@@ -1,3 +1,21 @@
+beerssh (1.02-032) unstable; urgency=medium
+
+  * An ssh typed into a shell to a further host now offers that host's
+    screen and tmux sessions too, listed again when the title names
+    another host, and through a hop that logs in with a forwarded key.
+  * The screen or tmux session a tab was attached to is kept across a
+    restart, so a reopened app attaches there again rather than giving a
+    plain shell on the first host.
+  * A busy server answers where the shell is, and what it runs onward,
+    within the probe's time: a dropped file finds the shell's directory.
+  * On Android, a picked file is opened through Android: an export over a
+    longer file no longer keeps its old end, and "notes (1).txt" opens.
+  * A title with "&" in it shows the "&" in tabs and menus.
+  * The updater's notification sounds once, and where notifications are
+    not allowed the update is offered in the app.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Mon, 28 Dec 2026 06:44:01 +0100
+
 beerssh (1.02-031) unstable; urgency=medium
 
   * On a phone's keyboard a key no longer stays down repeating where pressing
