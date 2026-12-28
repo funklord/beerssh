@@ -5110,6 +5110,11 @@ written was left out at first too, and is on since the headings and the override
 they are rich (`bssh_heading_label`) and `bssh_plain_tooltip` went: every
 label that does not ask for rich text, and every tooltip, now shows what it
 was given.
+**qtkit b0d72fd since the same day**, taken for what `qtkit_start()` now
+mends with nothing of ours: the keyboard left up from one field to the
+next (seen on the API 36 emulator, Host to User in Add host), the field
+written in kept in sight, and a field named by its grey words for a
+screen reader.
 
 **Menus under TalkBack are listed in the window [FIXED 2026-12-18].** An
 entry of Qt's menu could not be found by touch: TalkBack was given the whole
