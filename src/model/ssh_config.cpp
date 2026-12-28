@@ -1,6 +1,7 @@
 #include "ssh/old_algorithms.h"
 #include "model/ssh_config.h"
 #include "model/key_ring.h"
+#include "qtkit/qtkit_picked.h"
 
 #include <QDir>
 #include <QFile>
@@ -318,7 +319,7 @@ QList<bssh_ssh_config_host_t> bssh_ssh_config::read(const QString &raw_path, boo
 	if (ok) *ok = false;
 
 	QFile file(bssh_normalise_document_path(raw_path));
-	if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return QList<bssh_ssh_config_host_t>();
+	if (!qtkit_open_picked(file, QIODevice::ReadOnly | QIODevice::Text)) return QList<bssh_ssh_config_host_t>();
 
 	const QString text = QString::fromUtf8(file.readAll());
 	file.close();
@@ -388,7 +389,9 @@ QString bssh_ssh_config::write(const QList<bssh_profile_t> &profiles, QStringLis
 bool bssh_ssh_config::save(const QString &raw_path, const QString &text) {
 	QFile file(bssh_normalise_document_path(raw_path));
 	const QByteArray bytes = text.toUtf8();
-	return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size()
+	/* Through qtkit: an export to a name Android's picker gave kept the end of
+	 * a longer file that was there, as Qt opens it. */
+	return qtkit_open_picked(file, QIODevice::WriteOnly | QIODevice::Truncate) && file.write(bytes) == bytes.size()
 	       && file.flush();
 }
 

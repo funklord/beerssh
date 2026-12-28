@@ -1,6 +1,7 @@
 #include "ssh/ssh_session_libssh.h"
 #include "ssh/agent_forward.h"
 #include "ssh/media_forward.h"
+#include "qtkit/qtkit_picked.h"
 
 #include <atomic>
 #include <QLoggingCategory>
@@ -1506,7 +1507,9 @@ void bssh_libssh_worker::step_upload() {
 			return;
 		}
 		job.source.setFileName(item.local);
-		if (!job.source.open(QIODevice::ReadOnly)) {
+		/* Picked on Android, a name with brackets in it opened nothing as Qt
+		 * opens it: "notes (1).txt" (qtkit_picked.h). */
+		if (!qtkit_open_picked(job.source, QIODevice::ReadOnly)) {
 			finish_upload(false, QStringLiteral("could not read %1").arg(item.local));
 			return;
 		}

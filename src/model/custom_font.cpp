@@ -1,4 +1,5 @@
 #include "model/custom_font.h"
+#include "qtkit/qtkit_picked.h"
 
 #include <QDir>
 #include <QFile>
@@ -84,7 +85,7 @@ bool bssh_import_custom_font(const QString &source, QString *family, QString *er
 	};
 
 	QFile in(source);
-	if (!in.open(QIODevice::ReadOnly)) return refuse(QStringLiteral("The file could not be opened."));
+	if (!qtkit_open_picked(in, QIODevice::ReadOnly)) return refuse(QStringLiteral("The file could not be opened."));
 
 	const QByteArray bytes = in.read(BSSH_CUSTOM_FONT_LIMIT + 1);
 	if (bytes.isEmpty()) return refuse(QStringLiteral("The file is empty."));

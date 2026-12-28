@@ -9,7 +9,6 @@
 #include <QHBoxLayout>
 #include <QListWidget>
 #include <QPushButton>
-#include <QScroller>
 #include <QTextBrowser>
 #include <QLabel>
 #include <QVBoxLayout>
@@ -148,13 +147,8 @@ bssh_licences_view::bssh_licences_view(QWidget *parent)
 	m_text->setLineWrapMode(QTextEdit::WidgetWidth);
 	columns->addWidget(m_text, 1);
 
-	/*
-	 * Ours and not qtkit's: with its mend alone a finger dragged on the
-	 * text chose words and Android's Copy came up, and nothing scrolled
-	 * (API 36 emulator, qtkit 8668e03; told to qtkit). A scroller here
-	 * already, qtkit leaves the text to it.
-	 */
-	if (touch) QScroller::grabGesture(m_text->viewport(), QScroller::LeftMouseButtonGesture);
+	/* Scrolled by a finger by qtkit's mend, a hold choosing words, since its
+	 * 8d2bed8: until then a drag chose words and nothing scrolled. */
 
 	connect(m_list, &QListWidget::currentRowChanged, this, [this](int row) {
 		if (row < 0) return;

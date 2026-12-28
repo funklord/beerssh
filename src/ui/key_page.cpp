@@ -1,5 +1,6 @@
 #include "ui/key_page.h"
 #include "ui/heading_label.h"
+#include "qtkit/qtkit_picked.h"
 
 #include <QClipboard>
 #include <QDateTime>
@@ -239,7 +240,7 @@ void bssh_key_page::import_from_file() {
 
 	const QUrl url = dialog.selectedUrls().first();
 	QFile file(url.isLocalFile() ? url.toLocalFile() : url.toString());
-	if (!file.open(QIODevice::ReadOnly)) {
+	if (!qtkit_open_picked(file, QIODevice::ReadOnly)) {
 		say(QStringLiteral("The file could not be opened."));
 		return;
 	}

@@ -3,6 +3,7 @@
 #include "term/term_features.h"
 
 #include "model/document_path.h"
+#include "qtkit/qtkit_picked.h"
 #include <QTemporaryDir>
 #include <QSettings>
 #include <QFile>
@@ -213,7 +214,9 @@ bool bssh_preset_t::write_ini(const QString &raw_path) const {
 	QFile source(target);
 	QFile destination(path);
 	if (!source.open(QIODevice::ReadOnly)) return false;
-	if (!destination.open(QIODevice::WriteOnly)) return false;
+	/* A name Android's picker gave: Qt's own open asks it for "w", which since
+	 * Android 10 leaves the end of a longer file that was there. */
+	if (!qtkit_open_picked(destination, QIODevice::WriteOnly)) return false;
 
 	return destination.write(source.readAll()) >= 0;
 }
@@ -230,7 +233,7 @@ bssh_preset_t bssh_preset_t::read_ini(const QString &raw_path, bool *ok,
 
 	if (!bssh_is_local_document_path(path)) {
 		QFile incoming(path);
-		if (!incoming.open(QIODevice::ReadOnly)) return bssh_preset_t();
+		if (!qtkit_open_picked(incoming, QIODevice::ReadOnly)) return bssh_preset_t();
 
 		source = staging.filePath(QStringLiteral("preset.ini"));
 		QFile local(source);

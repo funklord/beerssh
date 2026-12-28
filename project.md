@@ -5098,9 +5098,14 @@ have won) and the pages of fields given `qtkit_scroll_by_finger`, so that a
 list in a page goes first and the page when the list is at its end, a slow
 drag stays where it is let go of, and a mouse drags nothing (measured on the
 API 36 emulator, 2026-12-24: 440 px for a slow 400 px drag, a drag begun on
-a button pressing nothing). The licences page's text keeps our own
-`QScroller`: with qtkit's alone a finger on it selected words and brought up
-Android's Copy, and nothing scrolled (told to qtkit the same day). Words shown as
+a button pressing nothing). The licences page's text kept our own
+`QScroller` until qtkit 8d2bed8: with qtkit's alone a finger on it selected
+words and brought up Android's Copy, and nothing scrolled (told to qtkit the
+same day); since then qtkit scrolls a text to read, and a hold chooses words.
+**qtkit e6a7931 since 2026-12-28**, which also takes a picked file's opens
+(`qtkit_open_picked`: Qt's own wrote to Android's "w" and left the end of a
+longer file there, and could not open "notes (1).txt") for the preset and
+hosts exports and imports, a font, a key and an upload. Words shown as
 written was left out at first too, and is on since the headings and the override note say
 they are rich (`bssh_heading_label`) and `bssh_plain_tooltip` went: every
 label that does not ask for rich text, and every tooltip, now shows what it

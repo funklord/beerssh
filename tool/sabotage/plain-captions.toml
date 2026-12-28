@@ -1,0 +1,9 @@
+# A title the far machine set is shown as written in a tab: its "&" is a
+# letter, not the mark of a shortcut (qtkit_plain_caption, 2026-12-28).
+
+[[sabotage]]
+name = "a tab's title loses its ampersand"
+file = "src/ui/pane_bar.cpp"
+find = "m_bar->setTabText(i, qtkit_plain_caption(session->tab_title()));"
+replace = "m_bar->setTabText(i, session->tab_title());"
+expect = "a_pane_dropped_on_the_tab_bar_becomes_a_tab"

@@ -114,6 +114,7 @@
 #include "fake_ssh_session.h"
 #include "phone_metrics.h"
 #include "layout_test.h"
+#include "qtkit/qtkit_plain.h"
 #include "input/input_router.h"
 #include "model/app_settings.h"
 #include "ui/multiplexer_drawer.h"
@@ -12674,6 +12675,12 @@ void layout_test::a_pane_dropped_on_the_tab_bar_becomes_a_tab() {
 	QVERIFY(bar && !bar->isHidden());
 	QCOMPARE(bar->sessions(), QList<bssh_session *>({ second, first }));
 	QCOMPARE(bar->tab_bar()->tabText(1), first->title());
+
+	/* A title the far machine set shows its "&" as written, not as the
+	 * mark of a shortcut that would swallow it (qtkit_plain_caption). */
+	first->emulator()->feed(QByteArrayLiteral("\x1b]0;R&D box\x07"));
+	QTRY_COMPARE(bar->tab_bar()->tabText(1), qtkit_plain_caption(first->tab_title()));
+	QVERIFY2(bar->tab_bar()->tabText(1).contains(QStringLiteral("R&&D")), qPrintable(bar->tab_bar()->tabText(1)));
 	QVERIFY2(window.shown_sessions().contains(first),
 	          "un-tiling must not close the terminal, only stop showing it");
 

@@ -1,4 +1,5 @@
 #include "ui/pane_bar.h"
+#include "qtkit/qtkit_plain.h"
 
 #include <QBoxLayout>
 #include <QIcon>
@@ -398,7 +399,8 @@ void bssh_pane_bar::refresh() {
 	for (int i = 0; i < m_bar->count(); ++i) {
 		bssh_session *session = session_at(i);
 		if (!session) continue;
-		m_bar->setTabText(i, session->tab_title());
+		/* The far machine may set the title, "&" and all: shown as written. */
+		m_bar->setTabText(i, qtkit_plain_caption(session->tab_title()));
 		m_bar->setTabToolTip(i, session->profile().target());
 		m_bar->setTabIcon(i, QIcon(bssh_tab_status::dot(size, bssh_tab_status::state_for(session))));
 	}

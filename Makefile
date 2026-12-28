@@ -233,8 +233,13 @@ COMPLETION = $(TARGET).bash
 # for src/.
 # Every suffix: the session layer is plain C (project.md sec 5.6), and a list
 # of *.cpp alone left a .c edit rebuilding nothing while `make test` passed.
-SOURCES = $(wildcard src/*.cpp src/*/*.cpp src/*/*.c src/*/*/*.c softkeys/src/*.cpp)
-HEADERS = $(wildcard src/*.h src/*/*.h softkeys/include/softkeys/*.h)
+# qtkit too, with the .pri that names its files: moved to a newer commit with
+# new files in it, the test binary was left as it was (2026-12-28), since
+# nothing here sent make into its directory to find the new qtkit.pri.
+SOURCES = $(wildcard src/*.cpp src/*/*.cpp src/*/*.c src/*/*/*.c softkeys/src/*.cpp \
+                     qtkit/src/*.cpp qtkit/qtkit.pri)
+HEADERS = $(wildcard src/*.h src/*/*.h softkeys/include/softkeys/*.h \
+                     qtkit/src/*.h qtkit/include/qtkit/*.h)
 # And what qmake's rcc compiles in: resources.qrc and every file it names.
 # The sub-make's own rule depends on them, but it runs only when this
 # Makefile decides to recurse, and with these absent from the lists below a

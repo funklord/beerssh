@@ -16,6 +16,7 @@
 #include <QListWidget>
 #include <QListWidgetItem>
 #include "ui/main_window.h"
+#include "qtkit/qtkit_plain.h"
 
 #include <QCloseEvent>
 #include <QResizeEvent>
@@ -5807,7 +5808,8 @@ void bssh_main_window::refresh_workspace_bar() {
 		QString text = QString::number(index + 1);
 		if (!panes.isEmpty()) text += QStringLiteral("  ") + panes.first()->title();
 		if (panes.size() > 1) text += QStringLiteral(" +%1").arg(panes.size() - 1);
-		m_workspace_bar->setTabText(index, text);
+		/* A title the far machine set: its "&" is a letter, not a shortcut. */
+		m_workspace_bar->setTabText(index, qtkit_plain_caption(text));
 	}
 	m_workspace_bar->setCurrentIndex(m_layout->current_workspace());
 	m_workspace_bar->setVisible(count > 1);
@@ -6360,7 +6362,7 @@ void bssh_main_window::show_corner_tabs(bssh_session *front, const QPoint &globa
 	QMenu menu(this);
 	menu.setObjectName(QStringLiteral("corner_tabs_menu"));
 	for (bssh_session *session : m_layout->bar_tabs(front)) {
-		QAction *pick = menu.addAction(session->title());
+		QAction *pick = menu.addAction(qtkit_plain_caption(session->title()));
 		pick->setCheckable(true);
 		pick->setChecked(session == front);
 		const QPointer<bssh_session> held = session;
