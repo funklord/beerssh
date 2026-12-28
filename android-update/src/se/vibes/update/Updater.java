@@ -1,6 +1,9 @@
 package se.vibes.update;
 
 import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Application;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -8,6 +11,7 @@ import android.app.PendingIntent;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -18,6 +22,7 @@ import android.database.MatrixCursor;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
@@ -284,11 +289,69 @@ public final class Updater {
 		return s.toString();
 	}
 
+	private static Intent install(Context ctx) {
+		/* CLEAR_TASK: an installer screen the last update left open, with
+		 * neither Done nor Open tapped, would otherwise come back and install
+		 * nothing (seen on API 36). */
+		return new Intent(Intent.ACTION_VIEW)
+		        .setDataAndType(Uri.parse("content://" + ctx.getPackageName() + ".update/" + APK_NAME), APK_TYPE)
+		        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
+		                  | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+	}
+
+	/*
+	 * Android 13 and later allow a new app no notifications until the person
+	 * does, so an update was fetched, checked and never mentioned. It is said
+	 * in a dialog the next time the app comes to the front, once a version in
+	 * each run of the app: not over what is being done now.
+	 */
+	private static String said = "";
+	private static String waiting = null;
+	private static boolean watching = false;
+
+	private static synchronized void sayInApp(Context ctx, String version) {
+		if (said.equals(version)) return;
+		waiting = version;
+		if (watching || !(ctx.getApplicationContext() instanceof Application)) return;
+		watching = true;
+		((Application) ctx.getApplicationContext()).registerActivityLifecycleCallbacks(
+		        new Application.ActivityLifecycleCallbacks() {
+			@Override public void onActivityStarted(Activity a) { offerIn(a); }
+			@Override public void onActivityCreated(Activity a, Bundle state) {}
+			@Override public void onActivityResumed(Activity a) {}
+			@Override public void onActivityPaused(Activity a) {}
+			@Override public void onActivityStopped(Activity a) {}
+			@Override public void onActivitySaveInstanceState(Activity a, Bundle state) {}
+			@Override public void onActivityDestroyed(Activity a) {}
+		});
+	}
+
+	private static synchronized void offerIn(final Activity a) {
+		if (waiting == null || !new File(dir(a), APK_NAME).exists()) return;
+		said = waiting;
+		waiting = null;
+		CharSequence name = a.getApplicationInfo().loadLabel(a.getPackageManager());
+		new AlertDialog.Builder(a)
+		        .setTitle(name + " " + said + " is ready")
+		        .setMessage("Install the update now?")
+		        .setNegativeButton("Later", null)
+		        .setPositiveButton("Install", new DialogInterface.OnClickListener() {
+			@Override public void onClick(DialogInterface d, int which) {
+				try {
+					a.startActivity(install(a));
+				} catch (RuntimeException e) {
+					Log.w(TAG, "the installer did not start: " + e);
+				}
+			}
+		}).show();
+	}
+
 	private static void notifyReady(Context ctx, String version) {
 		if (Build.VERSION.SDK_INT >= 33
 		    && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
 		               != PackageManager.PERMISSION_GRANTED) {
-			Log.i(TAG, "version " + version + " waits unseen: notifications are not allowed");
+			Log.i(TAG, "version " + version + " is said in the app itself: notifications are not allowed");
+			sayInApp(ctx, version);
 			return;
 		}
 		CharSequence name = ctx.getApplicationInfo().loadLabel(ctx.getPackageManager());
@@ -297,16 +360,8 @@ public final class Updater {
 		        CHANNEL_ID, "Updates", NotificationManager.IMPORTANCE_DEFAULT);
 		channel.setDescription("A new version of " + name + " is ready to install.");
 		nm.createNotificationChannel(channel);
-		/* CLEAR_TASK too: with NEW_TASK alone, an installer whose
-		 * "App installed" screen was left open is brought back as it
-		 * was, and the new version is never offered (bbq-predictor,
-		 * API 36). */
-		Intent install = new Intent(Intent.ACTION_VIEW)
-		        .setDataAndType(Uri.parse("content://" + ctx.getPackageName() + ".update/" + APK_NAME), APK_TYPE)
-		        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
-		                  | Intent.FLAG_ACTIVITY_CLEAR_TASK);
 		PendingIntent tap = PendingIntent.getActivity(
-		        ctx, 0, install, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+		        ctx, 0, install(ctx), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 		Notification.Builder b = new Notification.Builder(ctx, CHANNEL_ID);
 		b.setContentTitle(name + " " + version + " is ready")
 		 .setContentText("Tap to install the update.")
@@ -315,7 +370,9 @@ public final class Updater {
 		 /* Kept after a tap: an installer closed by mistake would otherwise
 		  * leave nothing to tap until the next check, six hours away. The
 		  * check after the update has gone in takes it away. */
-		 .setAutoCancel(false);
+		 .setAutoCancel(false)
+		 /* Said again at each check, and heard once. */
+		 .setOnlyAlertOnce(true);
 		nm.notify(NOTIFICATION_ID, b.build());
 	}
 

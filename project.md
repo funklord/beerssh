@@ -23454,7 +23454,12 @@ network of an app that has left the screen with no service in front, so one
 opened for less than a minute failed its check and waited the six hours
 (2026-12-21). A higher
 versionCode is downloaded on an unmetered network only and offered in a
-notification whose tap opens Android's installer. **Every other build -- the
+notification whose tap opens Android's installer. The notification sounds
+once, not at each six-hourly check (`setOnlyAlertOnce`), and **where
+notifications are not allowed** -- Android 13 and later give a new app none
+until the person does -- the offer is a dialog the next time the app comes to
+the front, once a version each run, where before it waited unseen; both taken
+from hydra's copy of the same class, 2026-12-28. **Every other build -- the
 plain one, the Play bundle, whose policy forbids an app updating itself --
 has no trace of it**, which `make check-update` holds; until 2026-12-20 the
 class was in all of them, idle.
