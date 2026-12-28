@@ -7507,6 +7507,26 @@ remote's title if it gave one.
   nor their dismissal. So when the app comes forward it asks Android which
   are still up, and one gone with nothing said is told as dismissed
   (`BsshNotify.settle`). Which of them was meant, nothing can say.
+- **Through qtkit's notifier, 2026-12-28** (dirigent 13): both systems'
+  are `qtkit_notifier::of_platform()`'s, made at the first, in
+  `bssh_platform::notify_rich`; the D-Bus calls in `platform_desktop.cpp`
+  and `BsshNotify.java` with its activity are gone, qtkit having taken
+  their lessons (its *The Android notifier*: the bundle's tap and the
+  settle above among them). The handle is the key, as a number; a click
+  is `default`, button 0. `withdraw()` says nothing back where the
+  desktop's service said it closed, so `close_notification` emits
+  `notification_closed` itself, queued. A notification Android refuses,
+  its kind turned off, is not shown plain either: that is the person's
+  choice. Android's settings now list three kinds, a quiet one for
+  `u=0` beside the two above, under qtkit's channel ids, so a phone
+  keeps the old two, unused, and a choice made on them does not carry.
+  Seen end to end under a private session bus with a stand-in service
+  (offscreen, `beerssh -e` running a script): Notify with `default`, the
+  click told back as `99;i=job;`, the close as `p=close`, and a close the
+  program asked for reaching the service and told back, with the late
+  click after it not told. A reader of the stand-in: `timeout` without
+  `--foreground` stops the script's `cat` on the terminal, and nothing
+  came back for either build until it had it.
 
 ### 7.0e Back to the last prompt: OSC 133 -- **[BUILT 2026-12-14]**
 

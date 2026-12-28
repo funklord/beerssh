@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include <QPalette>
+#include <QPointer>
 #include <QSize>
 #include <Qt>
 #include <QString>
@@ -48,6 +49,8 @@ enum bssh_appearance_t {
 };
 
 /* A notification bssh_platform::notify_rich() shows: see there. */
+class qtkit_notifier;
+
 struct bssh_rich_notification_t {
 	QString title;
 	QString body;
@@ -191,15 +194,19 @@ protected:
 	virtual bool platform_has_biometric() const = 0;
 	virtual bool platform_has_way_back() const { return true; }
 	virtual void platform_notify(const QString &title, const QString &body) = 0;
-	virtual quint32 platform_notify_rich(const bssh_rich_notification_t &notification) {
-		platform_notify(notification.title, notification.body);
-		return 0;
-	}
-	virtual void platform_close_notification(quint32 handle) { Q_UNUSED(handle); }
 	virtual void platform_set_sleep_inhibited(bool inhibit) = 0;
 
 private:
 	bool m_sleep_inhibited = false;
+
+	/*
+	 * What shows notify_rich()'s, made at the first: qtkit's, by the
+	 * desktop's service or Android's. A child of the application, gone
+	 * with it, since this object outlives it.
+	 */
+	qtkit_notifier *program_notifier() const;
+	mutable QPointer<qtkit_notifier> m_notifier;
+	quint32 m_notification_handle = 0;
 
 protected:
 
@@ -329,7 +336,7 @@ public:
 	quint32 notify_rich(const rich_notification_t &notification);
 	void close_notification(quint32 handle);
 	static QByteArray plain_notification_support() { return "p=title,body,?:o=always,unfocused,invisible"; }
-	virtual QByteArray notification_support() const { return plain_notification_support(); }
+	QByteArray notification_support() const;
 
 	/*
 	 * Asks for attention to `window` the way the desktop does it: the

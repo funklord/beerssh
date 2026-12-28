@@ -2,7 +2,13 @@
 
 #include <QApplication>
 #include <QGuiApplication>
+#include <QLoggingCategory>
 #include <QNetworkInformation>
+
+#include <qtkit/qtkit_notifier.h>
+
+/* A program's own notifications, and what came back. */
+Q_LOGGING_CATEGORY(bssh_notify_log, "bssh.notify", QtInfoMsg)
 
 /*
  * Only the parts of bssh_platform that are the same everywhere live here.
@@ -193,7 +199,26 @@ quint32 bssh_platform::notify_rich(const rich_notification_t &notification) {
 		bssh_forced_notification = notification;
 		return bssh_forced_notification_handle;
 	}
-	return platform_notify_rich(notification);
+	qtkit_notifier *notifier = program_notifier();
+	if (!notifier || notifier->may() == qtkit_notifier::permission::none) {
+		qCInfo(bssh_notify_log, "nothing here shows a program's notification apart; shown plain");
+		platform_notify(notification.title, notification.body);
+		return 0;
+	}
+	const quint32 handle = ++m_notification_handle;
+	qtkit_notification shown;
+	shown.summary = notification.title;
+	shown.body = notification.body;
+	/* A click on it is button 0, as OSC 99 has it; the buttons count from 1. */
+	shown.actions = QStringList{ QStringLiteral("default"), tr("Open") };
+	for (int i = 0; i < notification.buttons.size(); ++i)
+		shown.actions << QString::number(i + 1) << notification.buttons.at(i);
+	shown.urgency = notification.urgency;
+	shown.expire_ms = notification.expire_ms;
+	notifier->show(QString::number(handle), shown);
+	qCDebug(bssh_notify_log, "notification %u asked for with %lld buttons", handle,
+	        static_cast<long long>(notification.buttons.size()));
+	return handle;
 }
 
 void bssh_platform::close_notification(quint32 handle) {
@@ -202,7 +227,46 @@ void bssh_platform::close_notification(quint32 handle) {
 		bssh_forced_closes.append(handle);
 		return;
 	}
-	platform_close_notification(handle);
+	if (!m_notifier) return;
+	m_notifier->withdraw(QString::number(handle));
+	/*
+	 * withdraw() says nothing back, where the desktop's service said it
+	 * closed: the session forgets it by this, and reports it where c=1 asked.
+	 */
+	QMetaObject::invokeMethod(this, [this, handle] { emit notification_closed(handle); }, Qt::QueuedConnection);
+}
+
+QByteArray bssh_platform::notification_support() const {
+	qtkit_notifier *notifier = program_notifier();
+	if (!notifier || notifier->may() == qtkit_notifier::permission::none) return plain_notification_support();
+	return "a=focus,report:c=1:o=always,unfocused,invisible:p=title,body,?,close,alive,buttons:u=0,1,2:w=1";
+}
+
+qtkit_notifier *bssh_platform::program_notifier() const {
+	if (m_notifier || !qApp) return m_notifier;
+	qtkit_notifier *notifier = qtkit_notifier::of_platform(QStringLiteral("BeerSSH"), QStringLiteral("beerssh"), qApp);
+	/* Android's settings list these; a desktop has no such place. */
+	notifier->name_kind(0, tr("Quiet notifications from programs"),
+	                    tr("What a program in a terminal marked of low urgency"));
+	notifier->name_kind(1, tr("Notifications from programs"),
+	                    tr("A program in a terminal saying something, such as that a job is done"));
+	notifier->name_kind(2, tr("Urgent notifications from programs"), tr("What a program in a terminal marked urgent"));
+	bssh_platform *self = const_cast<bssh_platform *>(this);
+	connect(notifier, &qtkit_notifier::acted, self, [self](const QString &key, const QString &action) {
+		bool number = false;
+		const int button = action.toInt(&number);
+		emit self->notification_activated(key.toUInt(), number ? button : 0);
+	});
+	connect(notifier, &qtkit_notifier::closed, self, [self](const QString &key) {
+		emit self->notification_closed(key.toUInt());
+	});
+	connect(notifier, &qtkit_notifier::refused, self, [self](const QString &key, const QString &why) {
+		/* Not shown plain either: on Android it is the person's kind turned off. */
+		qCWarning(bssh_notify_log, "notification %s not shown: %s", qPrintable(key), qPrintable(why));
+		emit self->notification_closed(key.toUInt());
+	});
+	m_notifier = notifier;
+	return notifier;
 }
 
 void bssh_platform::request_attention(QWidget *window) {
