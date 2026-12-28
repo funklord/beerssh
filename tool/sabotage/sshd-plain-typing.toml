@@ -1,0 +1,15 @@
+# The way home is typed as it is: a phone's keyboard capitalised a host
+# name's first letter and put words it knew for ones it did not.
+[[sabotage]]
+name = "the home host is typed like prose"
+file = "src/sshd/sshd_window.cpp"
+find = "home->setInputMethodHints(home->inputMethodHints() | plain);"
+replace = ""
+expect = "the_way_home_is_typed_as_it_is"
+
+[[sabotage]]
+name = "the user there is typed like prose"
+file = "src/sshd/sshd_window.cpp"
+find = "user->setInputMethodHints(user->inputMethodHints() | plain);"
+replace = ""
+expect = "the_way_home_is_typed_as_it_is"

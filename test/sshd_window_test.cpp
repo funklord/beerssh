@@ -610,6 +610,17 @@ void sshd_window_test::a_hint_is_drawn_fainter_than_what_is_typed() {
 	}
 }
 
+void sshd_window_test::the_way_home_is_typed_as_it_is() {
+	QTemporaryDir dir;
+	fake_platform platform(dir.path());
+	bssh_sshd_window window(&platform);
+	for (const char *name : {"sshd-reverse-host", "sshd-reverse-user"}) {
+		const Qt::InputMethodHints hints = child<QLineEdit>(window, name)->inputMethodHints();
+		QVERIFY2(hints.testFlag(Qt::ImhNoAutoUppercase), name);
+		QVERIFY2(hints.testFlag(Qt::ImhNoPredictiveText), name);
+	}
+}
+
 void sshd_window_test::with_a_way_in_from_home_it_serves_without_wifi() {
 	QTemporaryDir dir;
 	const QStringList keys = {QStringLiteral("reverse_host"), QStringLiteral("reverse_user"),

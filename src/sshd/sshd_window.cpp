@@ -260,6 +260,10 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 		QSettings().setValue(QStringLiteral("reverse_host"), home->text().trimmed());
 		refresh();
 	});
+	/* Typed as it is: a phone's keyboard capitalised a host name's first letter
+	 * and put a word it knew for one it did not. */
+	const Qt::InputMethodHints plain = Qt::ImhNoAutoUppercase | Qt::ImhNoPredictiveText;
+	home->setInputMethodHints(home->inputMethodHints() | plain);
 	reverse_form->addRow(tr("Home"), home);
 	auto *user = new QLineEdit(settings.value(QStringLiteral("reverse_user")).toString());
 	user->setObjectName(QStringLiteral("sshd-reverse-user"));
@@ -267,6 +271,7 @@ bssh_sshd_window::bssh_sshd_window(bssh_sshd_platform *platform, bssh_sshd_contr
 		QSettings().setValue(QStringLiteral("reverse_user"), user->text().trimmed());
 		refresh();
 	});
+	user->setInputMethodHints(user->inputMethodHints() | plain);
 	reverse_form->addRow(tr("User there"), user);
 	auto *ssh_port = new QSpinBox;
 	ssh_port->setObjectName(QStringLiteral("sshd-reverse-port"));

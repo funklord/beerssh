@@ -23734,7 +23734,9 @@ asked how beersshd could keep a way in up from outside the home network,
 `src/sshd/reverse.{h,cpp}`, `bssh_sshd_reverse`.
 
 - **What it does.** A thread dials home (`--reverse USER@HOST[:PORT]` on
-  the desktop, *Home* and *User there* in the app), checks home's key,
+  the desktop, *Home* and *User there* in the app, both typed as they
+  are: no capital first letter, no word put for one the keyboard did
+  not know), checks home's key,
   logs in with a key of its own, and asks home for `tcpip-forward` on
   `localhost:2201` (`--reverse-port`, *Port at home*). Each connection
   home forwards back becomes one end of a socket pair whose other end
