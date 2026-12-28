@@ -5177,7 +5177,15 @@ model on a finger.
   session leader of a terminal with that value, our shell, and reports its
   directory and the foreground program's, which a sub-shell's `cd` or an
   editor changes. One round trip; reading /proc over SFTP instead would be
-  hundreds. Its own channel, not `run_on_the_side()`'s, which serves one
+  hundreds. **It looks near first [FIXED 2026-12-28]**: among the children
+  of its own ancestors, since every channel of a connection is a child of
+  that connection's sshd, and through every process only where that finds
+  nothing (no `task/*/children`, a shell kept by beerssh-session). Every
+  process, forks for each on a terminal, took 8 s on the ml350 with 1,192 of
+  them at load 100, past the 5 s the probe is given: the drop went to no
+  directory and the onward listing (sec 10.2a) found no ssh, and both live
+  tests failed there while passing on a quiet machine. Near, 0.09 s on -01
+  (`bssh_shell_leader_search`). Its own channel, not `run_on_the_side()`'s, which serves one
   caller at a time and the tmux listing uses on connect. (2) Where there is
   no /proc, the shell's OSC 7 (or iTerm2's OSC 1337 CurrentDir) when it names
   that host. (3) The home directory, said so in the menu. A foreground of

@@ -31,10 +31,7 @@ QString bssh_working_directory_probe() {
 	 * somebody else's, one already gone -- is skipped rather than
 	 * stopping the loop.
 	 *
-	 * The shell is the session leader of a terminal whose environment
-	 * holds our SSH_CONNECTION. Field 4 of /proc/PID/stat after the
-	 * command name is the session, field 6 the terminal's foreground
-	 * process group.
+	 * The shell is found by bssh_shell_leader_search.
 	 */
 	static const char *const steps[] = {
 		"printf \"host\\t%s\\n\" \"$(uname -n 2>/dev/null)\"",
@@ -42,22 +39,46 @@ QString bssh_working_directory_probe() {
 		"printf \"proc\\t1\\n\"",
 		"c=$SSH_CONNECTION",
 		"[ -n \"$c\" ] || exit 0",
-		"for d in /proc/[0-9]*; do "
-		    "t=$(readlink \"$d/fd/0\" 2>/dev/null) || continue; "
-		    "case \"$t\" in /dev/pts/*|/dev/tty*) ;; *) continue ;; esac; "
-		    "tr \"\\000\" \"\\n\" < \"$d/environ\" 2>/dev/null | grep -qxF \"SSH_CONNECTION=$c\" || continue; "
-		    "s=$(cat \"$d/stat\" 2>/dev/null) || continue; "
-		    "set -- ${s##*) }; "
-		    "[ \"${d#/proc/}\" = \"$4\" ] || continue; "
-		    "printf \"shell\\t%s\\n\" \"$(readlink \"$d/cwd\" 2>/dev/null)\"; "
-		    "f=/proc/$6; "
-		    "printf \"fg\\t%s\\t%s\\n\" \"$(cat \"$f/comm\" 2>/dev/null)\" \"$(readlink \"$f/cwd\" 2>/dev/null)\"; "
-		    "exit 0; "
-		"done",
 	};
 	QStringList script;
 	for (const char *step : steps) script << QString::fromLatin1(step);
+	script << bssh_shell_leader_search(QStringLiteral(
+	        "printf \"shell\\t%s\\n\" \"$(readlink \"$d/cwd\" 2>/dev/null)\"; "
+	        "f=/proc/$6; "
+	        "printf \"fg\\t%s\\t%s\\n\" \"$(cat \"$f/comm\" 2>/dev/null)\" \"$(readlink \"$f/cwd\" 2>/dev/null)\""));
 	return QStringLiteral("sh -c '%1'").arg(script.join(QStringLiteral("; ")));
+}
+
+QString bssh_shell_leader_search(const QString &found) {
+	/*
+	 * Looked for first among the children of this probe's own ancestors: every
+	 * channel of a connection is a child of its one sshd, so the shell is
+	 * there, a few processes from here. Looking through every process instead
+	 * -- forks for each one on a terminal -- took 8 s on a server with 1,192
+	 * processes at a load of 100 (the ml350, 2026-12-28), past the probe's 5 s,
+	 * so a dropped file found no directory and the next host's screens were
+	 * never listed. That look is still made where the near one finds nothing
+	 * (no task/children, a shell kept by beerssh-session).
+	 */
+	static const char check[] =
+	        "t=$(readlink \"$d/fd/0\" 2>/dev/null) || continue; "
+	        "case \"$t\" in /dev/pts/*|/dev/tty*) ;; *) continue ;; esac; "
+	        "s=$(cat \"$d/stat\" 2>/dev/null) || continue; "
+	        "set -- ${s##*) }; "
+	        "[ \"${d#/proc/}\" = \"$4\" ] || continue; "
+	        "tr \"\\000\" \"\\n\" < \"$d/environ\" 2>/dev/null | grep -qxF \"SSH_CONNECTION=$c\" || continue; "
+	        "L=$d; break; ";
+	return QStringLiteral(
+	               "L=; a=$$; "
+	               "while [ -z \"$L\" ] && [ \"$a\" -gt 1 ] 2>/dev/null; do "
+	               "for k in $(cat /proc/$a/task/*/children 2>/dev/null); do d=/proc/$k; %1done; "
+	               "s=$(cat /proc/$a/stat 2>/dev/null) || break; set -- ${s##*) }; a=$2; "
+	               "done; "
+	               "[ -n \"$L\" ] || for d in /proc/[0-9]*; do %1done; "
+	               "[ -n \"$L\" ] || exit 0; "
+	               "d=$L; s=$(cat \"$d/stat\" 2>/dev/null) || exit 0; set -- ${s##*) }; "
+	               "%2; exit 0")
+	        .arg(QLatin1String(check), found);
 }
 
 bssh_working_directory_t bssh_local_working_directory(qint64 shell) {

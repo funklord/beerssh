@@ -38,6 +38,16 @@ struct bssh_working_directory_t {
 /* The script, as one line for the remote's login shell to run. */
 QString bssh_working_directory_probe();
 
+/*
+ * The sh that finds the shell of this connection, for a probe run beside it:
+ * the session leader of a terminal whose environment holds our
+ * SSH_CONNECTION. It leaves $d its /proc directory and $1.. the fields of its
+ * stat after the command name (4 the session, 6 the terminal's foreground
+ * group) and runs `found`; with none it ends the probe. One line, no single
+ * quote, no newline, no "!". $c must hold SSH_CONNECTION.
+ */
+QString bssh_shell_leader_search(const QString &found);
+
 /* What the script printed, read into the above. */
 bssh_working_directory_t bssh_parse_working_directory(const QByteArray &output);
 

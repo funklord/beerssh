@@ -1524,8 +1524,10 @@ void live_ssh_test::a_shells_onward_ssh_is_listed_through()
 	session->send(QStringLiteral("SSH_AUTH_SOCK=%4 ssh -i %1 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "
 	                             "-p %2 %3\n")
 	                      .arg(test_key()).arg(test_port()).arg(destination).arg(agent).toUtf8());
-	QTRY_VERIFY_WITH_TIMEOUT(shell.count("$") + shell.count("#") + shell.count(">") >= 2 || shell.size() > 400, 10000);
-	QTest::qWait(1500);
+	/* Until the shell there answers: counting prompts let the listing run
+	 * before the ssh had started on a loaded machine (2026-12-25). */
+	session->send(QByteArrayLiteral("echo BSSH_FAR_\"OK\"\n"));
+	QTRY_VERIFY_WITH_TIMEOUT(shell.contains("BSSH_FAR_OK"), 30000);
 
 	session->run_on_the_side(bssh_mux_listing_command());
 	guard.start(10000);

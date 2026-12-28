@@ -1,4 +1,5 @@
 #include "model/multiplexer.h"
+#include "ssh/working_directory.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -57,23 +58,15 @@ QString bssh_mux_listing_command() {
 		"[ -d /proc/self ] || exit 0",
 		"c=$SSH_CONNECTION",
 		"[ -n \"$c\" ] || exit 0",
-		"for d in /proc/[0-9]*; do "
-		    "t=$(readlink \"$d/fd/0\" 2>/dev/null) || continue; "
-		    "case \"$t\" in /dev/pts/*|/dev/tty*) ;; *) continue ;; esac; "
-		    "tr \"\\000\" \"\\n\" < \"$d/environ\" 2>/dev/null | grep -qxF \"SSH_CONNECTION=$c\" || continue; "
-		    "s=$(cat \"$d/stat\" 2>/dev/null) || continue; "
-		    "set -- ${s##*) }; "
-		    "[ \"${d#/proc/}\" = \"$4\" ] || continue; "
-		    "f=/proc/$6; "
-		    "[ \"$(cat \"$f/comm\" 2>/dev/null)\" = ssh ] || exit 0; "
-		    "printf \"onward\\t\"; tr \"\\000\" \"\\037\" < \"$f/cmdline\"; echo; "
-		    "a=$(tr \"\\000\" \"\\n\" < \"$f/environ\" 2>/dev/null | sed -n \"s/^SSH_AUTH_SOCK=//p\"); "
-		    "[ -z \"$a\" ] || printf \"agent\\t%s\\n\" \"$a\"; "
-		    "exit 0; "
-		"done",
 	};
 	QStringList script{ bssh_mux_listing_script() };
 	for (const char *step : onward) script << QString::fromLatin1(step);
+	script << bssh_shell_leader_search(QStringLiteral(
+	        "f=/proc/$6; "
+	        "[ \"$(cat \"$f/comm\" 2>/dev/null)\" = ssh ] || exit 0; "
+	        "printf \"onward\\t\"; tr \"\\000\" \"\\037\" < \"$f/cmdline\"; echo; "
+	        "a=$(tr \"\\000\" \"\\n\" < \"$f/environ\" 2>/dev/null | sed -n \"s/^SSH_AUTH_SOCK=//p\"); "
+	        "[ -z \"$a\" ] || printf \"agent\\t%s\\n\" \"$a\""));
 	script[1] = script.at(1).arg(QLatin1String(BSSH_MUX_ONWARD_MARK));
 	return QStringLiteral("sh -c ") + quoted(script.join(QStringLiteral("; ")));
 }
