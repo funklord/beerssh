@@ -124,7 +124,15 @@ void spoken_output_test::a_progress_bar_is_not_said_at_every_step() {
 	                          [&heard](const QString &text) { if (!text.isEmpty()) heard.append(text); });
 	output.start();
 
-	for (int percent = 11; percent < 15; ++percent) {
+	/*
+	 * The first step is said after its pause. Waited for rather than slept
+	 * through: the pause is 250 ms, and a macOS runner's timer came later
+	 * than the 350 ms between steps, so 12% was the first heard.
+	 */
+	now = screen({ QStringLiteral("11%") }, 0);
+	output.changed();
+	QTRY_COMPARE(heard, QStringList{ QStringLiteral("11%") });
+	for (int percent = 12; percent < 15; ++percent) {
 		now = screen({ QStringLiteral("%1%").arg(percent) }, 0);
 		output.changed();
 		QTest::qWait(350);
