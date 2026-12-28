@@ -708,6 +708,12 @@ void handoff_test::a_new_version_takes_every_session() {
 		session->resize(60, 12);
 		session->connect_to_host();
 		QTRY_COMPARE(session->state(), bssh_ssh_session::CONNECTED);
+		/*
+		 * Connected is the fork, not the shell running: on a loaded CI
+		 * runner the move came before the first beat, and a beat missing
+		 * afterwards could not tell a slow start from a lost shell.
+		 */
+		QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(beat), 20000);
 		sessions.append(session);
 	}
 
@@ -1498,6 +1504,12 @@ void handoff_test::a_torn_out_tab_arrives_in_a_process_of_its_own() {
 		session->resize(60, 12);
 		session->connect_to_host();
 		QTRY_COMPARE(session->state(), bssh_ssh_session::CONNECTED);
+		/*
+		 * Connected is the fork, not the shell running: on a loaded CI
+		 * runner the move came before the first beat, and a beat missing
+		 * afterwards could not tell a slow start from a lost shell.
+		 */
+		QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(beat), 20000);
 		sessions.append(session);
 	}
 
