@@ -43,3 +43,10 @@ file = "src/ui/pane_container.cpp"
 find = "\tif (was == paned) return;\n"
 replace = ""
 expect = "a_large_operation_tells_each_terminal_one_size"
+
+[[sabotage]]
+name = "a shell opened while held draws on the old size's screen"
+file = "src/model/session.cpp"
+find = "\tfit_screen();\n\tif (m_emulator) m_transport->set_cell_pixels("
+replace = "\tif (m_emulator) m_transport->set_cell_pixels("
+expect = "a_shell_opened_while_held_draws_at_its_size"

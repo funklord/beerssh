@@ -9554,6 +9554,16 @@ between a widget and the screen.
   `a_large_operation_tells_each_terminal_one_size` is a guard rather than
   the proof, and `size-hold.toml` keeps only the edits a test catches; the
   hold's own counting and settling is `a_size_hold_is_counted_and_settles`.
+  **But a shell opened while held takes the screen with it, since
+  2026-12-30** (the holder: each new terminal of the ordered window "comes up
+  messed up and has to be resized to be fixed"). The shell was opened at its
+  pane's size and the screen left at 80x24 until the release; `screen`
+  joining redraws within some 50 ms, for 160 columns onto 80, and the size
+  told at the release was the one it had been started with, so there was no
+  SIGWINCH and no redraw. Whether it showed was a race between the program's
+  start and the layout's end, so a quiet Xvfb was clean.
+  `open_shell_at_its_size()` is the one place a shell is opened now.
+  `a_shell_opened_while_held_draws_at_its_size`; caught in `size-hold.toml`.
   **And a terminal left without a pane keeps its size.** What a hidden
   terminal was given while held came from a pane on its way out -- the
   rest under Maximise Pane, a workspace's panes as the workspace bar took

@@ -18190,6 +18190,40 @@ void layout_test::a_size_hold_is_counted_and_settles() {
 	QCOMPARE(fake->sizes_told().last(), QSize(90, 31));
 }
 
+void layout_test::a_shell_opened_while_held_draws_at_its_size() {
+	/*
+	 * The holder, 2026-12-30: each new terminal of an ordered window came up
+	 * in disorder until it was resized. Its shell was opened at the pane's
+	 * size while the screen was still held at 80x24, so what the program drew
+	 * before the release was wrapped and clamped there, and the release told
+	 * it the size it had already.
+	 */
+	const bssh_factory_reset_t factory_reset;
+	bssh_fake_ssh_session *fake = nullptr;
+	bssh_ssh_session::set_factory([&fake](QObject *parent) -> bssh_ssh_session * {
+		return fake = new bssh_fake_ssh_session(parent);
+	});
+	bssh_session_registry *shared = bssh_session_registry::shared();
+	const registry_left_as_found_t tidy(shared);
+	auto held = std::make_unique<bssh_size_hold_t>();
+	bssh_session *session = shared->create(named(QStringLiteral("joined")));
+	session->resize(160, 31);
+	session->connect_to_host();
+	QVERIFY(fake);
+	fake->simulate_key_auth_success();
+	QCOMPARE(session->state(), bssh_ssh_session::CONNECTED);
+	QVERIFY2(bssh_size_hold::instance()->held(), "the hold went first, so this says nothing");
+
+	const bssh_screen &screen = session->emulator()->screen();
+	QCOMPARE(QSize(screen.cols(), screen.rows()), QSize(160, 31));
+	fake->emit_chunk("\x1b[31;150HX\x1b[1;1H" + QByteArray(159, '.') + "|");
+	held.reset();
+	QTRY_VERIFY(!bssh_size_hold::instance()->held());
+	QCOMPARE(QSize(screen.cols(), screen.rows()), QSize(160, 31));
+	QTRY_COMPARE(screen.cell(0, 159).ch, char32_t(U'|'));
+	QCOMPARE(screen.cell(30, 149).ch, char32_t(U'X'));
+}
+
 void layout_test::a_bar_a_tab_was_torn_from_is_left_drawn_as_it_is() {
 	/*
 	 * Driving the desktop build with a real pointer on 2026-10-31: a tab

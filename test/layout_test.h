@@ -369,6 +369,7 @@ private slots:
 	void splitting_a_pane_keeps_what_its_terminals_show();
 	void a_large_operation_tells_each_terminal_one_size();
 	void a_size_hold_is_counted_and_settles();
+	void a_shell_opened_while_held_draws_at_its_size();
 	void a_bar_a_tab_was_torn_from_is_left_drawn_as_it_is();
 	void a_terminal_moved_to_a_pane_is_told_the_pane_size();
 	void a_tab_torn_out_at_the_screen_edge_opens_on_the_screen();

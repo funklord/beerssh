@@ -835,6 +835,8 @@ private:
 	/* Holding for bssh_size_hold, one of m_size_holds. */
 	bool m_process_held = false;
 	void send_size();
+	void fit_screen();
+	void open_shell_at_its_size();
 	void send_cell_pixels();
 
 	/* Out through the transport, counted. */

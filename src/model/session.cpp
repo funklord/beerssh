@@ -954,10 +954,7 @@ void bssh_session::open_remote_shell() {
 	 */
 	if (!m_mux_command.isEmpty() && m_profile.command.isEmpty())
 		m_transport->set_command(m_mux_command);
-	if (m_emulator) m_transport->set_cell_pixels(m_emulator->cell_pixel_width(), m_emulator->cell_pixel_height());
-	m_transport->open_shell(m_cols, m_rows);
-	m_sent_cols = m_cols;
-	m_sent_rows = m_rows;
+	open_shell_at_its_size();
 
 	/*
 	 * The on-connect command (sec 10.2), and sec 5.3's practical
@@ -1209,10 +1206,7 @@ void bssh_session::answer_resume_probe(const QByteArray &output) {
 	m_transport->set_raw_channel(true);
 	m_transport->set_command({ resume_program(), QStringLiteral("attach"),
 	                           QString::fromLatin1(m_resume_name) });
-	if (m_emulator) m_transport->set_cell_pixels(m_emulator->cell_pixel_width(), m_emulator->cell_pixel_height());
-	m_transport->open_shell(m_cols, m_rows);
-	m_sent_cols = m_cols;
-	m_sent_rows = m_rows;
+	open_shell_at_its_size();
 
 	/*
 	 * Ahead of the attach, so a gap is answered with the screen and the
@@ -1676,6 +1670,12 @@ void bssh_session::take_gathered() {
 	m_frame.start();
 }
 
+/*
+ * Each size a remote is told, with QT_LOGGING_RULES=bssh.size=true: how
+ * one sees whether an operation told a terminal one size or several.
+ */
+Q_LOGGING_CATEGORY(bssh_size_log, "bssh.size", QtWarningMsg)
+
 void bssh_session::resize(int cols, int rows) {
 	take_gathered();
 	if (cols <= 0 || rows <= 0) return;
@@ -1702,6 +1702,33 @@ void bssh_session::resize(int cols, int rows) {
 void bssh_session::take_carried_size(int cols, int rows) {
 	resize(cols, rows);
 	m_emulator->resize(cols, rows);
+}
+
+/*
+ * The shell is opened at the size of its pane, which may still be held
+ * (hold_size), and the screen takes that size with it. Left at its old one
+ * until the hold went, what a fast program drew at 160 columns was put on a
+ * screen of 80, and the size it was told on release was the one it had
+ * been started with: no SIGWINCH, no redraw, and a terminal in disorder
+ * until somebody resized it (an ordered window joining screens, 2026-12-30).
+ */
+void bssh_session::open_shell_at_its_size() {
+	fit_screen();
+	if (m_emulator) m_transport->set_cell_pixels(m_emulator->cell_pixel_width(), m_emulator->cell_pixel_height());
+	m_transport->open_shell(m_cols, m_rows);
+	m_sent_cols = m_cols;
+	m_sent_rows = m_rows;
+}
+
+/* The screen made the size the session has. */
+void bssh_session::fit_screen() {
+	if (!m_emulator || m_cols <= 0 || m_rows <= 0) return;
+	const bssh_screen &screen = m_emulator->screen();
+	if (screen.cols() == m_cols && screen.rows() == m_rows) return;
+	qCDebug(bssh_size_log, "%s: the screen goes from %dx%d to %dx%d", qPrintable(m_profile.name), screen.cols(),
+	        screen.rows(), m_cols, m_rows);
+	keep_history_while_away();
+	m_emulator->resize(m_cols, m_rows);
 }
 
 void bssh_session::keep_history_while_away() {
@@ -1747,18 +1774,9 @@ void bssh_session::hold_size(bool held) {
 		m_cols = screen.cols();
 		m_rows = screen.rows();
 	}
-	if (m_cols > 0 && m_rows > 0 && (screen.cols() != m_cols || screen.rows() != m_rows)) {
-		keep_history_while_away();
-		m_emulator->resize(m_cols, m_rows);
-	}
+	fit_screen();
 	send_size();
 }
-
-/*
- * Each size a remote is told, with QT_LOGGING_RULES=bssh.size=true: how
- * one sees whether an operation told a terminal one size or several.
- */
-Q_LOGGING_CATEGORY(bssh_size_log, "bssh.size", QtWarningMsg)
 
 /*
  * A kept shell's helper is told a cell's size in pixels ahead of each size,
