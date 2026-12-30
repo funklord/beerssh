@@ -1,6 +1,7 @@
 /*
- * What Linux spells one way and macOS another (project.md sec 1: macOS is
- * best-effort, and breakage there is a bug). Plain C, so the session helper
+ * What Linux spells one way and macOS and the BSDs another (project.md sec 1:
+ * macOS is best-effort, and breakage there is a bug; the BSDs are servers the
+ * session helper runs on, sec 5.6). Plain C, so the session helper
  * includes it as readily as the C++ does.
  *
  * Linux keeps its atomic forms. macOS has no SOCK_CLOEXEC, accept4, pipe2,
@@ -16,8 +17,13 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-#ifdef __APPLE__
+/* forkpty. libutil's on FreeBSD and DragonFly, util.h on the others. */
+#if defined(__APPLE__) || defined(__OpenBSD__) || defined(__NetBSD__)
 #include <util.h>
+#elif defined(__FreeBSD__) || defined(__DragonFly__)
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <libutil.h>
 #else
 #include <pty.h>
 #endif
@@ -107,7 +113,8 @@ static inline int bssh_pipe_cloexec(int fds[2]) {
 
 /* The uid at the other end of a unix socket; 0 on success. */
 static inline int bssh_peer_uid(int fd, uid_t *uid) {
-#ifdef SO_PEERCRED
+	/* Linux only: OpenBSD has the option by that name with another struct. */
+#ifdef __linux__
 	struct ucred peer;
 	socklen_t size = sizeof(peer);
 	if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0) return -1;

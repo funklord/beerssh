@@ -2738,7 +2738,17 @@ with any SFTP client.
   and directory) after the connection was cut. Tests:
   `session_registry_test` (the commands run by a real sh),
   `live_ssh_test::a_plain_host_is_given_the_session_helper`; sabotages in
-  `tool/sabotage/session-helper.toml`. Not done: a Mac or BSD server.
+  `tool/sabotage/session-helper.toml`.
+  **FreeBSD since 2026-12-30, built there and not sent**: `gmake session` on
+  the server, then `/usr/local/bin`. Seen on FreeBSD 14.5 in a throwaway qemu:
+  `tool/check-session.py` against its own sshd, the connection killed with a
+  job running, came back to the same shell with all 5000 lines and no gap. It
+  needed a header (`posix_compat.h`) and `-lutil`; OpenBSD and NetBSD have
+  their header there too and were not tried, nor a Mac, whose link line is
+  written but unrun. Not sent from the client: a FreeBSD build needs FreeBSD's
+  own C library, which no package build here has. (Its first boot checks for
+  updates for many minutes: start it with `restrict=on`. Its seed disk must be
+  writable.)
 - *fuzznet or QUIC for UDP*: **settled by the holder 2026-11-18, fuzznet.**
   QUIC (the UDP transport under HTTP/3) would carry bytes but bring none of
   the identity, trust or revocation, which fuzznet already does for the

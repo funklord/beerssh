@@ -257,7 +257,9 @@ a host's *Keep the shell on the server* option: where the host has
 everything it printed meanwhile, and closing the tab ends it. A host without it
 can be given one from here: *Keep Shells on This Server...* in the File menu or
 the terminal's asks, and copies it into your account there. Or install the
-package of that name. Elsewhere the option changes nothing (`project.md` §5.6).
+package of that name. On a FreeBSD server, build it there from a checkout with
+`gmake session` and copy `build/beerssh-session` to `/usr/local/bin`. Elsewhere
+the option changes nothing (`project.md` §5.6).
 
 `Ctrl+Alt+Left`/`Right` move focus between panes, and the status line
 reports reconnection as it happens rather than leaving a silent terminal

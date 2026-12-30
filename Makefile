@@ -1112,6 +1112,10 @@ SESSION_SRCS = src/session/session_main.c src/session/session_host.c src/session
                src/session/screen_model.c src/term/sized_text.c src/term/program_colours.c \
                src/term/extra_cursors.c src/session/wire.c src/session/generated/frame.c \
                src/session/generated/situ.c
+# forkpty is in libutil on the BSDs, which glibc 2.34 took into itself; macOS
+# has it in libSystem and links nothing statically.
+SESSION_SYSTEM := $(shell uname -s)
+SESSION_LINK = $(if $(filter Darwin,$(SESSION_SYSTEM)),,-static) $(if $(filter %BSD DragonFly,$(SESSION_SYSTEM)),-lutil)
 .PHONY: session check-session
 session: $(SESSION_BIN)
 
@@ -1141,9 +1145,9 @@ check-session: $(SESSION_BIN)
 $(SESSION_BIN): $(SESSION_SRCS) $(VTERM_LIB) $(wildcard src/session/*.h src/session/generated/*.h) src/term/sized_text.h src/term/program_colours.h src/term/extra_cursors.h \
                $(BUILD_DIR)/session.flags
 	@mkdir -p $(BUILD_DIR)
-	$(CC) -std=gnu11 -Os $(BSSH_HANDED_CFLAGS) -ffunction-sections -fdata-sections -Wl,--gc-sections \
-	      $(BSSH_HANDED_LDFLAGS) -static -Isrc -I$(VTERM_DIR)/include -DBSSH_VERSION_STRING='"$(VERSION)"' \
-	      -o $@ $(filter %.c,$^) $(VTERM_LIB)
+	$(CC) -std=gnu11 -Os $(BSSH_HANDED_CFLAGS) -ffunction-sections -fdata-sections \
+	      $(if $(filter Darwin,$(SESSION_SYSTEM)),-Wl$(comma)-dead_strip,-Wl$(comma)--gc-sections) $(BSSH_HANDED_LDFLAGS) -Isrc -I$(VTERM_DIR)/include -DBSSH_VERSION_STRING='"$(VERSION)"' \
+	      -o $@ $(filter %.c,$^) $(VTERM_LIB) $(SESSION_LINK)
 
 $(BUILD_DIR)/session.flags: FORCE
 	$(call bssh_flags_record,$(BSSH_HANDED_CFLAGS)|$(BSSH_HANDED_LDFLAGS)|$(VERSION))
