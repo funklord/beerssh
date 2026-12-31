@@ -19934,8 +19934,11 @@ void layout_test::an_ordered_window_lists_a_host_it_has_no_terminal_on() {
 	QCOMPARE(wall.shown(), QStringLiteral("work"));
 	bssh_fake_ssh_session *terminal = wall.remote("work");
 	QVERIFY(terminal && terminal != login);
+	/* Answered if it is asked again, which is counted, rather than waited at. */
+	type_password();
 	terminal->simulate_password_required();
 	QCOMPARE(terminal->passwords_offered(), QStringList{ QStringLiteral("secret") });
+	QCoreApplication::processEvents();
 	QCOMPARE(asked.size(), 1);
 
 	/* From then on that terminal is asked, whatever it runs itself. */
