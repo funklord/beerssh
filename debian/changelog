@@ -1,3 +1,12 @@
+beerssh (1.02-034) unstable; urgency=medium
+
+  * An ordered window lists the screen and tmux sessions running on a host to
+    choose from, and Add takes only one that is running: a name mistyped no
+    longer opens an empty terminal. Start New is a button of its own.
+  * The kept-shell helper builds on FreeBSD.
+
+ -- Nabeel Sowan <nabeel@vibes.se>  Thu, 31 Dec 2026 03:03:17 +0100
+
 beerssh (1.02-033) unstable; urgency=medium
 
   * A new terminal of an ordered window no longer comes up in disorder until
