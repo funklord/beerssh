@@ -165,6 +165,7 @@ SOURCES += \
     src/ui/terminals_panel.cpp \
     src/ui/layout_manager.cpp \
     src/ui/ordered_window.cpp \
+    src/ui/session_lister.cpp \
     src/ui/pane_bar.cpp \
     src/ui/pane_container.cpp \
     src/ui/divider_links.cpp \
@@ -286,6 +287,7 @@ HEADERS += \
     src/ui/terminals_panel.h \
     src/ui/layout_manager.h \
     src/ui/ordered_window.h \
+    src/ui/session_lister.h \
     src/ui/pane_bar.h \
     src/ui/pane_container.h \
     src/ui/divider_links.h \

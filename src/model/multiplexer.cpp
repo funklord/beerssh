@@ -156,6 +156,20 @@ QString bssh_mux_onward_listing_command(const QStringList &via, const QString &a
 	return QStringLiteral("sh -c ") + quoted(words.join(QLatin1Char(' ')));
 }
 
+QString bssh_mux_here_command() {
+	return QStringLiteral("sh -c ") + quoted(bssh_mux_listing_script());
+}
+
+bool bssh_mux_answered(const QByteArray &output) {
+	for (const QByteArray &line : output.split('\n'))
+		if (line.trimmed() == BSSH_MUX_SCREEN_MARK) return true;
+	return false;
+}
+
+QString bssh_mux_plain_name(const bssh_mux_session_t &session) {
+	return session.kind == bssh_mux_session_t::SCREEN ? session.name.section(QLatin1Char('.'), 1) : session.name;
+}
+
 QList<bssh_mux_session_t> bssh_mux_parse(const QByteArray &output) {
 	QList<bssh_mux_session_t> sessions;
 	bool in_screen = false;

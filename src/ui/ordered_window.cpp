@@ -3,11 +3,15 @@
 #include <algorithm>
 #include <climits>
 
+#include <QAbstractItemView>
 #include <QComboBox>
+#include <QCompleter>
+#include <QFocusEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLoggingCategory>
+#include <QStandardItemModel>
 #include <QTimer>
 #include <QToolButton>
 
@@ -19,6 +23,7 @@
 #include "ui/layout_manager.h"
 #include "ui/main_window.h"
 #include "ui/pane_container.h"
+#include "ui/session_lister.h"
 #include "ui/terminal_view.h"
 
 Q_LOGGING_CATEGORY(bssh_ordered_log, "bssh.ordered", QtInfoMsg)
@@ -33,6 +38,25 @@ QList<bssh_ordered_window *> &open_windows() {
 /* A new version that never ended this one: the terminals it left are ours. */
 const int TAKE_UP_AGAIN_MS = 30000;
 
+/* What goes in the field for a row of the picker, which reads otherwise. */
+const int NAME_ROLE = Qt::UserRole + 1;
+
+/* The host the bar is on, as an entry with no name. */
+bssh_ordered_entry_t read_host(const QComboBox *host) {
+	bssh_ordered_entry_t entry;
+	const QString where = host->currentText().trimmed();
+	const int at = where.isEmpty() ? 0 : host->findText(where);
+	entry.profile_id = at >= 0 ? host->itemData(at).toInt() : 0;
+	entry.target = at >= 0 ? QString() : where;
+	return entry;
+}
+
+/* What the bar says: an entry, or false with why not. */
+bool read_bar(const QString &name, const QComboBox *host, bssh_ordered_entry_t &entry, QString *why) {
+	entry = read_host(host);
+	return bssh_ordered_entry_t::read_name(name, entry, why);
+}
+
 /* An entry as a log names it. */
 QByteArray said(const QString &key) {
 	return QString(key).replace(QLatin1Char('\n'), QLatin1String(" on ")).toUtf8();
@@ -46,19 +70,36 @@ bssh_ordered_window::bssh_ordered_window(const QString &name, bssh_main_window *
       m_window(window),
       m_name(new QLineEdit(this)),
       m_host(new QComboBox(this)),
+      m_pick(new QToolButton(this)),
       m_add(new QToolButton(this)),
+      m_start(new QToolButton(this)),
       m_remove(new QToolButton(this)),
       m_note(new QLabel(this)),
-      m_changed(new QTimer(this)) {
+      m_changed(new QTimer(this)),
+      m_lister(new bssh_session_lister(window, this)),
+      m_running(new QStandardItemModel(this)),
+      m_offer(new QCompleter(m_running, this)) {
 	setObjectName(QStringLiteral("ordered_bar"));
 	open_windows().append(this);
 	m_clock.start();
 
 	m_name->setObjectName(QStringLiteral("ordered_name"));
-	m_name->setPlaceholderText(tr("Name of a screen or tmux session"));
-	m_name->setToolTip(tr("The session of this name is joined, or started if there is none. "
+	m_name->setPlaceholderText(tr("Choose or type a screen or tmux session"));
+	m_name->setToolTip(tr("Choose one that is running, or type its name. "
 	                      "Write tmux:name or screen:name to say which it is."));
 	m_name->setClearButtonEnabled(true);
+	m_offer->setCompletionRole(NAME_ROLE);
+	m_offer->setFilterMode(Qt::MatchContains);
+	m_offer->setCaseSensitivity(Qt::CaseInsensitive);
+	m_offer->setMaxVisibleItems(16);
+	m_name->setCompleter(m_offer);
+	m_name->installEventFilter(this);
+	/* After the completer's own, and so before it. */
+	m_offer->popup()->installEventFilter(this);
+	m_pick->setObjectName(QStringLiteral("ordered_pick"));
+	m_pick->setArrowType(Qt::DownArrow);
+	m_pick->setAccessibleName(tr("Sessions running there"));
+	m_pick->setToolTip(tr("The screen and tmux sessions running there, logging in first if need be"));
 	m_host->setObjectName(QStringLiteral("ordered_host"));
 	m_host->setAccessibleName(tr("Where the session is"));
 	m_host->setToolTip(tr("This computer, a saved host, or user@host typed here"));
@@ -66,7 +107,11 @@ bssh_ordered_window::bssh_ordered_window(const QString &name, bssh_main_window *
 	m_host->setInsertPolicy(QComboBox::NoInsert);
 	m_add->setObjectName(QStringLiteral("ordered_add"));
 	m_add->setText(tr("Add"));
-	m_add->setToolTip(tr("At the end, or show it if it is here already"));
+	m_add->setToolTip(tr("The running session of this name, at the end, or show it if it is here already"));
+	m_start->setObjectName(QStringLiteral("ordered_start"));
+	m_start->setText(tr("Start New"));
+	m_start->setToolTip(tr("A new session of this name, in screen, or in tmux where there is no screen. "
+	                       "One running already is joined."));
 	m_remove->setObjectName(QStringLiteral("ordered_remove"));
 	m_remove->setText(tr("Remove"));
 	m_remove->setToolTip(tr("Its session goes on running, and the terminals after it move up"));
@@ -75,8 +120,10 @@ bssh_ordered_window::bssh_ordered_window(const QString &name, bssh_main_window *
 	QHBoxLayout *row = new QHBoxLayout(this);
 	row->setContentsMargins(4, 2, 4, 2);
 	row->addWidget(m_name, 2);
+	row->addWidget(m_pick);
 	row->addWidget(m_host, 1);
 	row->addWidget(m_add);
+	row->addWidget(m_start);
 	row->addWidget(m_remove);
 	row->addWidget(m_note, 2);
 
@@ -86,8 +133,22 @@ bssh_ordered_window::bssh_ordered_window(const QString &name, bssh_main_window *
 		say(QString());
 		refresh_bar();
 	});
-	connect(m_host, &QComboBox::editTextChanged, this, &bssh_ordered_window::refresh_bar);
+	connect(m_host, &QComboBox::editTextChanged, this, [this] {
+		/* Another host's sessions are no offer for this one. */
+		m_running->clear();
+		m_offer_waits = false;
+		say(QString());
+		refresh_bar();
+	});
+	connect(m_pick, &QToolButton::clicked, this, [this] { offer_running(true); });
 	connect(m_add, &QToolButton::clicked, this, &bssh_ordered_window::add_typed);
+	connect(m_start, &QToolButton::clicked, this, &bssh_ordered_window::start_typed);
+	/* Queued: the field takes the name on the same signal, after this. */
+	connect(m_offer, qOverload<const QString &>(&QCompleter::activated), this, [this](const QString &name) {
+		if (name.isEmpty()) return;
+		m_name->setText(name);
+		add_typed();
+	}, Qt::QueuedConnection);
 	connect(m_remove, &QToolButton::clicked, this, &bssh_ordered_window::remove_typed);
 
 	/* The hosts there are, kept as they change. */
@@ -179,7 +240,11 @@ bssh_session *bssh_ordered_window::open(const bssh_ordered_entry_t &entry) {
 		          said(entry.key()).constData());
 		return nullptr;
 	}
-	return m_window->prepare_profile(profile);
+	bssh_session *session = m_window->prepare_profile(profile);
+	/* Listed just now over a login of its own: the same one lets this in. */
+	if (const bssh_session *login = session ? m_lister->login(entry.host_key()) : nullptr)
+		session->take_login_from(*login);
+	return session;
 }
 
 /*
@@ -371,21 +436,8 @@ void bssh_ordered_window::ask_for_name(int profile_id) {
 	show();
 	m_name->setFocus();
 	m_name->selectAll();
+	offer_running(false);
 }
-
-namespace {
-
-/* What the bar says: an entry, or false with why not. */
-bool read_bar(const QString &name, const QComboBox *host, bssh_ordered_entry_t &entry, QString *why) {
-	if (!bssh_ordered_entry_t::read_name(name, entry, why)) return false;
-	const QString where = host->currentText().trimmed();
-	const int at = where.isEmpty() ? 0 : host->findText(where);
-	entry.profile_id = at >= 0 ? host->itemData(at).toInt() : 0;
-	entry.target = at >= 0 ? QString() : where;
-	return true;
-}
-
-} /* namespace */
 
 void bssh_ordered_window::add_typed() {
 	bssh_ordered_entry_t entry;
@@ -394,6 +446,165 @@ void bssh_ordered_window::add_typed() {
 		say(why);
 		return;
 	}
+	/* Here already: shown, whatever its host says. */
+	if (m_list.state().index_of(entry.key()) >= 0) {
+		add_entry(entry);
+		return;
+	}
+	const QString typed = m_name->text();
+	const QString where = m_host->currentText();
+	say(tr("Looking for %1 on %2...").arg(entry.name, host_named(entry)));
+	look(entry, [this, entry, typed, where](const QList<bssh_mux_session_t> &running) {
+		/* Something else has been typed since: that is not asked for yet. */
+		if (m_name->text() != typed || m_host->currentText() != where) return;
+		const bool there = std::any_of(running.cbegin(), running.cend(), [&entry](const bssh_mux_session_t &each) {
+			const bool tmux = each.kind == bssh_mux_session_t::TMUX;
+			if (entry.kind == (tmux ? bssh_ordered_entry_t::SCREEN : bssh_ordered_entry_t::TMUX)) return false;
+			return bssh_mux_plain_name(each) == entry.name;
+		});
+		if (there) {
+			add_entry(entry);
+			return;
+		}
+		qCInfo(bssh_ordered_log, "\"%s\" is not added: no session of that name among the %lld running there",
+		       said(entry.key()).constData(), qint64(running.size()));
+		say(tr("There is no session %1 on %2. Start New makes one.").arg(entry.written_name(), host_named(entry)));
+	});
+}
+
+void bssh_ordered_window::start_typed() {
+	bssh_ordered_entry_t entry;
+	QString why;
+	if (read_bar(m_name->text(), m_host, entry, &why)) add_entry(entry);
+	else say(why);
+}
+
+/* The host asked, or what the login or the asking failed on said in the bar. */
+void bssh_ordered_window::look(const bssh_ordered_entry_t &where,
+                               const std::function<void(const QList<bssh_mux_session_t> &)> &then) {
+	bssh_ordered_entry_t any = where;
+	if (any.name.isEmpty()) any.name = tr("sessions");
+	const bssh_profile_t profile = profile_for(any);
+	if (!profile.is_valid()) {
+		say(tr("%1 is not a host that can be reached.").arg(host_named(where)));
+		return;
+	}
+	bssh_session *through = nullptr;
+	for (auto it = m_sessions.cbegin(); it != m_sessions.cend(); ++it)
+		if (it.key().section(QLatin1Char('\n'), 1) == where.host_key() && it.value()
+		    && it.value()->state() == bssh_ssh_session::CONNECTED) through = it.value();
+	m_lister->look(where.host_key(), profile, through, [this, where, then](const bssh_session_lister::answer_t &answer) {
+		if (answer.answered) {
+			then(answer.sessions);
+			return;
+		}
+		if (read_host(m_host).host_key() != where.host_key()) return;
+		say(answer.why.isEmpty() ? tr("The sessions on %1 could not be listed.").arg(host_named(where))
+		                         : tr("The sessions on %1 could not be listed: %2").arg(host_named(where), answer.why));
+	});
+}
+
+QString bssh_ordered_window::host_named(const bssh_ordered_entry_t &where) const {
+	if (where.is_local()) return tr("this computer");
+	const int at = m_host->findData(where.profile_id);
+	return where.profile_id > 0 && at >= 0 ? m_host->itemText(at) : where.target;
+}
+
+void bssh_ordered_window::offer_running(bool asked) {
+	const bssh_ordered_entry_t where = read_host(m_host);
+	const QString host = where.host_key();
+	if (!asked && !where.is_local() && !m_lister->login(host)) {
+		/* Nobody is asked for a password for having clicked in a field. */
+		const bool there = std::any_of(m_sessions.cbegin(), m_sessions.cend(), [this, &host](const QPointer<bssh_session> &each) {
+			return each && each->state() == bssh_ssh_session::CONNECTED
+			       && key_of(each).section(QLatin1Char('\n'), 1) == host;
+		});
+		if (!there) {
+			say(tr("Not logged in to %1: the arrow does, and lists its sessions.").arg(host_named(where)));
+			return;
+		}
+	}
+	if (asked) say(tr("Asking %1 what is running...").arg(host_named(where)));
+	look(where, [this, where, asked](const QList<bssh_mux_session_t> &running) {
+		if (read_host(m_host).host_key() != where.host_key()) return;
+		const bssh_ordered_state_t state = m_list.state();
+		m_running->clear();
+		QSet<QString> named;
+		for (const bssh_mux_session_t &each : running) {
+			const bool tmux = each.kind == bssh_mux_session_t::TMUX;
+			const QString name = bssh_mux_plain_name(each);
+			bssh_ordered_entry_t entry = where;
+			const QString written = tmux ? QStringLiteral("tmux:") + name : name;
+			const bool usable = bssh_ordered_entry_t::read_name(written, entry, nullptr);
+			/* Two of one name are one here: only the first can be joined by it. */
+			if (named.contains(written)) continue;
+			named.insert(written);
+			QString label = tr("%1   (%2, %3)").arg(name, tmux ? QStringLiteral("tmux") : QStringLiteral("screen"),
+			                                        tmux && each.attached ? tr("%1, attached").arg(each.detail)
+			                                                              : each.detail);
+			if (usable && state.index_of(entry.key()) >= 0) label = tr("%1   in this window").arg(label);
+			QStandardItem *item = new QStandardItem(label);
+			item->setData(written, NAME_ROLE);
+			item->setEditable(false);
+			if (!usable) {
+				item->setEnabled(false);
+				item->setToolTip(tr("A name of more than one word cannot be kept in this window"));
+			}
+			m_running->appendRow(item);
+		}
+		if (asked) {
+			say(running.isEmpty() ? tr("No screen or tmux session is running on %1. Start New makes one.")
+			                                .arg(host_named(where))
+			                      : QString());
+			m_name->setFocus();
+		}
+		pop_up_running(asked);
+	});
+}
+
+void bssh_ordered_window::pop_up_running(bool all) {
+	m_offer_waits = false;
+	if (m_running->rowCount() == 0) return;
+	if (!all && !(m_name->hasFocus() && m_name->isVisible())) {
+		m_offer_waits = true;
+		return;
+	}
+	/* Asked for with a name in the field that fits none: all of them. */
+	m_offer->setCompletionPrefix(m_name->text());
+	if (all && m_offer->completionCount() == 0) m_offer->setCompletionPrefix(QString());
+	if (m_offer->completionCount() > 0) m_offer->complete();
+}
+
+bool bssh_ordered_window::eventFilter(QObject *watched, QEvent *event) {
+	if (watched == m_name) {
+		if (event->type() == QEvent::MouseButtonRelease && !m_offer->popup()->isVisible()) {
+			offer_running(false);
+		} else if (event->type() == QEvent::KeyPress && !m_offer->popup()->isVisible()
+		           && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Down) {
+			offer_running(true);
+			return true;
+		} else if (event->type() == QEvent::FocusIn && m_offer_waits) {
+			QTimer::singleShot(0, this, [this] { pop_up_running(false); });
+		}
+	}
+	/*
+	 * Enter with nothing chosen in the list is for the name typed: the list
+	 * only closes on it, and a whole name typed would need it twice.
+	 */
+	if (watched == m_offer->popup() && event->type() == QEvent::KeyPress) {
+		const int key = static_cast<QKeyEvent *>(event)->key();
+		if ((key == Qt::Key_Return || key == Qt::Key_Enter) && !m_offer->popup()->currentIndex().isValid()) {
+			m_offer->popup()->hide();
+			if (!m_name->text().trimmed().isEmpty()) add_typed();
+			return true;
+		}
+	}
+	return QWidget::eventFilter(watched, event);
+}
+
+/* At the end of the list, or shown where it is: joined, or else started. */
+void bssh_ordered_window::add_entry(const bssh_ordered_entry_t &entry) {
+	QString why;
 	if (!m_list.change([&entry](bssh_ordered_state_t &state) {
 		state.add(entry);
 		return true;
@@ -432,11 +643,14 @@ void bssh_ordered_window::remove_typed() {
 void bssh_ordered_window::refresh_bar() {
 	const bool named = !m_name->text().trimmed().isEmpty();
 	m_add->setEnabled(named);
+	m_start->setEnabled(named);
 	m_remove->setEnabled(named && !m_sessions.isEmpty());
 }
 
 void bssh_ordered_window::say(const QString &what) {
 	m_note->setText(what);
+	/* Whole where the bar is too narrow for it. */
+	m_note->setToolTip(what);
 }
 
 void bssh_ordered_window::window_closing() {
@@ -463,6 +677,7 @@ void bssh_ordered_window::let_go_all() {
 		qCInfo(bssh_ordered_log, "the ordered window \"%s\" is let go of for a new version to take",
 		       qPrintable(each->name()));
 		each->m_let_go = true;
+		each->m_lister->stop();
 		each->m_list.release();
 		QTimer::singleShot(TAKE_UP_AGAIN_MS, each, [each] {
 			if (each->m_window->m_closing) return;

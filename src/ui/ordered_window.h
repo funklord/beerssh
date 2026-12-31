@@ -8,15 +8,21 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+
+#include "model/multiplexer.h"
 #include "model/ordered_list.h"
 
 class QComboBox;
+class QCompleter;
 class QLabel;
 class QLineEdit;
+class QStandardItemModel;
 class QTimer;
 class QToolButton;
 class bssh_main_window;
 class bssh_session;
+class bssh_session_lister;
 struct bssh_profile_t;
 
 /*
@@ -35,7 +41,9 @@ struct bssh_profile_t;
  * the window. Nor is it when several on one host end in the same moment,
  * which is that host going down and not somebody typing exit.
  *
- * Also the bar over the panes, with a field for the name.
+ * Also the bar over the panes. Its field offers what is running on the
+ * chosen host, and Add takes only a name that is: one mistyped used to be a
+ * new and empty session. Start New is the button for one that is not.
  */
 class bssh_ordered_window : public QWidget {
 	Q_OBJECT
@@ -59,6 +67,8 @@ public:
 	bool holds(bssh_session *session) const { return !key_of(session).isEmpty(); }
 	QString key_of(bssh_session *session) const;
 
+	bssh_session_lister *lister() const { return m_lister; }
+
 	/* The name field, ready to be typed in; on that host if one is given. */
 	void ask_for_name(int profile_id = 0);
 
@@ -79,8 +89,20 @@ public:
 	/* As long as two endings on one host are one event: see above. */
 	static constexpr int TOGETHER_MS = 1000;
 
+protected:
+	bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
 	void add_typed();
+	void start_typed();
+	void add_entry(const bssh_ordered_entry_t &entry);
+
+	/* The host's sessions under the field; `asked` by hand, and so worth a
+	 * login and an answer in words when there is nothing to show. */
+	void offer_running(bool asked);
+	void pop_up_running(bool all);
+	void look(const bssh_ordered_entry_t &where, const std::function<void(const QList<bssh_mux_session_t> &)> &then);
+	QString host_named(const bssh_ordered_entry_t &where) const;
 	void remove_typed();
 	void refresh_bar();
 	void sync();
@@ -102,10 +124,17 @@ private:
 	bssh_main_window *m_window;
 	QLineEdit *m_name;
 	QComboBox *m_host;
+	QToolButton *m_pick;
 	QToolButton *m_add;
+	QToolButton *m_start;
 	QToolButton *m_remove;
 	QLabel *m_note;
 	QTimer *m_changed;
+	bssh_session_lister *m_lister;
+	QStandardItemModel *m_running;
+	QCompleter *m_offer;
+	/* Offered while the window was not in front: shown once it is. */
+	bool m_offer_waits = false;
 
 	QHash<QString, QPointer<bssh_session>> m_sessions;
 	/* The list as last laid out, to tell a drag in the window from it. */

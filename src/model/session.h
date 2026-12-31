@@ -427,6 +427,20 @@ public:
 	void relist_multiplexers();
 
 	/*
+	 * What screen and tmux have running on the host, whatever this session
+	 * itself runs, for an ordered window's picker (sec 8.1a). Answered by
+	 * what_runs_listed(); false, and no answer, when it cannot ask now.
+	 */
+	bool list_what_runs();
+
+	/*
+	 * The password that let `other` in, for this one's login to the same
+	 * host as the same user: offered before anybody is asked, as a
+	 * reconnect's is, and kept no longer or elsewhere than that one.
+	 */
+	void take_login_from(const bssh_session &other);
+
+	/*
 	 * The session this tab is attached to, as a line the layout keeps, and
 	 * put back by a tab the app reopens, so its next connect attaches there
 	 * again rather than giving a plain shell on the first host (the holder,
@@ -538,6 +552,9 @@ signals:
 
 	/* Sessions are running there; the window offers them. Never empty. */
 	void multiplexers_found(const QList<bssh_mux_session_t> &found);
+
+	/* list_what_runs()'s answer; not `answered` is not known, not none. */
+	void what_runs_listed(bool answered, const QList<bssh_mux_session_t> &found);
 
 	/* The offer was declined, or nothing is running any more: it goes. */
 	void multiplexers_settled();
@@ -697,6 +714,7 @@ private:
 	QList<bssh_mux_session_t> m_mux_pending;
 	bool m_mux_answered = false;
 	bool m_mux_listing = false;
+	bool m_listing_what_runs = false;
 	/* The second listing, one host on through the shell's ssh (sec 10.2a). */
 	bool m_mux_onward_listing = false;
 	bssh_mux_onward_t m_mux_onward;

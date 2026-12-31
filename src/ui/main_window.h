@@ -508,6 +508,7 @@ private:
 	bool run_login_prompt(bssh_password_prompt &dialog);
 
 	void wire_session(bssh_session *session);
+	bool asks_for(bssh_session *session) const;
 
 	/* The chords, acting on whichever session this window is showing. */
 	void handle_shortcut(bssh_input_router::shortcut_t shortcut);
@@ -1204,6 +1205,7 @@ public:
 	bssh_session *session_from_mime(const QMimeData *mime) const;
 	friend class bssh_workspace_drop;
 	friend class bssh_ordered_window;
+	friend class bssh_session_lister;
 
 public:
 	/*

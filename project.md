@@ -9313,10 +9313,22 @@ nothing else, so no tabs, side drops or splits; desktop only.
   hand-off socket, which would need the window open and a second path for
   when it is not. Adding a name already there shows it.
 - **Joining** is by the whole name: `screen -x work` joins `workshop`, so the
-  session is looked up first (`bssh_mux_named_command`). A name with no
-  session is started, in screen, or tmux where that is all there is --
-  **assumed, not asked**: after a server restarts, the window then comes back
-  with its names and empty shells rather than with nine errors.
+  session is looked up first (`bssh_mux_named_command`). A name already in
+  the list with no session is started, in screen, or tmux where that is all
+  there is: after a server restarts, the window then comes back with its names
+  and empty shells rather than with nine errors.
+- **The bar offers what is running, and Add takes nothing else** (the holder,
+  2026-12-31: names had to be guessed, "and an incorrect one creates an empty
+  window"; that Add started a missing one had been assumed, not asked). Start
+  New is the button that does. The host is asked at every Add, not the list
+  shown, and a host that could not say adds nothing either.
+  `bssh_session_lister` asks through a terminal the window has there; this
+  computer needs none; any other host is logged in to on a connection nothing
+  shows, by the arrow or by Add and never by a click in the field, and the
+  password that let it in opens the terminal added within the minute. Rejected:
+  a terminal that joins or gives up, since its reconnect after a restart has to
+  start one. `--add` still starts a missing one: it works with no window open,
+  so with nothing to log in with.
 - **Ended is the session or shell being over.** A connection lost is not: the
   terminal keeps its place and reconnects, or a network drop would empty the
   window. Two or more ending on one host within a second is that host going

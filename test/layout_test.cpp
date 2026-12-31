@@ -16,6 +16,7 @@
 #include <QSpinBox>
 #include <QAction>
 #include <QComboBox>
+#include <QCompleter>
 #include <QFormLayout>
 #include <QPair>
 #include <QClipboard>
@@ -19673,6 +19674,19 @@ struct ordered_fixture_t {
 		bssh_session *found = session(name);
 		return found ? qobject_cast<bssh_fake_ssh_session *>(found->transport()) : nullptr;
 	}
+	/* The last host asked what it runs answers with these screens, or not. */
+	bool answer(const QStringList &screens, const QByteArray &tmux = QByteArray(), bool ran = true) {
+		for (int i = int(made.size()) - 1; i >= 0; --i) {
+			if (!made.at(i) || made.at(i)->side_commands().size() <= answered.value(i)) continue;
+			answered[i] = int(made.at(i)->side_commands().size());
+			QByteArray said = tmux + "@@bssh-screen@@\n";
+			for (const QString &each : screens) said += "\t71." + each.toUtf8() + "\t(Detached)\n";
+			made.at(i)->simulate_side_output(ran ? said : QByteArray());
+			return true;
+		}
+		return false;
+	}
+	QHash<int, int> answered;
 	/* Every remote asked lets its login in. */
 	void let_in() const {
 		/* As they are now: one let in has the next of its host made. */
@@ -19683,6 +19697,12 @@ struct ordered_fixture_t {
 };
 
 } /* namespace */
+
+/* Enter as a person's goes: to the list under the field while it is open. */
+static void press_return(QLineEdit *name) {
+	QWidget *list = name->completer()->popup();
+	QTest::keyClick(list->isVisible() ? list : name, Qt::Key_Return);
+}
 
 void layout_test::an_ordered_window_follows_its_list() {
 	ordered_fixture_t wall;
@@ -19761,9 +19781,13 @@ void layout_test::an_ordered_window_is_filled_from_its_bar() {
 	QVERIFY(name && host && add && remove && note);
 	QVERIFY(!add->isEnabled());
 
+	QToolButton *start = wall.window->findChild<QToolButton *>(QStringLiteral("ordered_start"));
+	QVERIFY(start && !start->isEnabled());
+
+	/* Start New asks nobody first: joined, or made where there is none. */
 	host->setEditText(QStringLiteral("me@far.example"));
 	name->setText(QStringLiteral("tmux:mail"));
-	QTest::keyClick(name, Qt::Key_Return);
+	start->click();
 	QCOMPARE(wall.shown(), QStringLiteral("mail"));
 	QCOMPARE(wall.session("mail")->profile().host, QStringLiteral("far.example"));
 	QCOMPARE(wall.session("mail")->profile().user, QStringLiteral("me"));
@@ -19785,6 +19809,149 @@ void layout_test::an_ordered_window_is_filled_from_its_bar() {
 	wall.window->new_workspace();
 	QVERIFY(wall.shown().isEmpty());
 	QCOMPARE(wall.window->focusWidget(), name);
+}
+
+/*
+ * The holder, 2026-12-31: names had to be guessed, and a wrong one was a new
+ * and empty session. Add takes only what is running there; the picker says
+ * what that is.
+ */
+void layout_test::an_ordered_window_adds_only_what_is_running() {
+	ordered_fixture_t wall;
+	QVERIFY(wall.open());
+	QLineEdit *name = wall.window->findChild<QLineEdit *>(QStringLiteral("ordered_name"));
+	QToolButton *start = wall.window->findChild<QToolButton *>(QStringLiteral("ordered_start"));
+	QLabel *note = wall.window->findChild<QLabel *>(QStringLiteral("ordered_note"));
+	QVERIFY(name && start && note);
+
+	/* Asked as the empty window opened: what runs here is offered. */
+	QVERIFY(wall.answer({ QStringLiteral("work"), QStringLiteral("two words") }, "mail\t2\t1\n"));
+	const QAbstractItemModel *offer = name->completer()->model();
+	QCOMPARE(offer->rowCount(), 3);
+	QVERIFY(offer->index(0, 0).data().toString().startsWith(QStringLiteral("mail")));
+	QVERIFY(offer->index(1, 0).data().toString().startsWith(QStringLiteral("work")));
+	QVERIFY(!(offer->flags(offer->index(2, 0)) & Qt::ItemIsEnabled));
+
+	/* A name mistyped makes nothing, and says so. */
+	name->setText(QStringLiteral("wrok"));
+	press_return(name);
+	QVERIFY(wall.shown().isEmpty());
+	QVERIFY(wall.answer({ QStringLiteral("work") }));
+	QVERIFY(wall.shown().isEmpty());
+	QVERIFY(wall.kept().isEmpty());
+	QVERIFY(note->text().contains(QStringLiteral("wrok")));
+	QCOMPARE(name->text(), QStringLiteral("wrok"));
+
+	/* The whole name, and of the kind asked for. */
+	for (const char *near : { "wor", "tmux:work", "screen:mail" }) {
+		name->setText(QString::fromLatin1(near));
+		press_return(name);
+		QVERIFY(wall.answer({ QStringLiteral("work") }, "mail\t2\t1\n"));
+		QVERIFY2(wall.shown().isEmpty(), near);
+	}
+
+	/* Not being told is not being told there is none: nothing is added. */
+	name->setText(QStringLiteral("work"));
+	press_return(name);
+	QVERIFY(wall.answer({}, QByteArray(), false));
+	QVERIFY(wall.shown().isEmpty());
+	QVERIFY(note->text().contains(QStringLiteral("could not be listed")));
+
+	/* An answer to a name since changed adds neither. */
+	press_return(name);
+	name->setText(QStringLiteral("other"));
+	QVERIFY(wall.answer({ QStringLiteral("work"), QStringLiteral("other") }));
+	QVERIFY(wall.shown().isEmpty());
+
+	/* Chosen from the list. */
+	emit name->completer()->activated(QStringLiteral("work"));
+	/* Not QTRY_VERIFY, which asks again once it is true. */
+	QVERIFY(QTest::qWaitFor([&wall] { return wall.answer({ QStringLiteral("work") }); }));
+	QCOMPARE(wall.shown(), QStringLiteral("work"));
+	QVERIFY(name->text().isEmpty());
+
+	/* There already: shown without asking. And the other button makes one. */
+	name->setText(QStringLiteral("work"));
+	press_return(name);
+	QVERIFY(name->text().isEmpty());
+	QVERIFY(!wall.answer({}));
+	name->setText(QStringLiteral("fresh"));
+	start->click();
+	QCOMPARE(wall.shown(), QStringLiteral("work fresh"));
+}
+
+/*
+ * A host the window has no terminal on: logged in to only when asked by
+ * hand, on a connection it does not show, which is asked for its password
+ * once for that and the terminal both.
+ */
+void layout_test::an_ordered_window_lists_a_host_it_has_no_terminal_on() {
+	ordered_fixture_t wall;
+	QVERIFY(wall.open());
+	QLineEdit *name = wall.window->findChild<QLineEdit *>(QStringLiteral("ordered_name"));
+	QComboBox *host = wall.window->findChild<QComboBox *>(QStringLiteral("ordered_host"));
+	QToolButton *pick = wall.window->findChild<QToolButton *>(QStringLiteral("ordered_pick"));
+	QLabel *note = wall.window->findChild<QLabel *>(QStringLiteral("ordered_note"));
+	QVERIFY(name && host && pick && note);
+	QVERIFY(wall.answer({ QStringLiteral("here") }));
+	QVERIFY(name->completer()->model()->rowCount() > 0);
+
+	host->setEditText(QStringLiteral("me@far.example"));
+	QCOMPARE(name->completer()->model()->rowCount(), 0);
+	const int before = int(wall.made.size());
+	QTest::mouseClick(name, Qt::LeftButton);
+	QCOMPARE(int(wall.made.size()), before);
+	QVERIFY(note->text().contains(QStringLiteral("Not logged in")));
+
+	/* The arrow logs in, and what it asks is asked here. */
+	QStringList asked;
+	const auto type_password = [&asked] {
+		QTimer::singleShot(0, qApp, [&asked] {
+			auto *prompt = qobject_cast<bssh_password_prompt *>(QApplication::activeModalWidget());
+			if (!prompt) return;
+			asked.append(prompt->windowTitle());
+			prompt->findChild<QLineEdit *>()->setText(QStringLiteral("secret"));
+			prompt->accept();
+		});
+	};
+	pick->click();
+	QCOMPARE(int(wall.made.size()), before + 1);
+	const QPointer<bssh_fake_ssh_session> login = wall.made.last();
+	QCOMPARE(login->state(), bssh_ssh_session::AUTHENTICATING);
+	type_password();
+	login->simulate_password_required();
+	QCOMPARE(asked.size(), 1);
+	QCOMPARE(login->passwords_offered(), QStringList{ QStringLiteral("secret") });
+	QVERIFY(wall.shown().isEmpty());
+	QCOMPARE(wall.window->registry()->count(), 0);
+	QVERIFY(QTest::qWaitFor([&wall] { return wall.answer({ QStringLiteral("work") }); }));
+	QCOMPARE(name->completer()->model()->rowCount(), 1);
+
+	/* The terminal then gets in with what the listing did. */
+	name->setText(QStringLiteral("work"));
+	press_return(name);
+	QVERIFY(wall.answer({ QStringLiteral("work") }));
+	QCOMPARE(wall.shown(), QStringLiteral("work"));
+	bssh_fake_ssh_session *terminal = wall.remote("work");
+	QVERIFY(terminal && terminal != login);
+	terminal->simulate_password_required();
+	QCOMPARE(terminal->passwords_offered(), QStringList{ QStringLiteral("secret") });
+	QCOMPARE(asked.size(), 1);
+
+	/* From then on that terminal is asked, whatever it runs itself. */
+	const int made = int(wall.made.size());
+	pick->click();
+	QCOMPARE(int(wall.made.size()), made);
+	QCOMPARE(terminal->side_commands().size(), 1);
+
+	/* A login that fails adds nothing, and says why. */
+	QVERIFY(wall.answer({}));
+	host->setEditText(QStringLiteral("me@gone.example"));
+	name->setText(QStringLiteral("work"));
+	press_return(name);
+	wall.made.last()->simulate_connection_lost();
+	QTRY_VERIFY(note->text().contains(QStringLiteral("could not be listed")));
+	QCOMPARE(wall.shown(), QStringLiteral("work"));
 }
 
 void layout_test::an_ended_terminal_leaves_and_a_lost_one_stays() {

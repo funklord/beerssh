@@ -112,7 +112,8 @@ beerssh --grid 3x2 user@host     # six shells on that host, three across, two do
 named sessions, here or on any host, in a fixed grid over as many workspaces
 as they take. Add one by name and it goes last; remove one, or let it end,
 and the rest move up to fill its place. Removing only detaches: the session
-goes on running. The window has a field for both, and a shell can do it too:
+goes on running. The window lists what is running on a host to choose from,
+with a button to start a new one, and a shell can add and remove too:
 
 ```sh
 beerssh --ordered wall --grid 3x3          # open it, or bring it forward

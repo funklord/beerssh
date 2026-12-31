@@ -403,6 +403,8 @@ private slots:
 	void an_ordered_list_is_kept_by_name();
 	void an_ordered_window_follows_its_list();
 	void an_ordered_window_is_filled_from_its_bar();
+	void an_ordered_window_adds_only_what_is_running();
+	void an_ordered_window_lists_a_host_it_has_no_terminal_on();
 	void an_ended_terminal_leaves_and_a_lost_one_stays();
 	void an_emptied_workspace_closes();
 	void a_window_switches_its_workspaces();

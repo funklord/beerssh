@@ -91,6 +91,7 @@ static qint64 other_beerssh_pid_under_pointer(const QWidget *ours);
 #include "model/settings_resolver.h"
 #include "ui/layout_manager.h"
 #include "ui/ordered_window.h"
+#include "ui/session_lister.h"
 #include "qtkit/qtkit_wrapping_label.h"
 #include "ui/list_keys.h"
 #include "ui/reader_menu.h"
@@ -3558,6 +3559,11 @@ bool bssh_main_window::run_login_prompt(bssh_password_prompt &dialog) {
 	return answer == QDialog::Accepted;
 }
 
+/* Its questions are this window's: it shows it, or logged in to list its host. */
+bool bssh_main_window::asks_for(bssh_session *session) const {
+	return m_shown.contains(session) || (m_ordered && m_ordered->lister()->owns(session));
+}
+
 void bssh_main_window::wire_session(bssh_session *session) {
 	if (!session) return;
 
@@ -3682,7 +3688,7 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	 */
 	connect(session, &bssh_session::host_key_unknown, this, [this, session](const QString &fp) {
 		/* Only the window showing it may ask; see wire_session. */
-		if (!m_shown.contains(session)) return;
+		if (!asks_for(session)) return;
 		QMessageBox box(this);
 		box.setIcon(QMessageBox::Question);
 		box.setWindowTitle(QStringLiteral("Unknown host key"));
@@ -3719,7 +3725,7 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	 */
 	connect(session, &bssh_session::host_key_changed, this, [this, session](const QString &fp) {
 		/* Only the window showing it may ask; see wire_session. */
-		if (!m_shown.contains(session)) return;
+		if (!asks_for(session)) return;
 		QMessageBox box(this);
 		box.setIcon(QMessageBox::Warning);
 		box.setWindowTitle(QStringLiteral("HOST KEY CHANGED"));
@@ -3753,7 +3759,7 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	 */
 	connect(session, &bssh_session::host_key_revoked, this, [this, session](const QString &fp) {
 		/* Only the window showing it may ask; see wire_session. */
-		if (!m_shown.contains(session)) return;
+		if (!asks_for(session)) return;
 		QMessageBox box(this);
 		box.setIcon(QMessageBox::Critical);
 		box.setWindowTitle(QStringLiteral("HOST KEY REVOKED"));
@@ -3772,7 +3778,7 @@ void bssh_main_window::wire_session(bssh_session *session) {
 
 	connect(session, &bssh_session::needs_key_passphrase, this, [this, session] {
 		/* Only the window showing it may ask; see wire_session. */
-		if (!m_shown.contains(session)) return;
+		if (!asks_for(session)) return;
 		const QPointer<bssh_session> alive(session);
 		const QString passphrase = bssh_ask_for_text(
 		        this, [this](bssh_password_prompt &prompt) { return run_login_prompt(prompt); },
@@ -3801,7 +3807,7 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	connect(session, &bssh_session::needs_answers, this,
 	        [this, session](const QString &note, const QStringList &prompts, const QList<bool> &echo) {
 		/* Only the window showing it may ask; see wire_session. */
-		if (!m_shown.contains(session)) return;
+		if (!asks_for(session)) return;
 		ask_questions(session, note, prompts, echo);
 	});
 
@@ -3809,13 +3815,13 @@ void bssh_main_window::wire_session(bssh_session *session) {
 	        [this, session](const QString &who, const QString &note, const QStringList &prompts,
 	                        const QList<bool> &echo) {
 		/* Only the window showing it may ask; see wire_session. */
-		if (!m_shown.contains(session)) return;
+		if (!asks_for(session)) return;
 		ask_for_jump_host(session, who, note, prompts, echo);
 	});
 
 	connect(session, &bssh_session::needs_password, this, [this, session] {
 		/* Only the window showing it may ask; see wire_session. */
-		if (!m_shown.contains(session)) return;
+		if (!asks_for(session)) return;
 		/*
 		 * A password already kept for this host is used without asking,
 		 * which is the entire point of storing one -- and is what makes

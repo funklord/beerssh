@@ -78,3 +78,45 @@ file = "src/model/session.cpp"
 find = "\tm_profile = m_profile.launched_as(profile);\n"
 replace = "\tm_profile = profile;\n"
 expect = "a_host_edited_keeps_what_its_session_was_launched_with"
+
+[[sabotage]]
+name = "a name that is not running is added all the same"
+file = "src/ui/ordered_window.cpp"
+find = "\t\tif (there) {"
+replace = "\t\tif (there || !running.isEmpty()) {"
+expect = "an_ordered_window_adds_only_what_is_running"
+
+[[sabotage]]
+name = "a host that did not answer reads as one with nothing running"
+file = "src/model/multiplexer.cpp"
+find = "\t\tif (line.trimmed() == BSSH_MUX_SCREEN_MARK) return true;\n\treturn false;"
+replace = "\t\tif (line.trimmed() == BSSH_MUX_SCREEN_MARK) return true;\n\treturn true;"
+expect = "an_ordered_window_adds_only_what_is_running"
+
+[[sabotage]]
+name = "an answer adds a name that is no longer typed"
+file = "src/ui/ordered_window.cpp"
+find = "\t\tif (m_name->text() != typed || m_host->currentText() != where) return;\n"
+replace = ""
+expect = "an_ordered_window_adds_only_what_is_running"
+
+[[sabotage]]
+name = "the terminal asks for the password its host's listing was given"
+file = "src/ui/ordered_window.cpp"
+find = "\t\tsession->take_login_from(*login);"
+replace = "\t\tlogin->state();"
+expect = "an_ordered_window_lists_a_host_it_has_no_terminal_on"
+
+[[sabotage]]
+name = "a login nothing shows asks for its password nowhere"
+file = "src/ui/main_window.cpp"
+find = "return m_shown.contains(session) || (m_ordered && m_ordered->lister()->owns(session));"
+replace = "return m_shown.contains(session);"
+expect = "an_ordered_window_lists_a_host_it_has_no_terminal_on"
+
+[[sabotage]]
+name = "Enter on a name typed whole only closes the list"
+file = "src/ui/ordered_window.cpp"
+find = "\t\t\tif (!m_name->text().trimmed().isEmpty()) add_typed();\n"
+replace = ""
+expect = "an_ordered_window_adds_only_what_is_running"

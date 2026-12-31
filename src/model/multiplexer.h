@@ -64,8 +64,18 @@ Q_DECLARE_METATYPE(bssh_mux_session_t)
 QString bssh_mux_listing_script();
 QString bssh_mux_listing_command();
 
+/* The same without looking for an ssh the shell is in: the host's own. */
+QString bssh_mux_here_command();
+
 /* What that line printed, as sessions: tmux's first, in the order listed. */
 QList<bssh_mux_session_t> bssh_mux_parse(const QByteArray &output);
+
+/* Whether it ran at all: nothing listed is then none running, and otherwise
+ * nothing known. */
+bool bssh_mux_answered(const QByteArray &output);
+
+/* A session's name as a person gave it: screen's without its pid. */
+QString bssh_mux_plain_name(const bssh_mux_session_t &session);
 
 /*
  * One host further on -- sec 10.2a, the holder, 2026-12-12: "when ssh

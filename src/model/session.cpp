@@ -754,6 +754,11 @@ void bssh_session::wire_transport() {
 			continue_session_helper(output);
 			return;
 		}
+		if (m_listing_what_runs) {
+			m_listing_what_runs = false;
+			emit what_runs_listed(bssh_mux_answered(output), bssh_mux_parse(output));
+			return;
+		}
 		if (m_key_installing) {
 			m_key_installing = false;
 			emit key_installed(int(bssh_key_install_answer(output)), QString());
@@ -841,6 +846,12 @@ void bssh_session::wire_transport() {
 		    && m_fuzznet_pairing) {
 			m_fuzznet_pairing = false;
 			emit fuzznet_paired(QString(), tr("the connection went before %1 answered").arg(m_profile.host));
+		}
+
+		if ((state == bssh_ssh_session::DISCONNECTED || state == bssh_ssh_session::FAILED)
+		    && m_listing_what_runs) {
+			m_listing_what_runs = false;
+			emit what_runs_listed(false, {});
 		}
 
 		if ((state == bssh_ssh_session::DISCONNECTED || state == bssh_ssh_session::FAILED)
@@ -1298,7 +1309,7 @@ void bssh_session::pair_over_fuzznet() {
 
 /* One question beside the shell at a time: the next answer is the last one's. */
 bool bssh_session::is_asking_beside_the_shell() const {
-	return m_fuzznet_pairing || m_key_installing || m_mux_listing || m_resume == RESUME_PROBING
+	return m_fuzznet_pairing || m_key_installing || m_mux_listing || m_listing_what_runs || m_resume == RESUME_PROBING
 	       || m_helper_step != HELPER_NONE;
 }
 
@@ -2553,8 +2564,20 @@ void bssh_session::cancel_transfer(int id) {
 	emit transfer_finished(id, false, taken.destination, QStringList(), QString::fromLatin1(BSSH_COPY_STOPPED));
 }
 
+bool bssh_session::list_what_runs() {
+	if (!m_transport || state() != bssh_ssh_session::CONNECTED || is_asking_beside_the_shell()) return false;
+	m_listing_what_runs = true;
+	m_transport->run_on_the_side(bssh_mux_here_command());
+	return true;
+}
+
+void bssh_session::take_login_from(const bssh_session &other) {
+	m_password = other.m_password;
+	m_jump_password = other.m_jump_password;
+}
+
 void bssh_session::list_multiplexers(bool asked) {
-	if (!can_offer_multiplexers() || m_mux_answered || m_mux_listing) return;
+	if (!can_offer_multiplexers() || m_mux_answered || m_mux_listing || m_listing_what_runs) return;
 	if (!asked && !bssh_app_settings().offer_multiplexer_sessions()) return;
 	m_mux_listing = true;
 	m_mux_listed_at.start();
