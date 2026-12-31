@@ -98,12 +98,6 @@ bool bssh_is_touch_target(const QWidget *widget) {
 	return qobject_cast<const QSlider *>(widget) != nullptr;
 }
 
-void bssh_apply_touch_height(QWidget *widget, bool touch) {
-	if (!widget || !touch) return;
-
-	widget->setMinimumHeight(BSSH_TOUCH_TARGET_DP);
-}
-
 void bssh_apply_touch_menu(QMenu *menu, bool touch) {
 	if (!menu || !touch) return;
 

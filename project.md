@@ -8027,6 +8027,8 @@ name and is on by default. kitty's documents were read from its source
   from another machine has them fetched into a temporary folder when the
   desktop asks for them, 1 GB at most, names that would leave that folder
   refused. A program that does not answer is waited for ten seconds.
+  The program is not told which kind a drop target took (`t=e:x=1`): Qt's
+  `QDrag` reports the action and never the kind.
   Tested by the protocol's object alone and through the view
   (`tty_drag_test`); a real desktop drag is untested, since nothing here
   drives one.

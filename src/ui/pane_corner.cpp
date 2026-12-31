@@ -231,12 +231,6 @@ bool bssh_pane_corner::grip_shown() const {
 	return !m_grip->isHidden();
 }
 
-void bssh_pane_corner::set_selector_shown(bool shown) {
-	if (!m_selector || shown == !m_selector->isHidden()) return;
-	m_selector->setVisible(shown);
-	relayout();
-}
-
 void bssh_pane_corner::set_drum_rows(int rows) {
 	if (!m_selector || rows == m_selector->rows()) return;
 	m_selector->set_rows(rows);

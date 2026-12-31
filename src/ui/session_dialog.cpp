@@ -564,52 +564,6 @@ QWidget *bssh_session_dialog::build_session_page() {
 	return page;
 }
 
-/*
- * A category whose settings live somewhere else, saying where and taking
- * you there.
- *
- * These three were placeholders promising the settings "arrive at M5/M6/
- * M10". All three milestones have since landed and every setting they
- * named is real -- it just lives in Presets, because sec 10 made these
- * properties of a preset rather than of one session. A page that still
- * says "not built yet" about shipped work is worse than one that is
- * merely empty: it sends the user away from the thing they were looking
- * for, and it is the kind of stale text nobody re-reads.
- */
-QWidget *bssh_session_dialog::build_signpost_page(const QString &title,
-                                                   const QString &body_text,
-                                                   const QString &destination) {
-	QWidget *page = new QWidget(this);
-	QVBoxLayout *layout = new QVBoxLayout(page);
-
-	QLabel *heading = bssh_heading_label(title, page);
-	QLabel *body = qtkit_note(body_text, page);
-
-	layout->addWidget(heading);
-	layout->addWidget(body);
-
-	QPushButton *go = new QPushButton(QStringLiteral("Open %1").arg(destination), page);
-	go->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-	connect(go, &QPushButton::clicked, this, [this, destination] {
-		select_category(destination);
-	});
-	layout->addWidget(go);
-
-	layout->addStretch(1);
-	return page;
-}
-
-/* Selects a category by name, so a signpost can act rather than only point. */
-void bssh_session_dialog::select_category(const QString &name) {
-	const QList<QTreeWidgetItem *> found =
-	        m_categories->findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
-	if (found.isEmpty()) return;
-
-	m_categories->setCurrentItem(found.first());
-	on_category_changed();
-}
-
-
 void bssh_session_dialog::on_category_changed() {
 	const QList<QTreeWidgetItem *> selected = m_categories->selectedItems();
 	if (selected.isEmpty()) return;

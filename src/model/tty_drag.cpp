@@ -595,11 +595,6 @@ void bssh_tty_drag::drag_action_changed(action_t action) {
 	if (m_started) say("t=e:x=2:" + number('o', action));
 }
 
-void bssh_tty_drag::drag_target_accepted(const QString &kind) {
-	const qsizetype index = m_kinds.indexOf(kind);
-	if (m_started && index >= 0) say("t=e:x=1:" + number('y', index));
-}
-
 void bssh_tty_drag::drag_dropped() {
 	if (m_started) say("t=e:x=3");
 }

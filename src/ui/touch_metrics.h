@@ -35,17 +35,6 @@ const int BSSH_TOUCH_TARGET_DP = 48;
 const int BSSH_TOUCH_ROW_DP = 64;
 
 /*
- * Gives a control the floor where touch is the input, and leaves it alone
- * where it is not.
- *
- * A function rather than the constant at fifteen call sites, because the
- * call sites were `if (touch) widget->setMinimumHeight(48);` written out
- * every time -- and the one that forgot the `if` would silently make a
- * desktop form taller, while the one that forgot the line entirely made a
- * control nobody can hit. Null is accepted: several of these widgets exist
- * only on one platform and the callers already check.
- */
-/*
  * Whether a thumb aims at this widget, and therefore whether sec 6.2's
  * floor applies to it.
  *
@@ -56,8 +45,6 @@ const int BSSH_TOUCH_ROW_DP = 64;
  * three chances to add a control to two of them.
  */
 bool bssh_is_touch_target(const QWidget *widget);
-
-void bssh_apply_touch_height(QWidget *widget, bool touch);
 
 /*
  * Gives the floor to everything on a form that a finger aims at.

@@ -92,7 +92,6 @@ public:
 
 	void drag_started();
 	void drag_action_changed(action_t action);
-	void drag_target_accepted(const QString &kind);
 	void drag_dropped();
 	/* Over: NONE for a drag given up. */
 	void drag_finished(action_t action);

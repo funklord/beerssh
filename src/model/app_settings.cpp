@@ -594,26 +594,6 @@ QString bssh_app_settings::custom_keyboard_layout_name() const {
 	return value(QStringLiteral("keyboard_custom_layout/name"), QString()).toString();
 }
 
-void bssh_app_settings::set_custom_keyboard_layout(const QString &name,
-                                                    const QMap<QString, QString> &rows) {
-	if (m_path.isEmpty()) return;
-
-	/*
-	 * The whole group is replaced, not merged. A layout is one table: a
-	 * slot removed from it has to disappear rather than survive from the
-	 * last one and leave a keyboard nobody wrote.
-	 */
-	QSettings file(m_path, QSettings::IniFormat);
-	file.beginGroup(QStringLiteral("keyboard_custom_layout"));
-	file.remove(QString());
-	if (!name.isEmpty()) file.setValue(QStringLiteral("name"), name);
-	for (QMap<QString, QString>::const_iterator it = rows.cbegin();
-	     it != rows.cend(); ++it) {
-		file.setValue(it.key(), it.value());
-	}
-	file.endGroup();
-}
-
 QString bssh_app_settings::custom_key_row() const {
 	return value(QStringLiteral("keyboard/custom_key_row"), QString()).toString();
 }

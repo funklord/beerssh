@@ -307,8 +307,6 @@ public:
 	 */
 	QMap<QString, QString> custom_keyboard_layout() const;
 	QString custom_keyboard_layout_name() const;
-	void set_custom_keyboard_layout(const QString &name,
-	                                 const QMap<QString, QString> &rows);
 
 	QString theme() const;
 	void set_theme(const QString &theme);

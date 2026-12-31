@@ -34,13 +34,6 @@ public:
 	void set_grip_shown(bool shown);
 	bool grip_shown() const;
 
-	/*
-	 * The mode drum, there on a terminal and not on a view with none --
-	 * the host list's corner (sec 8.7a): the same widget everywhere, what
-	 * means nothing in a view left out of it.
-	 */
-	void set_selector_shown(bool shown);
-
 	/* The drum's rows, three or one (bssh_input_selector::set_rows). */
 	void set_drum_rows(int rows);
 
